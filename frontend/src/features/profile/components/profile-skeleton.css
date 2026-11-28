@@ -1,0 +1,29 @@
+/* The pending state uses the real folder, field and preview layout classes. */
+.profile-pending-viewport { height: auto; }
+.profile-pending-panel.folder-panel { position: relative; }
+.profile-pending-avatar.folder-avatar-circle { cursor: default; }
+.profile-pending-input { position: relative; }
+.profile-pending-input :is(input, textarea) { display: block; }
+.profile-pending-input .profile-pending-input-value {
+  position: absolute;
+  top: 17px;
+  left: 13px;
+  width: 55%;
+  height: 10px;
+  pointer-events: none;
+}
+.profile-pending-input .profile-pending-input-value--bio { top: 16px; width: 75%; }
+.profile-pending-count { display: inline-block; width: 1ch; }
+.profile-pending-switch { position: absolute; inset: 0; display: grid; align-items: center; background: #e6e7e1; border-radius: inherit; }
+.profile-pending-bio { position: relative; }
+.profile-pending-bio-measure { visibility: hidden; }
+.profile-pending-bio .profile-value-skeleton--bio { position: absolute; top: .3em; left: 0; }
+.profile-skeleton .profile-value-skeleton { display: inline-block; vertical-align: middle; height: .75em; }
+.profile-skeleton .profile-value-skeleton--avatar { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.profile-skeleton .profile-value-skeleton--visibility { width: 54px; }
+.profile-skeleton .profile-value-skeleton--name { width: 70%; }
+.profile-skeleton .profile-value-skeleton--handle { width: 50%; }
+.profile-skeleton .profile-value-skeleton--bio { width: 90%; }
+.profile-skeleton .profile-value-skeleton--stat { width: 1.5ch; }
+/* Keep existing copy legible on the shared paper surface. */
+.profile-skeleton :is(.folder-editorial-description, .folder-pane-subtitle, .folder-avatar-hint, .folder-char-count, .identity-stat-label) { color: #62665f; }

@@ -7,6 +7,7 @@ import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { clearSession } from '@/services/apiClient';
 import type { ApiErrorResponse } from '@/types/api';
 import { parseSessionDevice, type DeviceCategory } from '../parseSessionDevice';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 
 const sessionKeys = { all: ['auth', 'sessions'] as const };
 const dateTime = new Intl.DateTimeFormat('en-US', {
@@ -118,7 +119,27 @@ export function SessionManager() {
       {isDemoMode ? (
         <p role="status" className="security-empty-text">Backend connection is required to manage sessions.</p>
       ) : sessions.isPending ? (
-        <p role="status" className="security-empty-text">Loading signed-in sessions…</p>
+        <div role="status">
+          <span className="sr-only">Loading signed-in sessions…</span>
+          <div className="security-sessions-list" aria-busy="true">
+            {[0, 1].map(row => (
+              <div className="security-session-row" key={row}>
+                <div className="security-session-main">
+                  <span className="security-session-icon" aria-hidden="true"><SessionDeviceIcon category="desktop" /></span>
+                  <div className="security-session-body">
+                    <div className="security-session-title-row"><strong className="security-session-device"><LoadingValue width="16ch" /></strong></div>
+                    <div className="security-session-meta">
+                      <span>Signed in <LoadingValue width="14ch" /></span>
+                      <span className="security-session-sep" aria-hidden="true">·</span>
+                      <span>Expires <LoadingValue width="14ch" /></span>
+                    </div>
+                  </div>
+                </div>
+                <div className="security-session-action"><LoadingValue width="12ch" /></div>
+              </div>
+            ))}
+          </div>
+        </div>
       ) : sessions.isError ? (
         <p role="alert" className="security-status-badge is-error">{message(sessions.error)}</p>
       ) : orderedSessions.length === 0 ? (
@@ -199,7 +220,7 @@ export function SessionManager() {
   );
 }
 
-export function DeactivateAccountForm() {
+export function DeactivateAccountForm({ disabled = false }: { disabled?: boolean }) {
   const isDemoMode = useIsDemoMode();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
@@ -210,7 +231,7 @@ export function DeactivateAccountForm() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || !confirmed || !password || isDemoMode) return;
+    if (pending || disabled || !confirmed || !password || isDemoMode) return;
     setPending(true);
     setError('');
     try {
@@ -259,14 +280,14 @@ export function DeactivateAccountForm() {
               placeholder="Enter your current password"
               value={password}
               onChange={event => setPassword(event.target.value)}
-              disabled={pending || isDemoMode}
+              disabled={disabled || pending || isDemoMode}
               required
             />
             <button
               type="button"
               className="account-danger-toggle-pw"
               onClick={() => setShowPassword(prev => !prev)}
-              disabled={pending || isDemoMode}
+              disabled={disabled || pending || isDemoMode}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
               {showPassword ? 'Hide' : 'Show'}
@@ -279,7 +300,7 @@ export function DeactivateAccountForm() {
             type="checkbox"
             checked={confirmed}
             onChange={event => setConfirmed(event.target.checked)}
-            disabled={pending || isDemoMode}
+            disabled={disabled || pending || isDemoMode}
           />
           <span>I understand that my account will be deactivated until an Admin restores it.</span>
         </label>
@@ -294,7 +315,7 @@ export function DeactivateAccountForm() {
           <button
             type="submit"
             className="account-danger-btn-solid"
-            disabled={pending || !confirmed || !password || isDemoMode}
+            disabled={disabled || pending || !confirmed || !password || isDemoMode}
           >
             {pending ? 'Deactivating…' : 'Deactivate account'}
           </button>
