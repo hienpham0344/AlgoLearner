@@ -10,6 +10,7 @@ import {
   Users,
   AlertCircle,
 } from 'lucide-react';
+import { AssignmentPendingBadge, AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import { Button } from '@/components/ui/Button';
 import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
 import { useAuth } from '@/hooks/useAuth';
@@ -50,23 +51,11 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
   const [editingQuestion, setEditingQuestion] = useState<QuestionView | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  if (isLoading) {
-    return (
-      <div className="p-12 text-center text-xs text-slate-500">
-        Loading assignment details...
-      </div>
-    );
+  if (error || (!isLoading && !assignment)) {
+    return <div className="p-12 text-center text-rose-600 text-xs">Failed to load assignment details. {error ? assignmentError(error) : ''}</div>;
   }
 
-  if (error || !assignment) {
-    return (
-      <div className="p-12 text-center text-rose-600 text-xs">
-        Failed to load assignment details. {error ? assignmentError(error) : ''}
-      </div>
-    );
-  }
-
-  const questions = assignment.questions || [];
+  const questions = assignment?.questions || [];
   const totalPoints = questions.reduce((sum, q) => sum + (q.points || 0), 0);
 
   const handleSaveSettings = async (data: UpdateAssignmentRequest) => {
@@ -164,8 +153,8 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
   };
 
   return (
-    <ClassroomLayout role="TEACHER" persona={layoutPersona} breadcrumbChild={assignment.title}>
-      <div className="max-w-6xl mx-auto space-y-6">
+    <ClassroomLayout role="TEACHER" persona={layoutPersona} breadcrumbChild={assignment?.title ?? 'Assignment'}>
+      <div className="max-w-6xl mx-auto space-y-6" aria-busy={isLoading}>
         {/* Navigation & Actions Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <Link
@@ -188,12 +177,13 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => setIsSettingsModalOpen(true)}
+              disabled={!assignment}
               className="gap-1.5 h-8 text-xs font-bold"
             >
               <Settings size={14} /> Edit Settings
             </Button>
 
-            {assignment.status === 'DRAFT' && (
+            {assignment?.status === 'DRAFT' && (
               <Button
                 size="sm"
                 onClick={handlePublish}
@@ -204,7 +194,7 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
               </Button>
             )}
 
-            {assignment.status === 'PUBLISHED' && (
+            {assignment?.status === 'PUBLISHED' && (
               <>
                 <Button
                   size="sm"
@@ -240,20 +230,14 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
         {/* Assignment Metadata Overview Card */}
         <div className="p-6 rounded-3xl border border-slate-200 bg-white shadow-xs space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <AssignmentTypeBadge type={assignment.type} />
-            <AssignmentStatusBadge
-              status={assignment.status}
-              startTime={assignment.startTime}
-              deadline={assignment.deadline}
-            />
-            <DeadlineBadge deadline={assignment.deadline} allowLate={assignment.allowLateSubmission} />
+            {assignment ? <><AssignmentTypeBadge type={assignment.type} /><AssignmentStatusBadge status={assignment.status} startTime={assignment.startTime} deadline={assignment.deadline} /><DeadlineBadge deadline={assignment.deadline} allowLate={assignment.allowLateSubmission} /></> : <AssignmentPendingBadge className="w-48" />}
           </div>
 
           <div>
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">{assignment.title}</h1>
-            {assignment.description && (
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight" aria-hidden={!assignment || undefined}>{assignment ? assignment.title : <AssignmentPendingValue className="w-64" />}</h1>
+            {(!assignment || assignment.description) && (
               <div className="mt-2 text-xs text-slate-600 leading-relaxed">
-                <MarkdownRenderer content={assignment.description} />
+                {assignment ? <MarkdownRenderer content={assignment.description} /> : <AssignmentPendingValue className="w-full" />}
               </div>
             )}
           </div>
@@ -261,23 +245,23 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100 text-xs text-slate-600">
             <div>
               <span className="text-slate-400 block text-[10px] uppercase font-bold">Total Points</span>
-              <strong className="text-slate-900 text-sm">{totalPoints} pts</strong>
+              <strong className="text-slate-900 text-sm">{assignment ? `${totalPoints} pts` : <AssignmentPendingValue className="w-16" />}</strong>
             </div>
             <div>
               <span className="text-slate-400 block text-[10px] uppercase font-bold">Duration</span>
               <strong className="text-slate-900 text-sm">
-                {assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'Untimed'}
+                {!assignment ? <AssignmentPendingValue className="w-20" /> : assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'Untimed'}
               </strong>
             </div>
             <div>
               <span className="text-slate-400 block text-[10px] uppercase font-bold">Max Attempts</span>
               <strong className="text-slate-900 text-sm">
-                {assignment.maxAttempts === 0 ? 'Unlimited' : assignment.maxAttempts}
+                {!assignment ? <AssignmentPendingValue className="w-16" /> : assignment.maxAttempts === 0 ? 'Unlimited' : assignment.maxAttempts}
               </strong>
             </div>
             <div>
               <span className="text-slate-400 block text-[10px] uppercase font-bold">Grade Release</span>
-              <strong className="text-slate-900 text-sm">{assignment.gradePublishMode}</strong>
+              <strong className="text-slate-900 text-sm">{assignment ? assignment.gradePublishMode : <AssignmentPendingValue className="w-20" />}</strong>
             </div>
           </div>
         </div>
@@ -287,7 +271,7 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Assignment Questions ({questions.length})
+                Assignment Questions ({assignment ? questions.length : <AssignmentPendingValue className="w-5" />})
               </h2>
               <p className="text-xs text-slate-500">
                 Author code problems, multiple choice, and essay questions for this assignment.
@@ -296,6 +280,7 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
 
             <Button
               size="sm"
+              disabled={!assignment}
               onClick={() => {
                 setEditingQuestion(null);
                 setIsQuestionModalOpen(true);
@@ -306,7 +291,7 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
             </Button>
           </div>
 
-          {questions.length === 0 ? (
+          {!assignment ? <div role="status" className="p-5 rounded-2xl border border-slate-200 bg-white"><span className="sr-only">Loading assignment questions…</span><AssignmentPendingValue className="w-3/4" /></div> : questions.length === 0 ? (
             <div className="p-10 rounded-2xl border border-dashed border-slate-300 bg-white text-center space-y-2">
               <p className="text-sm font-semibold text-slate-800">No questions added yet</p>
               <p className="text-xs text-slate-500">

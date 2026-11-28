@@ -1,3 +1,4 @@
+import { AssignmentPendingBadge, AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Plus, FileText, Copy, Trash2, Edit2, Users } from 'lucide-react';
@@ -128,9 +129,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
         </div>
 
         {/* Assignments List */}
-        {isLoading ? (
-          <div className="p-12 text-center text-xs text-slate-500">Loading assignments...</div>
-        ) : filteredAssignments.length === 0 ? (
+        {!isLoading && filteredAssignments.length === 0 ? (
           <div className="p-12 rounded-3xl border border-dashed border-slate-300 bg-white text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
               <FileText size={24} />
@@ -146,14 +145,18 @@ export const TeacherAssignmentsPage: React.FC = () => {
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3">
-            {filteredAssignments.map((assignment) => (
+          <div className="grid grid-cols-1 gap-3" aria-busy={isLoading}>
+            {isLoading && <span className="sr-only" role="status">Loading assignments…</span>}
+            {(isLoading ? [undefined, undefined, undefined] : filteredAssignments).map((assignment, index) => (
               <div
-                key={assignment.id}
+                key={assignment?.id ?? index}
+                inert={!assignment}
+                aria-hidden={!assignment || undefined}
                 className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
+                    {assignment ? <>
                     <AssignmentTypeBadge type={assignment.type} />
                     <AssignmentStatusBadge
                       status={assignment.status}
@@ -161,22 +164,23 @@ export const TeacherAssignmentsPage: React.FC = () => {
                       deadline={assignment.deadline}
                     />
                     <DeadlineBadge deadline={assignment.deadline} />
+                    </> : <AssignmentPendingBadge className="w-40" />}
                   </div>
 
                   <Link
-                    to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment.id)}`}
+                    to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment?.id ?? '')}`}
                     className="text-base font-bold text-slate-900 hover:text-blue-600 hover:underline block truncate"
                   >
-                    {assignment.title}
+                    {assignment ? assignment.title : <AssignmentPendingValue className="w-56" />}
                   </Link>
 
                   <div className="flex items-center gap-4 text-xs text-slate-500">
                     <span>
-                      {assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'Untimed'}
+                      {assignment ? (assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'Untimed') : <AssignmentPendingValue className="w-16" />}
                     </span>
                     <span>•</span>
                     <span>
-                      {assignment.maxAttempts === 0
+                      {!assignment ? <AssignmentPendingValue className="w-28" /> : assignment.maxAttempts === 0
                         ? 'Unlimited attempts'
                         : `${assignment.maxAttempts} max attempts`}
                     </span>
@@ -185,7 +189,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
 
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
-                    to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment.id)}/submissions`}
+                    to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment?.id ?? '')}/submissions`}
                   >
                     <Button variant="outline" size="sm" className="gap-1 text-xs h-8">
                       <Users size={13} /> Submissions
@@ -193,7 +197,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
                   </Link>
 
                   <Link
-                    to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment.id)}`}
+                    to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment?.id ?? '')}`}
                   >
                     <Button variant="outline" size="sm" className="gap-1 text-xs h-8">
                       <Edit2 size={13} /> Edit
@@ -202,7 +206,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setCloneTargetAssignmentId(assignment.id)}
+                    onClick={() => assignment && setCloneTargetAssignmentId(assignment.id)}
                     className="p-2 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100"
                     title="Clone to another classroom"
                     aria-label="Clone assignment"
@@ -212,7 +216,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => handleDelete(assignment.id)}
+                    onClick={() => assignment && handleDelete(assignment.id)}
                     className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
                     title="Delete assignment"
                     aria-label="Delete assignment"
