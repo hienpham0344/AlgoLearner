@@ -1,4 +1,5 @@
 import React from 'react';
+import { AssignmentPendingValue } from '../shared/AssignmentPendingValue';
 import { CheckCircle2, FileText, MessageSquare } from 'lucide-react';
 import type { AttemptView, QuestionView } from '../../types';
 import { formatVietnamDateTime } from '../../utils/timeUtils';
@@ -6,14 +7,14 @@ import { ScoreDisplay } from '../shared/ScoreDisplay';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer';
 
 interface StudentAttemptDetailProps {
-  attempt: AttemptView;
+  attempt?: AttemptView;
   questions?: QuestionView[];
   className?: string;
 }
 
 export const StudentAttemptDetail: React.FC<StudentAttemptDetailProps> = ({
   attempt,
-  questions = attempt.questions || [],
+  questions = attempt?.questions || [],
   className = '',
 }) => {
   return (
@@ -24,12 +25,12 @@ export const StudentAttemptDetail: React.FC<StudentAttemptDetailProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800">
-                Attempt #{attempt.attemptNumber}
+                Attempt #{attempt ? attempt.attemptNumber : <AssignmentPendingValue className="w-4" />}
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                {attempt.status}
+                {attempt ? attempt.status : <AssignmentPendingValue className="w-20" />}
               </span>
-              {attempt.isLate && (
+              {attempt?.isLate && (
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
                   Late Submission
                 </span>
@@ -37,22 +38,22 @@ export const StudentAttemptDetail: React.FC<StudentAttemptDetailProps> = ({
             </div>
 
             <div className="flex items-center gap-4 text-xs text-slate-500 mt-2">
-              <span>Started: {formatVietnamDateTime(attempt.startedAt)}</span>
+              <span>Started: {attempt ? formatVietnamDateTime(attempt.startedAt) : <AssignmentPendingValue className="w-28" />}</span>
               <span>•</span>
-              <span>Submitted: {formatVietnamDateTime(attempt.submittedAt)}</span>
+              <span>Submitted: {attempt ? formatVietnamDateTime(attempt.submittedAt) : <AssignmentPendingValue className="w-28" />}</span>
             </div>
           </div>
 
           <div className="text-right">
             <span className="text-xs text-slate-500 block">Final Score</span>
             <div className="text-2xl font-black text-slate-900">
-              <ScoreDisplay
+              {attempt ? <ScoreDisplay
                 score={attempt.finalScore}
                 isPublished={attempt.finalScore !== null && attempt.finalScore !== undefined}
                 isOverridden={Boolean(attempt.overriddenScore)}
-              />
+              /> : <AssignmentPendingValue className="w-16" />}
             </div>
-            {attempt.overriddenScore !== null && attempt.overriddenScore !== undefined && (
+            {attempt && attempt.overriddenScore !== null && attempt.overriddenScore !== undefined && (
               <span className="text-[11px] text-amber-700 italic block mt-0.5">
                 Overridden reason: {attempt.overrideReason || 'Adjusted by teacher'}
               </span>
@@ -60,7 +61,7 @@ export const StudentAttemptDetail: React.FC<StudentAttemptDetailProps> = ({
           </div>
         </div>
 
-        {attempt.teacherFeedback && (
+        {attempt?.teacherFeedback && (
           <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 text-xs text-blue-900 space-y-1">
             <div className="font-bold flex items-center gap-1.5 text-blue-800">
               <MessageSquare size={14} /> Teacher Feedback
@@ -76,8 +77,9 @@ export const StudentAttemptDetail: React.FC<StudentAttemptDetailProps> = ({
           Answers & Question Breakdown
         </h3>
 
+        {!attempt && <div role="status" className="p-5 rounded-2xl border border-slate-200 bg-white space-y-3 shadow-xs"><span className="sr-only">Loading attempt answers…</span><AssignmentPendingValue className="w-3/4" /></div>}
         {questions.map((q, idx) => {
-          const answer = attempt.answers?.find((a) => a.questionId === q.id);
+          const answer = attempt?.answers?.find((a) => a.questionId === q.id);
 
           return (
             <div

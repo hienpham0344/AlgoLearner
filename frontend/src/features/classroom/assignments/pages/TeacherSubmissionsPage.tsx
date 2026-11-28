@@ -1,3 +1,4 @@
+import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
@@ -196,21 +197,16 @@ export const TeacherSubmissionsPage: React.FC = () => {
           </div>
 
           <span className="text-xs font-bold text-slate-500">
-            Total submissions: {submissions.length}
+            Total submissions: {isLoading ? <AssignmentPendingValue className="w-8" /> : submissions.length}
           </span>
         </div>
 
         {/* Submissions Table */}
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-          {isLoading ? (
-            <div className="p-12 text-center text-xs text-slate-500">Loading student submissions...</div>
-          ) : filteredSubmissions.length === 0 ? (
-            <div className="p-12 text-center text-xs text-slate-500">
-              No submissions found for this assignment.
-            </div>
-          ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
+              <table className="w-full min-w-[960px] table-fixed text-left text-xs border-collapse" aria-busy={isLoading}>
+                <caption className="sr-only">{isLoading ? 'Loading student submissions…' : 'Student submissions'}</caption>
+                <colgroup><col className="w-[16%]" /><col className="w-[8%]" /><col className="w-[16%]" /><col className="w-[12%]" /><col className="w-[9%]" /><col className="w-[9%]" /><col className="w-[9%]" /><col className="w-[21%]" /></colgroup>
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
                     <th className="py-3.5 px-4">Student</th>
@@ -224,7 +220,11 @@ export const TeacherSubmissionsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredSubmissions.map((sub) => {
+                  {isLoading ? [0, 1, 2].map(row => (
+                    <tr key={row} aria-hidden="true">
+                      {[0, 1, 2, 3, 4, 5, 6, 7].map(cell => <td key={cell} className="py-3.5 px-4"><AssignmentPendingValue className="w-full" /></td>)}
+                    </tr>
+                  )) : filteredSubmissions.length === 0 ? <tr><td colSpan={8} className="p-12 text-center text-slate-500">No submissions found for this assignment.</td></tr> : filteredSubmissions.map((sub) => {
                     const studentDisplay = sub.studentName || 'Student';
 
                     return (
@@ -320,7 +320,6 @@ export const TeacherSubmissionsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          )}
         </div>
 
         {/* Grade Essay Modal */}

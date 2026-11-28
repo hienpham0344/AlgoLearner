@@ -1,4 +1,5 @@
 import React from 'react';
+import { AssignmentPendingBadge, AssignmentPendingValue } from '../shared/AssignmentPendingValue';
 import { Calendar, Clock, Award, AlertCircle, Play, History } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
@@ -11,7 +12,7 @@ import { DeadlineBadge } from '../shared/DeadlineBadge';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer';
 
 interface StudentAssignmentBriefingProps {
-  assignment: AssignmentDetailView;
+  assignment?: AssignmentDetailView;
   activeAttempt?: AttemptView | null;
   onStart: () => void;
   isStarting?: boolean;
@@ -23,29 +24,25 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
   onStart,
   isStarting = false,
 }) => {
-  const { allowed, reason } = canStudentStartAttempt(assignment);
+  const { allowed, reason } = assignment ? canStudentStartAttempt(assignment) : { allowed: false, reason: '' };
 
   const hasActiveAttempt = Boolean(activeAttempt && activeAttempt.status === 'IN_PROGRESS');
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6" aria-busy={!assignment}>
+      {!assignment && <span className="sr-only" role="status">Loading assignment details…</span>}
       {/* Header Card */}
       <div className="p-6 sm:p-8 rounded-3xl border border-slate-200 bg-white shadow-xs space-y-5">
         <div className="flex flex-wrap items-center gap-2">
-          <AssignmentTypeBadge type={assignment.type} />
-          <AssignmentStatusBadge
-            status={assignment.status}
-            startTime={assignment.startTime}
-            deadline={assignment.deadline}
-          />
-          <DeadlineBadge deadline={assignment.deadline} allowLate={assignment.allowLateSubmission} />
+          <>{assignment ? <AssignmentTypeBadge type={assignment.type} /> : <AssignmentPendingBadge className="w-16" />}</>
+          {assignment ? <><AssignmentStatusBadge status={assignment.status} startTime={assignment.startTime} deadline={assignment.deadline} /><DeadlineBadge deadline={assignment.deadline} allowLate={assignment.allowLateSubmission} /></> : <AssignmentPendingBadge className="w-24" />}
         </div>
 
         <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">{assignment.title}</h1>
-          {assignment.description && (
-            <div className="mt-3 text-sm text-slate-600 leading-relaxed">
-              <MarkdownRenderer content={assignment.description} />
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight" aria-hidden={!assignment || undefined}>{assignment ? assignment.title : <AssignmentPendingValue className="w-64" />}</h1>
+          {(
+            <div className="mt-3 text-sm text-slate-600 leading-relaxed min-h-[1.625em]">
+              {assignment ? assignment.description ? <MarkdownRenderer content={assignment.description} /> : null : <AssignmentPendingValue className="w-full" />}
             </div>
           )}
         </div>
@@ -57,7 +54,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
               <Clock size={12} /> Time Limit
             </span>
             <span className="text-sm font-bold text-slate-900">
-              {assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'No Limit'}
+              {!assignment ? <AssignmentPendingValue className="w-16" /> : assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'No Limit'}
             </span>
           </div>
 
@@ -66,7 +63,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
               <Award size={12} /> Attempts
             </span>
             <span className="text-sm font-bold text-slate-900">
-              {assignment.maxAttempts === 0
+              {!assignment ? <AssignmentPendingValue className="w-20" /> : assignment.maxAttempts === 0
                 ? 'Unlimited'
                 : `${assignment.myRemainingAttempts ?? assignment.maxAttempts} remaining`}
             </span>
@@ -77,7 +74,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
               <Calendar size={12} /> Start Time
             </span>
             <span className="text-xs font-bold text-slate-900">
-              {assignment.startTime ? formatVietnamDateTime(assignment.startTime) : 'Available Now'}
+              {!assignment ? <AssignmentPendingValue className="w-24" /> : assignment.startTime ? formatVietnamDateTime(assignment.startTime) : 'Available Now'}
             </span>
           </div>
 
@@ -86,7 +83,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
               My Best Score
             </span>
             <span className="text-sm font-bold text-slate-900">
-              {assignment.myBestScore !== null && assignment.myBestScore !== undefined
+              {!assignment ? <AssignmentPendingValue className="w-16" /> : assignment.myBestScore !== null && assignment.myBestScore !== undefined
                 ? `${assignment.myBestScore} pts`
                 : '—'}
             </span>
@@ -103,7 +100,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
           </Link>
 
           <div>
-            {hasActiveAttempt ? (
+            {!assignment ? <Button size="lg" disabled className="w-full sm:w-auto font-bold gap-2 bg-slate-900 text-white"><Play size={16} />Start Assessment</Button> : hasActiveAttempt ? (
               <Link to="workspace">
                 <Button size="lg" className="w-full sm:w-auto font-bold gap-2 bg-slate-900 hover:bg-slate-800 text-white">
                   <Play size={16} /> Resume In-Progress Attempt

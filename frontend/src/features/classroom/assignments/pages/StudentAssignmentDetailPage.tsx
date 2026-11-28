@@ -37,15 +37,7 @@ export const StudentAssignmentDetailPage: React.FC = () => {
     role: 'STUDENT' as const,
   };
 
-  if (isLoading) {
-    return (
-      <div className="p-12 text-center text-xs text-slate-500">
-        Loading assignment details...
-      </div>
-    );
-  }
-
-  if (error || !assignment) {
+  if (error || (!isLoading && !assignment)) {
     return (
       <div className="p-12 text-center text-rose-600 text-xs">
         Failed to load assignment. {error ? assignmentError(error) : ''}
@@ -54,7 +46,7 @@ export const StudentAssignmentDetailPage: React.FC = () => {
   }
 
   return (
-    <ClassroomLayout role="STUDENT" persona={layoutPersona} breadcrumbChild={assignment.title}>
+    <ClassroomLayout role="STUDENT" persona={layoutPersona} breadcrumbChild={assignment?.title ?? 'Assignment'}>
       <div className="space-y-4">
         <Link
           to={`/student/classrooms/${encodeURIComponent(classId)}/assignments`}

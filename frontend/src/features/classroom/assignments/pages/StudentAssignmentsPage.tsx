@@ -1,3 +1,4 @@
+import { AssignmentPendingBadge, AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { FileText, ArrowRight } from 'lucide-react';
@@ -69,9 +70,7 @@ export const StudentAssignmentsPage: React.FC = () => {
         </div>
 
         {/* Assignments Cards */}
-        {isLoading ? (
-          <div className="p-12 text-center text-xs text-slate-500">Loading assignments...</div>
-        ) : filteredAssignments.length === 0 ? (
+        {!isLoading && filteredAssignments.length === 0 ? (
           <div className="p-12 rounded-3xl border border-dashed border-slate-300 bg-white text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
               <FileText size={24} />
@@ -80,15 +79,19 @@ export const StudentAssignmentsPage: React.FC = () => {
             <p className="text-xs text-slate-500">There are no assignments matching your current filter.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3">
-            {filteredAssignments.map((assignment) => (
+          <div className="grid grid-cols-1 gap-3" aria-busy={isLoading}>
+            {isLoading && <span className="sr-only" role="status">Loading assignments…</span>}
+            {(isLoading ? [undefined, undefined, undefined] : filteredAssignments).map((assignment, index) => (
               <Link
-                key={assignment.id}
-                to={`/student/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment.id)}`}
+                key={assignment?.id ?? index}
+                inert={!assignment}
+                aria-hidden={!assignment || undefined}
+                to={`/student/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment?.id ?? '')}`}
                 className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 block group"
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
+                    {assignment ? <>
                     <AssignmentTypeBadge type={assignment.type} />
                     <AssignmentStatusBadge
                       status={assignment.status}
@@ -96,19 +99,20 @@ export const StudentAssignmentsPage: React.FC = () => {
                       deadline={assignment.deadline}
                     />
                     <DeadlineBadge deadline={assignment.deadline} />
+                    </> : <AssignmentPendingBadge className="w-40" />}
                   </div>
 
                   <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600 group-hover:underline truncate">
-                    {assignment.title}
+                    {assignment ? assignment.title : <AssignmentPendingValue className="w-56" />}
                   </h3>
 
                   <div className="flex items-center gap-4 text-xs text-slate-500">
                     <span>
-                      {assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'Untimed'}
+                      {assignment ? (assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'Untimed') : <AssignmentPendingValue className="w-16" />}
                     </span>
                     <span>•</span>
                     <span>
-                      {assignment.maxAttempts === 0
+                      {!assignment ? <AssignmentPendingValue className="w-28" /> : assignment.maxAttempts === 0
                         ? 'Unlimited attempts'
                         : `${assignment.myRemainingAttempts ?? assignment.maxAttempts} attempts left`}
                     </span>
@@ -118,7 +122,7 @@ export const StudentAssignmentsPage: React.FC = () => {
                 <div className="flex items-center justify-between sm:justify-end gap-6 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
                   <div className="text-right">
                     <span className="text-[10px] uppercase font-bold text-slate-400 block">Best Score</span>
-                    <ScoreDisplay score={assignment.myBestScore} />
+                    {assignment ? <ScoreDisplay score={assignment.myBestScore} /> : <AssignmentPendingValue className="w-12" />}
                   </div>
 
                   <span className="p-2 rounded-xl bg-slate-50 text-slate-400 group-hover:bg-slate-900 group-hover:text-white transition-colors">
