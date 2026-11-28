@@ -22,6 +22,9 @@ test('offline mock supports profile reload and classrooms with a visible notice'
   await page.goto(`${base}/student/classrooms`);
   await expect(page.getByText('Backend is not running', { exact: false })).toBeVisible();
   await expect(page.getByRole('heading').first()).toBeVisible();
+  await page.goto(`${base}/student/classrooms/cls-algo-2026`);
+  await expect(page.locator('.classroom-summary-card')).toBeVisible();
+  await expect(page.locator('.classroom-summary-card').getByText('Code:', { exact: true })).toHaveCount(0);
   await page.goto(`${base}/student/classrooms/cls-algo-2026/lessons`);
   await expect(page).toHaveURL(/\/student\/classrooms\/cls-algo-2026\/lessons$/);
   await expect(page.getByText('Backend is not running', { exact: false })).toBeVisible();

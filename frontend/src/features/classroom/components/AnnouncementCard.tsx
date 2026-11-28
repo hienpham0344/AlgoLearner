@@ -3,6 +3,8 @@ import { ClassroomAnnouncement } from '../types';
 import { UserAvatar } from './UserAvatar';
 import { Pin, Pencil, Trash2, Calendar } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/LoadingScreen';
+import { ClassroomPendingText } from './ClassroomContentSkeletons';
 
 interface AnnouncementCardProps {
   announcement: ClassroomAnnouncement;
@@ -165,16 +167,7 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
   const isEdited = announcement.updatedAt !== announcement.createdAt;
 
   return (
-    <article
-      ref={cardRef}
-      id={`announcement-${announcement.id}`}
-      data-pinned={announcement.isPinned}
-      className={`announcement-card classroom-glass-card p-6 relative transition-all duration-300 ${
-        announcement.isPinned ? 'announcement-card-pinned border-amber-300/60' : ''
-      } ${
-        isHighlighted ? 'announcement-card-highlighted ring-2 ring-blue-500/80 bg-blue-50/20' : ''
-      }`}
-    >
+    <AnnouncementCardFrame articleRef={cardRef} id={`announcement-${announcement.id}`} isPinned={announcement.isPinned} isHighlighted={isHighlighted}>
       {/* Pinned Marker / Header Row */}
       <div className="flex items-center justify-between gap-4 mb-4">
         <div className="flex items-center gap-3">
@@ -280,6 +273,36 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
       <div className="announcement-content space-y-1 text-slate-700">
         {renderSafeContent(announcement.content)}
       </div>
-    </article>
+    </AnnouncementCardFrame>
   );
 };
+
+function AnnouncementCardFrame({ articleRef, id, isPinned = false, isHighlighted = false, loading = false, children }: {
+  articleRef?: React.RefObject<HTMLElement | null>;
+  id?: string;
+  isPinned?: boolean;
+  isHighlighted?: boolean;
+  loading?: boolean;
+  children: React.ReactNode;
+}) {
+  return <article ref={articleRef} id={id} data-pinned={isPinned} aria-hidden={loading || undefined}
+    className={`announcement-card classroom-glass-card p-6 relative transition-all duration-300 ${isPinned ? 'announcement-card-pinned border-amber-300/60' : ''} ${isHighlighted ? 'announcement-card-highlighted ring-2 ring-blue-500/80 bg-blue-50/20' : ''}`}>
+    {children}
+  </article>;
+}
+
+export function AnnouncementCardSkeleton() {
+  return <AnnouncementCardFrame loading>
+    <div className="flex items-center justify-between gap-4 mb-4">
+      <div className="flex items-center gap-3">
+        <Skeleton className="w-9 h-9! rounded-xl!" />
+        <div>
+          <div className="text-sm font-bold"><ClassroomPendingText className="w-32" /></div>
+          <div className="flex items-center gap-1.5 text-xs mt-0.5"><Calendar size={12} /><ClassroomPendingText className="w-36" /></div>
+        </div>
+      </div>
+    </div>
+    <h3 className="text-base sm:text-lg font-bold mb-3 tracking-tight"><ClassroomPendingText className="w-64 max-w-full" /></h3>
+    <div className="announcement-content space-y-1 text-slate-700"><p className="text-sm leading-relaxed"><ClassroomPendingText className="w-96 max-w-full" /></p></div>
+  </AnnouncementCardFrame>;
+}

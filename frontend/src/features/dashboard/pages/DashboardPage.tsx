@@ -439,15 +439,13 @@ export const DashboardPage = () => {
                       <span className="dashboard-learning-label">YOUR NEXT CHAPTER</span>
                       <h3>Your next chapter starts here.</h3>
                       <p>
-                        {IS_DEMO
-                          ? 'Choose a topic that interests you and start learning at your pace.'
-                          : 'Join a classroom with a class code from your instructor to start learning.'}
+                        Choose a topic that interests you and start learning at your pace.
                       </p>
                       <Link
                         className="dashboard-learning-action"
-                        to={IS_DEMO ? '/student/courses' : '/student/classrooms'}
+                        to="/student/classrooms"
                       >
-                        {IS_DEMO ? 'Explore courses' : 'Join a classroom'} <ArrowRight size={16} aria-hidden="true" />
+                        Join a classroom <ArrowRight size={16} aria-hidden="true" />
                       </Link>
                     </div>
                     <img className="dashboard-learning-mascot" src={byteMascot} alt="" width="280" height="280" />
@@ -535,9 +533,7 @@ export const DashboardPage = () => {
                   <div>
                     <strong>No deadlines to show yet.</strong>
                     <p>
-                      {IS_DEMO
-                        ? 'Assignments and quizzes from your enrolled classes will appear here in chronological order.'
-                        : 'Assignments and quizzes will appear here once their classroom modules are connected.'}
+                      Assignments and quizzes from your enrolled classes will appear here in chronological order.
                     </p>
                   </div>
                 </div>

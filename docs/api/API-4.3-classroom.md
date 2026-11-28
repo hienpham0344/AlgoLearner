@@ -38,6 +38,8 @@ Nguồn: SRS ver 1.1 mục 4.3, [ClassroomController](../../backend/src/main/jav
 - `DirectAdd`: `{ usernameOrEmail, identityType? }`; khi định danh mơ hồ, dùng `identityType=EMAIL` hoặc `USERNAME`. `TransferOwner`: `{ targetTeacherId }`; chỉ Admin được chuyển quyền. Quyền của Teacher được kiểm lại với chủ lớp hiện tại trong DB, kể cả sau chuyển quyền.
 - `View`: `id`, `name`, `description`, `status`, `classCode`, `codeExpiresAt`, `codeLocked`, `joiningOpen`, `joinMode`, `ownerId`, `createdAt`, `updatedAt`. Student không nhận `classCode`/`codeExpiresAt` trong view. Các collection dùng phân trang Spring với `page` 0-based; mặc định `size=20`. Không suy ra quyền từ `ownerId` gửi lên hoặc ID trong URL.
 - Archive đặt lớp ở trạng thái chỉ đọc. Xóa vật lý chỉ khi không còn dữ liệu phụ thuộc theo quy tắc service; nếu có tiến độ/nội dung cần giữ lịch sử, dùng archive. Quyền Student với lớp/nhóm dữ liệu riêng vẫn phụ thuộc membership còn hiệu lực.
+- Trong tab `Members & Access`, bấm tên thành viên hoặc `View profile` để mở `/u/{username}`. Hồ sơ vẫn tuân theo quyền riêng tư của module 4.2; hồ sơ không công khai hiển thị `Profile unavailable.`.
+- Frontend dùng chung card, summary, roster, invitations và cấu hình mã lớp với giao diện demo; xem [quy chuẩn đồng bộ giao diện](../frontend-ui-parity.md). API thành viên chỉ trả thành viên đang hoạt động; frontend không giả lập lịch sử thành viên khi kết nối backend.
 
 Ví dụ tham gia lớp:
 

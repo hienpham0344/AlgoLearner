@@ -2,11 +2,14 @@ import React from 'react';
 import { ClassroomJoinRequest } from '../types';
 import { Check, X, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ClassroomLedgerSkeleton } from './ClassroomContentSkeletons';
 
 interface ClassroomJoinRequestsPanelProps {
   requests: ClassroomJoinRequest[];
   isOwnerOrAdmin: boolean;
   isArchived: boolean;
+  pending?: boolean;
+  loading?: boolean;
   onApprove: (requestId: string) => void;
   onReject: (requestId: string) => void;
 }
@@ -15,6 +18,8 @@ export const ClassroomJoinRequestsPanel: React.FC<ClassroomJoinRequestsPanelProp
   requests,
   isOwnerOrAdmin,
   isArchived,
+  pending = false,
+  loading = false,
   onApprove,
   onReject,
 }) => {
@@ -27,6 +32,7 @@ export const ClassroomJoinRequestsPanel: React.FC<ClassroomJoinRequestsPanelProp
         day: 'numeric',
         hour: 'numeric',
         minute: '2-digit',
+        timeZone: 'Asia/Ho_Chi_Minh',
       }).format(new Date(iso));
     } catch {
       return iso;
@@ -51,7 +57,7 @@ export const ClassroomJoinRequestsPanel: React.FC<ClassroomJoinRequestsPanelProp
         </div>
       </div>
 
-      {pendingRequests.length === 0 ? (
+      {loading ? <ClassroomLedgerSkeleton message="Loading join requests…" /> : pendingRequests.length === 0 ? (
         <div className="classroom-empty-state">
           <div className="classroom-empty-icon text-emerald-600 bg-emerald-50">
             <Check size={22} />
@@ -79,7 +85,7 @@ export const ClassroomJoinRequestsPanel: React.FC<ClassroomJoinRequestsPanelProp
                   </div>
 
                   <div className="classroom-ledger-meta">
-                    <span className="font-mono text-[11px] text-slate-500">{request.email}</span>
+                    {request.email && <span className="font-mono text-[11px] text-slate-500">{request.email}</span>}
                     <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                       <Clock size={12} aria-hidden="true" />
                       Requested {formatDate(request.createdAt)}
@@ -94,6 +100,7 @@ export const ClassroomJoinRequestsPanel: React.FC<ClassroomJoinRequestsPanelProp
                     variant="outline"
                     size="sm"
                     onClick={() => onReject(request.id)}
+                    disabled={pending}
                     className="text-xs text-slate-600 hover:text-rose-600 hover:bg-rose-50 h-8"
                     aria-label={`Reject request from ${request.fullName}`}
                   >
@@ -104,6 +111,7 @@ export const ClassroomJoinRequestsPanel: React.FC<ClassroomJoinRequestsPanelProp
                   <Button
                     size="sm"
                     onClick={() => onApprove(request.id)}
+                    disabled={pending}
                     className="text-xs bg-slate-900 text-white hover:bg-slate-800 h-8"
                     aria-label={`Approve request from ${request.fullName}`}
                   >
