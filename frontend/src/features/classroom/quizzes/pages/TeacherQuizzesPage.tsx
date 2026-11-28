@@ -1,3 +1,4 @@
+import { QUIZ_LIST_ROW_CLASS, QuizListLoading } from '../components/shared/QuizLoading';
 import React, { useState } from 'react';
 import { useParams, Link, useNavigate, Navigate } from 'react-router-dom';
 import { Plus, Search, FileQuestion, Copy, Trash2, Edit2, BarChart2, Eye } from 'lucide-react';
@@ -156,11 +157,7 @@ export const TeacherQuizzesPage: React.FC = () => {
         </div>
 
         {/* Content Area */}
-        {isLoading && (
-          <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
-            Loading quizzes…
-          </div>
-        )}
+        {isLoading && <QuizListLoading teacher />}
 
         {isError && (
           <div
@@ -201,7 +198,7 @@ export const TeacherQuizzesPage: React.FC = () => {
             {filteredQuizzes.map((quiz) => (
               <div
                 key={quiz.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs hover:border-slate-300 transition-colors"
+                className={QUIZ_LIST_ROW_CLASS}
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 mb-1.5">

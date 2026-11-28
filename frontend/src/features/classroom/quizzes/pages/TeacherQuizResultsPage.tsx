@@ -1,3 +1,4 @@
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 import React, { useState } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
 import { User, ShieldAlert, History, Edit3, ArrowLeft } from 'lucide-react';
@@ -100,9 +101,9 @@ export const TeacherQuizResultsPage: React.FC = () => {
             <h1 className="mt-1 text-2xl font-bold text-slate-900">
               Student Attempts & Results
             </h1>
-            {quiz && (
+            {(quiz || isQuizLoading) && (
               <p className="mt-0.5 text-xs text-slate-500">
-                {quiz.title} · Kind: {quiz.kind} · Max attempts: {quiz.maxAttempts}
+                {quiz ? quiz.title : <LoadingValue width="22ch" />} · Kind: {quiz ? quiz.kind : <LoadingValue width="7ch" />} · Max attempts: {quiz ? quiz.maxAttempts : <LoadingValue width="2ch" />}
               </p>
             )}
           </div>
@@ -121,18 +122,14 @@ export const TeacherQuizResultsPage: React.FC = () => {
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
           <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-              Submitted Attempts ({attemptsPage?.pagination.totalElements ?? 0})
+              Submitted Attempts ({isAttemptsLoading ? <LoadingValue width="2ch" /> : attemptsPage?.pagination.totalElements ?? 0})
             </h2>
             <Button variant="outline" size="sm" onClick={() => void refetch()} className="text-xs">
               Refresh
             </Button>
           </div>
 
-          {(isQuizLoading || isAttemptsLoading) && (
-            <div className="p-12 text-center text-xs text-slate-500">
-              Loading student attempts…
-            </div>
-          )}
+
 
           {isError && (
             <div role="alert" className="p-6 text-center text-xs text-rose-800">
@@ -146,9 +143,9 @@ export const TeacherQuizResultsPage: React.FC = () => {
             </div>
           )}
 
-          {!isAttemptsLoading && !isError && attempts.length > 0 && (
+          {!isError && (isAttemptsLoading || attempts.length > 0) && (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-700">
+              <table className="w-full min-w-[960px] table-fixed text-left text-xs text-slate-700">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th scope="col" className="px-6 py-3">Student</th>
@@ -160,7 +157,8 @@ export const TeacherQuizResultsPage: React.FC = () => {
                     <th scope="col" className="px-6 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100" aria-busy={isAttemptsLoading}>
+                  {isAttemptsLoading && [0, 1, 2].map(row => <tr key={row}>{[0, 1, 2, 3, 4, 5, 6].map(cell => <td className="px-6 py-3" key={cell}><LoadingValue width={cell === 3 ? '22ch' : '8ch'} /></td>)}</tr>)}
                   {attempts.map((att: AttemptView) => (
                     <tr key={att.id} className="hover:bg-slate-50/50">
                       <td className="px-6 py-3 font-medium text-slate-900">
