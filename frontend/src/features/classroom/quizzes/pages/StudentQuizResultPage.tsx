@@ -52,15 +52,9 @@ export const StudentQuizResultPage: React.FC = () => {
     role: 'STUDENT' as const,
   };
 
-  if (isQuizLoading || isResultLoading || isAttemptsLoading || (latestAttemptSummary && isReviewLoading)) {
-    return (
-      <div className="flex h-screen items-center justify-center text-xs text-slate-500">
-        Loading quiz results…
-      </div>
-    );
-  }
+  const loading = isQuizLoading || isResultLoading || isAttemptsLoading || Boolean(latestAttemptSummary && isReviewLoading);
 
-  if (isError || !quiz) {
+  if (isError || (!quiz && !isQuizLoading)) {
     return (
       <div className="p-8 text-center text-sm text-rose-800">
         Error loading results: {quizError(error)}
@@ -90,8 +84,9 @@ export const StudentQuizResultPage: React.FC = () => {
 
         {/* Result summary card & review */}
         <QuizResultSummary
-          quizTitle={quiz.title}
-          quizKind={quiz.kind}
+          quizTitle={quiz?.title}
+          quizKind={quiz?.kind}
+          loading={loading}
           attempt={latestAttempt}
           result={result}
         />

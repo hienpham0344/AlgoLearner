@@ -1,3 +1,6 @@
+import { QuizBadgeLoading } from '../components/shared/QuizLoading';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
+import { QuizQuestionLoading } from '../components/shared/QuizLoading';
 import React, { useState } from 'react';
 import { useParams, Link, useNavigate, Navigate } from 'react-router-dom';
 import { Edit2, Copy, BarChart2, CheckCircle2, Lock, Trash2 } from 'lucide-react';
@@ -42,15 +45,7 @@ export const TeacherQuizDetailPage: React.FC = () => {
     );
   }
 
-  if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center text-xs text-slate-500">
-        Loading quiz details…
-      </div>
-    );
-  }
-
-  if (isError || !quiz) {
+  if (isError || (!quiz && !isLoading)) {
     return (
       <div className="p-8 text-center text-sm text-rose-800">
         Error loading quiz: {quizError(error)}
@@ -58,7 +53,7 @@ export const TeacherQuizDetailPage: React.FC = () => {
     );
   }
 
-  const config = quiz.teacherConfiguration;
+  const config = quiz?.teacherConfiguration;
 
   const handleStatusChange = async (newStatus: 'DRAFT' | 'PUBLISHED' | 'CLOSED') => {
     setActionError(null);
@@ -111,8 +106,9 @@ export const TeacherQuizDetailPage: React.FC = () => {
   };
 
   return (
-    <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild={quiz.title}>
-      <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
+    <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild={quiz?.title ?? 'Quiz'}>
+      <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8" aria-busy={isLoading}>
+        {isLoading && <span className="sr-only" role="status">Loading quiz details…</span>}
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div>
@@ -123,10 +119,10 @@ export const TeacherQuizDetailPage: React.FC = () => {
               ← Back to Quizzes
             </Link>
             <div className="mt-2 flex items-center gap-2">
-              <QuizStatusBadge status={quiz.status} />
-              <QuizKindBadge kind={quiz.kind} />
+              {quiz ? <QuizStatusBadge status={quiz.status} /> : <QuizBadgeLoading />}
+              {quiz ? <QuizKindBadge kind={quiz.kind} /> : <QuizBadgeLoading />}
             </div>
-            <h1 className="mt-1.5 text-2xl font-bold text-slate-900">{quiz.title}</h1>
+            <h1 className="mt-1.5 text-2xl font-bold text-slate-900" aria-hidden={isLoading || undefined}>{quiz?.title ?? <LoadingValue width="24ch" />}</h1>
           </div>
 
           {/* Quick Actions */}
@@ -151,14 +147,14 @@ export const TeacherQuizDetailPage: React.FC = () => {
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleDuplicate}
+              disabled={isLoading} onClick={handleDuplicate}
               className="flex items-center gap-1"
             >
               <Copy size={14} />
               Duplicate
             </Button>
 
-            {quiz.status === 'DRAFT' && (
+            {quiz?.status === 'DRAFT' && (
               <Button
                 type="button"
                 variant="outline"
@@ -185,7 +181,7 @@ export const TeacherQuizDetailPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-slate-700">Quiz Status:</span>
-            {quiz.status === 'DRAFT' && (
+            {quiz?.status === 'DRAFT' && (
               <Button
                 type="button"
                 size="sm"
@@ -195,7 +191,7 @@ export const TeacherQuizDetailPage: React.FC = () => {
                 <CheckCircle2 size={14} /> Publish Quiz
               </Button>
             )}
-            {quiz.status === 'PUBLISHED' && (
+            {quiz?.status === 'PUBLISHED' && (
               <Button
                 type="button"
                 size="sm"
@@ -206,7 +202,7 @@ export const TeacherQuizDetailPage: React.FC = () => {
                 <Lock size={14} /> Close Quiz
               </Button>
             )}
-            {quiz.status === 'CLOSED' && (
+            {quiz?.status === 'CLOSED' && (
               <Button
                 type="button"
                 size="sm"
@@ -251,27 +247,27 @@ export const TeacherQuizDetailPage: React.FC = () => {
             <ul className="space-y-1.5 text-slate-700">
               <li>
                 <strong>Start time: </strong>
-                {quiz.startTime ? formatVietnamDateTime(quiz.startTime) : 'No start restriction'}
+                {quiz ? quiz.startTime ? formatVietnamDateTime(quiz.startTime) : 'No start restriction' : <LoadingValue width="16ch" />}
               </li>
               <li>
                 <strong>Deadline: </strong>
-                {quiz.deadline ? formatVietnamDateTime(quiz.deadline) : 'No deadline'}
+                {quiz ? quiz.deadline ? formatVietnamDateTime(quiz.deadline) : 'No deadline' : <LoadingValue width="16ch" />}
               </li>
               <li>
                 <strong>Late attempts: </strong>
-                {config?.allowLateAttempts ? 'Allowed (marked Late)' : 'Blocked after deadline'}
+                {isLoading ? <LoadingValue width="16ch" /> : config?.allowLateAttempts ? 'Allowed (marked Late)' : 'Blocked after deadline'}
               </li>
               <li>
                 <strong>Time limit: </strong>
-                {formatDurationHuman(quiz.timeLimitSeconds)}
+                {quiz ? formatDurationHuman(quiz.timeLimitSeconds) : <LoadingValue width="16ch" />}
               </li>
               <li>
                 <strong>Max attempts: </strong>
-                {quiz.maxAttempts}
+                {quiz?.maxAttempts ?? <LoadingValue width="3ch" />}
               </li>
               <li>
                 <strong>Timeout action: </strong>
-                {config?.timeout === 'AUTO_SUBMIT' ? 'Auto-submit on timeout' : 'Lock without submit'}
+                {isLoading ? <LoadingValue width="16ch" /> : config?.timeout === 'AUTO_SUBMIT' ? 'Auto-submit on timeout' : 'Lock without submit'}
               </li>
             </ul>
           </div>
@@ -281,28 +277,28 @@ export const TeacherQuizDetailPage: React.FC = () => {
             <ul className="space-y-1.5 text-slate-700">
               <li>
                 <strong>Scoring mode: </strong>
-                {config?.scoring === 'ALL_OR_NOTHING' ? 'All or Nothing' : 'Partial Credit'}
+                {isLoading ? <LoadingValue width="16ch" /> : config?.scoring === 'ALL_OR_NOTHING' ? 'All or Nothing' : 'Partial Credit'}
               </li>
               <li>
                 <strong>Completion rule: </strong>
-                {config?.completion === 'SUBMIT_IS_ENOUGH'
+                {isLoading ? <LoadingValue width="16ch" /> : config?.completion === 'SUBMIT_IS_ENOUGH'
                   ? 'Submit is enough'
                   : `Passing Score (≥ ${config?.passingScore}%)`}
               </li>
               <li>
                 <strong>Publication mode: </strong>
-                {config?.publication === 'AUTO' ? 'Auto publish on submit' : 'Manual teacher release'}
+                {isLoading ? <LoadingValue width="16ch" /> : config?.publication === 'AUTO' ? 'Auto publish on submit' : 'Manual teacher release'}
               </li>
               <li>
                 <strong>Randomization: </strong>
-                {config?.shuffleQuestions ? 'Shuffle questions; ' : ''}
-                {config?.shuffleAnswers ? 'Shuffle answers' : ''}
+                {isLoading ? <LoadingValue width="16ch" /> : config?.shuffleQuestions ? 'Shuffle questions; ' : ''}
+                {isLoading ? <LoadingValue width="16ch" /> : config?.shuffleAnswers ? 'Shuffle answers' : ''}
                 {!config?.shuffleQuestions && !config?.shuffleAnswers ? 'None' : ''}
               </li>
               <li>
                 <strong>Student review: </strong>
-                {config?.showCorrectAnswers ? 'Correct answers visible; ' : 'Correct answers hidden; '}
-                {config?.showExplanations ? 'Explanations visible' : 'Explanations hidden'}
+                {isLoading ? <LoadingValue width="16ch" /> : config?.showCorrectAnswers ? 'Correct answers visible; ' : 'Correct answers hidden; '}
+                {isLoading ? <LoadingValue width="16ch" /> : config?.showExplanations ? 'Explanations visible' : 'Explanations hidden'}
               </li>
             </ul>
           </div>
@@ -311,16 +307,17 @@ export const TeacherQuizDetailPage: React.FC = () => {
         {/* Question Preview List */}
         <div className="space-y-3">
           <h2 className="text-sm font-bold uppercase tracking-wider text-slate-600">
-            Questions ({quiz.questions?.length || 0})
+            Questions ({quiz ? quiz.questions?.length || 0 : <LoadingValue width="2ch" />})
           </h2>
 
-          {(!quiz.questions || quiz.questions.length === 0) && (
+          {quiz && (!quiz.questions || quiz.questions.length === 0) && (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">
               No questions configured yet. Click Edit to add questions.
             </div>
           )}
 
-          {quiz.questions?.map((q, idx) => (
+          {isLoading && <QuizQuestionLoading />}
+          {quiz?.questions?.map((q, idx) => (
             <div key={q.id || idx} className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-900">
