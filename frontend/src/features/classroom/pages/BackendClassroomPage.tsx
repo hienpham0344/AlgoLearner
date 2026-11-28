@@ -4,7 +4,12 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth';
 import { ClassroomLayout } from '../components/ClassroomLayout';
 import { BackendClassroomListView } from '../components/BackendClassroomListView';
-import { LoadingScreen } from '@/components/ui/LoadingScreen';
+import { ClassroomSummaryCard } from '../components/ClassroomSummaryCard';
+import { ClassroomCodePanel } from '../components/ClassroomCodePanel';
+import { BackendClassroomPeoplePanel } from '../components/BackendClassroomPeoplePanel';
+import { ConfirmationModal } from '../components/ConfirmationModal';
+import { Button } from '@/components/ui/Button';
+import { ClassroomActivityListSkeleton, ClassroomModuleSkeleton, ClassroomPendingText } from '../components/ClassroomContentSkeletons';
 import { classroomApi, classroomError, classroomKeys } from '../api/classroomApi';
 import { announcementError } from '../api/announcementApi';
 import {
@@ -22,7 +27,11 @@ import { quizApi } from '../quizzes/api/quizApi';
 import { quizKeys } from '../quizzes/api/quizKeys';
 import { AvailabilityBadge } from '../components/AvailabilityBadge';
 import { ClassroomAnnouncementsList } from '../components/ClassroomAnnouncementsList';
-import type { DemoPersona, DemoRole, JoinMode } from '../types';
+import { ClassroomAnnouncementPreview } from '../components/ClassroomAnnouncementPreview';
+import { ClassroomPolicyOverview } from '../components/ClassroomPolicyOverview';
+import { ClassroomTeacherOverview } from '../components/ClassroomTeacherOverview';
+import { ClassroomAccessSummary } from '../components/ClassroomAccessSummary';
+import type { DemoPersona, DemoRole } from '../types';
 import {
   Bell,
   BookOpen,
@@ -31,8 +40,12 @@ import {
   FileCode2,
   Users,
   Settings,
-  Copy,
-  Check,
+  KeyRound,
+  Archive,
+  LogOut,
+  Plus,
+  Share2,
+  Trash2,
   CheckCircle2,
   ArrowLeft,
   ArrowRight,
@@ -42,52 +55,25 @@ import {
 
 const field = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900';
 const button = 'rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
-const secondary = 'rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50';
-const toVietnamInput = (value: string) => new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-}).format(new Date(value)).replace(' ', 'T');
-const fromVietnamInput = (value: string) => new Date(`${value}:00+07:00`).toISOString();
-
-function PageControls({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (page: number) => void }) {
-  if (totalPages <= 1) return null;
-  return <div className="mt-5 flex items-center gap-3 text-sm">
-    <button className={secondary} type="button" disabled={page === 0} onClick={() => onPage(page - 1)}>Previous</button>
-    <span>Page {page + 1} of {totalPages}</span>
-    <button className={secondary} type="button" disabled={page + 1 >= totalPages} onClick={() => onPage(page + 1)}>Next</button>
-  </div>;
-}
 
 export function BackendClassroomPage({ role }: { role: DemoRole }) {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab')?.toUpperCase();
   const announcementIdParam = searchParams.get('announcementId');
-  const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'ANNOUNCEMENTS' | 'LESSONS' | 'ASSIGNMENTS' | 'QUIZZES' | 'MEMBERS' | 'SETTINGS'>(() => {
+  const resolveTab = () => {
     if ((tabParam === 'ANNOUNCEMENTS' || announcementIdParam) && role !== 'ADMIN') return 'ANNOUNCEMENTS';
-    if (tabParam === 'SETTINGS') return 'SETTINGS';
-    if (tabParam === 'MEMBERS') return 'MEMBERS';
-    if (tabParam === 'ASSIGNMENTS' && role !== 'ADMIN') return 'ASSIGNMENTS';
-    if (tabParam === 'QUIZZES' && role !== 'ADMIN') return 'QUIZZES';
-    if (tabParam === 'LESSONS') return 'LESSONS';
+    if (role !== 'STUDENT' && tabParam === 'MEMBERS') return 'MEMBERS';
+    if (role === 'TEACHER' && tabParam === 'CODE') return 'CODE';
+    if (role === 'TEACHER' && tabParam === 'SETTINGS') return 'SETTINGS';
+    if (role === 'ADMIN' && (tabParam === 'SECURITY' || tabParam === 'SETTINGS')) return 'SECURITY';
+    if (role !== 'ADMIN' && (tabParam === 'LESSONS' || tabParam === 'ASSIGNMENTS' || tabParam === 'QUIZZES')) return tabParam;
     return 'OVERVIEW';
-  });
-
-  useEffect(() => {
-    if ((tabParam === 'ANNOUNCEMENTS' || announcementIdParam) && role !== 'ADMIN') setActiveTab('ANNOUNCEMENTS');
-    else if (tabParam === 'SETTINGS') setActiveTab('SETTINGS');
-    else if (tabParam === 'MEMBERS') setActiveTab('MEMBERS');
-    else if (tabParam === 'ASSIGNMENTS' && role !== 'ADMIN') setActiveTab('ASSIGNMENTS');
-    else if (tabParam === 'QUIZZES' && role !== 'ADMIN') setActiveTab('QUIZZES');
-    else if (tabParam === 'LESSONS') setActiveTab('LESSONS');
-    else if (tabParam === 'OVERVIEW') setActiveTab('OVERVIEW');
-  }, [tabParam, announcementIdParam, role]);
-
-  const [copiedCode, setCopiedCode] = useState(false);
-  const copyCode = (code: string) => {
-    navigator.clipboard.writeText(code);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
   };
+  const [activeTab, setActiveTab] = useState(resolveTab);
+  useEffect(() => {
+    setActiveTab(resolveTab());
+  }, [tabParam, announcementIdParam, role]);
 
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -103,14 +89,16 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
   const [notice, setNotice] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [joinMode, setJoinMode] = useState<JoinMode>('AUTO_JOIN');
   const [ownerId, setOwnerId] = useState('');
-  const [student, setStudent] = useState('');
-  const [email, setEmail] = useState('');
-  const [expiresAt, setExpiresAt] = useState('');
-  const [codeExpiresAt, setCodeExpiresAt] = useState('');
-  const [codeLocked, setCodeLocked] = useState(false);
-  const [joiningOpen, setJoiningOpen] = useState(true);
+  const [confirmation, setConfirmation] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    variant?: 'danger' | 'warning';
+    action: () => Promise<boolean>;
+  } | null>(null);
+
+  useEffect(() => { setConfirmation(null); }, [id]);
 
   const persona: DemoPersona = {
     id: user?.id || '', username: user?.username || '', email: user?.email || '',
@@ -196,10 +184,6 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
     if (!classroom) return;
     setName(classroom.name);
     setDescription(classroom.description || '');
-    setJoinMode(classroom.joinMode);
-    setCodeExpiresAt(classroom.codeExpiresAt ? toVietnamInput(classroom.codeExpiresAt) : '');
-    setCodeLocked(classroom.codeLocked);
-    setJoiningOpen(classroom.joiningOpen);
   }, [detail.data]);
 
   async function run<T>(action: () => Promise<T>, success: string | ((result: T) => string), next?: (result: T) => void) {
@@ -213,8 +197,10 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
       ]);
       setNotice(typeof success === 'string' ? success : success(result));
       next?.(result);
+      return true;
     } catch (failure) {
       setError(classroomError(failure));
+      return false;
     } finally {
       setPending(false);
     }
@@ -227,6 +213,42 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
 
   const base = `/${role.toLowerCase()}/classrooms`;
   const content = id ? detail.data : undefined;
+  const canManage = Boolean(content && (role === 'ADMIN' || role === 'TEACHER' && content.ownerId === user?.id));
+  const canManageEnrollment = Boolean(content && role === 'TEACHER' && content.ownerId === user?.id);
+  const openMembers = (action?: 'add' | 'invite') => {
+    setActiveTab('MEMBERS');
+    setSearchParams({ tab: 'members', ...(action ? { action } : {}) });
+  };
+  const requestArchive = () => {
+    if (!id || !canManage) return;
+    setError('');
+    setConfirmation({
+      title: 'Archive Classroom?',
+      description: 'The classroom will become read-only. Existing learning records will be preserved.',
+      confirmLabel: 'Archive Classroom', variant: 'warning',
+      action: () => run(() => classroomApi.archive(id), 'Classroom archived.'),
+    });
+  };
+  const requestDelete = () => {
+    if (!id || role !== 'ADMIN') return;
+    setError('');
+    setConfirmation({
+      title: 'Permanently Delete Classroom?',
+      description: 'This action cannot be undone. The server will refuse deletion when retained classroom data must be preserved.',
+      confirmLabel: 'Delete Classroom', variant: 'danger',
+      action: () => run(() => classroomApi.remove(id), 'Classroom deleted.', () => navigate(base)),
+    });
+  };
+  const requestLeave = () => {
+    if (!id || role !== 'STUDENT') return;
+    setError('');
+    setConfirmation({
+      title: 'Leave Classroom?',
+      description: 'You will lose access to this classroom. Your previous learning records will be preserved.',
+      confirmLabel: 'Leave Classroom', variant: 'danger',
+      action: () => run(() => classroomApi.leave(id), 'Left classroom.', () => navigate(base)),
+    });
+  };
 
   return <ClassroomLayout role={role} persona={persona} breadcrumbChild={content?.name}>
     {!id && (
@@ -256,7 +278,7 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                 name: input.name,
                 description: input.description,
                 joinMode: input.joinMode,
-                codeExpiresAt: null,
+                codeExpiresAt: input.codeExpiresAt,
                 ...(input.ownerId ? { ownerId: input.ownerId } : {}),
               }),
             created => `Classroom created: ${created.name}`,
@@ -300,231 +322,121 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
       />
     )}
 
-    {id && <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-8">
-      <header>
-        <Link className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900 transition" to={base}><ArrowLeft size={16} /> Back to classrooms</Link>
-        <p className="mt-2 text-xs font-bold uppercase tracking-widest text-slate-500">{role} · Classroom workspace</p>
-      </header>
+    {id && <div>
+      <div className="mb-4">
+        <Link className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors" to={base}>
+          <ArrowLeft size={14} aria-hidden="true" />
+          {role === 'ADMIN' ? 'Back to Global Classroom List' : 'Back to My Classrooms'}
+        </Link>
+      </div>
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       <>
-        {detail.isPending && <LoadingScreen variant="page" message="Loading classroom…" />}
+        {detail.isPending && <>
+          <ClassroomSummaryCard loading currentRole={role} />
+          <nav className="classroom-subnav" aria-label="Classroom sections">
+            {(role === 'ADMIN' ? [{ label: 'Administrative Overview', Icon: BookOpen }, { label: 'Membership Audit', Icon: Users }] : [{ label: role === 'TEACHER' ? 'Overview & Modules' : 'Overview', Icon: BookOpen }, { label: 'Class lessons', Icon: BookOpenText }, { label: 'Class assignments', Icon: FileCode2 }, { label: 'Class quizzes', Icon: ClipboardCheck }, { label: 'Announcements', Icon: Bell }, ...(role === 'TEACHER' ? [{ label: 'Members & Access', Icon: Users }] : [])]).map(({ label, Icon }, index) => <button type="button" className="classroom-subnav-link" data-active={index === 0 && activeTab === 'OVERVIEW'} disabled key={label}><Icon size={16} aria-hidden="true" /><span>{label}</span></button>)}
+          </nav>
+        </>}
         {detail.isError && <p role="alert">{classroomError(detail.error)} <button type="button" className="underline" onClick={() => detail.refetch()}>Retry</button></p>}
         {content && <>
-          {/* Header Banner / Hero Card */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div>
-                <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">{content.name}</h1>
-                <p className="text-slate-500 text-sm mt-2 max-w-xl">
-                  {content.description || 'No description provided yet.'}
-                </p>
-                <div className="flex flex-wrap items-center gap-5 mt-4 text-xs text-slate-600">
-                  {role !== 'STUDENT' && content.classCode && (
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-slate-400">Class code:</span>
-                      <span className="font-mono font-bold bg-slate-100 text-slate-800 px-2.5 py-1 rounded-md border border-slate-200 inline-flex items-center gap-1.5">
-                        {content.classCode}
-                        <button
-                          type="button"
-                          onClick={() => copyCode(content.classCode!)}
-                          className="text-slate-400 hover:text-slate-700 transition"
-                          title="Copy class code"
-                        >
-                          {copiedCode ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
-                        </button>
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-slate-400">Enrolled students:</span>
-                    <span className="font-bold text-slate-800">{members.data?.pagination.totalElements ?? 0} students</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-slate-400">Status:</span>
-                    <span className="font-semibold text-emerald-700">
-                      {content.status} · {content.joinMode === 'AUTO_JOIN' ? 'Auto join' : 'Require approval'}
-                    </span>
-                  </div>
-                </div>
-              </div>
+          <ClassroomSummaryCard
+            classroom={{ ...content, classCode: role === 'STUDENT' ? null : content.classCode, description: content.description || '',
+              ...(content.ownerId === user?.id ? { ownerName: persona.fullName } : {}) }}
+            currentRole={role}
+            currentUserId={user?.id}
+            memberCount={role === 'STUDENT' ? null : members.data?.pagination.totalElements ?? null}
+            memberCountLoading={role !== 'STUDENT' && members.isPending}
+            pendingRequestCount={requests.data?.pagination.totalElements ?? 0}
+            actions={<div className="flex flex-wrap items-center gap-2">
+              {canManageEnrollment && content.status === 'ACTIVE' && <Button
+                variant="outline" size="sm" onClick={() => openMembers('add')} disabled={pending}
+                className="text-xs font-semibold rounded-xl"
+              ><Plus size={14} className="mr-1.5" aria-hidden="true" />Add Student</Button>}
+              {canManage && content.status === 'ACTIVE' && <Button
+                variant="outline" size="sm" onClick={requestArchive} disabled={pending}
+                className="text-xs font-semibold rounded-xl"
+              ><Archive size={14} className="mr-1.5" aria-hidden="true" />Archive</Button>}
+              {role === 'ADMIN' && <Button
+                variant="outline" size="sm" onClick={() => { setActiveTab('SECURITY'); setSearchParams({ tab: 'security' }); }}
+                className="text-xs font-semibold rounded-xl"
+              ><Share2 size={14} className="mr-1.5" aria-hidden="true" />Transfer Owner</Button>}
+              {role === 'ADMIN' && <Button
+                variant="outline" size="sm" onClick={requestDelete} disabled={pending}
+                className="text-xs font-semibold rounded-xl"
+              ><Trash2 size={14} className="mr-1.5" aria-hidden="true" />Delete Classroom</Button>}
+              {role === 'STUDENT' && <Button
+                variant="outline" size="sm" onClick={requestLeave} disabled={pending}
+                className="text-xs font-semibold rounded-xl"
+              ><LogOut size={14} className="mr-1.5" aria-hidden="true" />Leave Classroom</Button>}
+            </div>}
+          />
 
-              {role !== 'ADMIN' && (
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <Link
-                    to={`${base}/${encodeURIComponent(id)}/lessons`}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 transition"
-                  >
-                    <span>Open class lessons</span>
-                    <ArrowRight size={16} />
-                  </Link>
-                  <Link
-                    to={`${base}/${encodeURIComponent(id)}/assignments`}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition"
-                  >
-                    <span>Assignments</span>
-                  </Link>
-                  <Link
-                    to={`${base}/${encodeURIComponent(id)}/quizzes`}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition"
-                  >
-                    <span>Quizzes</span>
-                  </Link>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Subnavigation Tabs */}
-          <nav className="classroom-subnav mt-6" role="tablist" aria-label="Classroom sections">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'OVERVIEW'}
-              className="classroom-subnav-link"
-              data-active={activeTab === 'OVERVIEW'}
-              onClick={() => {
-                setActiveTab('OVERVIEW');
-                setSearchParams({});
-              }}
-            >
+          <nav className="classroom-subnav" role="tablist" aria-label="Classroom sections">
+            <button type="button" role="tab" aria-selected={activeTab === 'OVERVIEW'}
+              className="classroom-subnav-link" data-active={activeTab === 'OVERVIEW'}
+              onClick={() => { setActiveTab('OVERVIEW'); setSearchParams({}); }}>
               <BookOpen size={16} aria-hidden="true" />
-              <span>Overview</span>
+              <span>{role === 'ADMIN' ? 'Administrative Overview' : role === 'TEACHER' ? 'Overview & Modules' : 'Overview'}</span>
             </button>
-
-            {role !== 'ADMIN' && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'LESSONS'}
-                className="classroom-subnav-link"
-                data-active={activeTab === 'LESSONS'}
-                onClick={() => {
-                  setActiveTab('LESSONS');
-                  setSearchParams({ tab: 'lessons' });
-                }}
-              >
-                <BookOpenText size={16} aria-hidden="true" />
-                <span>Lessons</span>
+            {role !== 'ADMIN' && <>
+              <Link to={`${base}/${encodeURIComponent(id)}/lessons`} className="classroom-subnav-link" role="tab">
+                <BookOpenText size={16} aria-hidden="true" /><span>Class lessons</span>
+                {lessonsQuery.data && <span className="classroom-subnav-badge">{lessonsQuery.data.pagination.totalElements}</span>}
+              </Link>
+              <Link to={`${base}/${encodeURIComponent(id)}/assignments`} className="classroom-subnav-link" role="tab">
+                <FileCode2 size={16} aria-hidden="true" /><span>Class assignments</span>
+              </Link>
+              <Link to={`${base}/${encodeURIComponent(id)}/quizzes`} className="classroom-subnav-link" role="tab">
+                <ClipboardCheck size={16} aria-hidden="true" /><span>Class quizzes</span>
+              </Link>
+              <button type="button" role="tab" aria-selected={activeTab === 'ANNOUNCEMENTS'}
+                className="classroom-subnav-link" data-active={activeTab === 'ANNOUNCEMENTS'}
+                onClick={() => { setActiveTab('ANNOUNCEMENTS'); setSearchParams({ tab: 'announcements' }); }}>
+                <Bell size={16} aria-hidden="true" /><span>Announcements</span>
+                {announcementsQuery.data && <span className="classroom-subnav-badge">{announcementsQuery.data.pagination.totalElements}</span>}
               </button>
-            )}
-
-            {role !== 'ADMIN' && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'ASSIGNMENTS'}
-                className="classroom-subnav-link"
-                data-active={activeTab === 'ASSIGNMENTS'}
-                onClick={() => {
-                  setActiveTab('ASSIGNMENTS');
-                  setSearchParams({ tab: 'assignments' });
-                }}
-              >
-                <FileCode2 size={16} aria-hidden="true" />
-                <span>Assignments</span>
-                {assignmentsQuery.data && (
-                  <span className="classroom-subnav-badge">
-                    {assignmentsQuery.data.length}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {role !== 'ADMIN' && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'QUIZZES'}
-                className="classroom-subnav-link"
-                data-active={activeTab === 'QUIZZES'}
-                onClick={() => {
-                  setActiveTab('QUIZZES');
-                  setSearchParams({ tab: 'quizzes' });
-                }}
-              >
-                <ClipboardCheck size={16} aria-hidden="true" />
-                <span>Quizzes</span>
-                {quizzesQuery.data && (
-                  <span className="classroom-subnav-badge">
-                    {quizzesQuery.data.pagination.totalElements}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {role !== 'ADMIN' && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'ANNOUNCEMENTS'}
-                className="classroom-subnav-link"
-                data-active={activeTab === 'ANNOUNCEMENTS'}
-                onClick={() => {
-                  setActiveTab('ANNOUNCEMENTS');
-                  setSearchParams({ tab: 'announcements' });
-                }}
-              >
-                <Bell size={16} aria-hidden="true" />
-                <span>Announcements</span>
-                {announcementsQuery.data && (
-                  <span className="classroom-subnav-badge">
-                    {announcementsQuery.data.pagination.totalElements}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {role !== 'STUDENT' && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'MEMBERS'}
-                className="classroom-subnav-link"
-                data-active={activeTab === 'MEMBERS'}
-                onClick={() => {
-                  setActiveTab('MEMBERS');
-                  setSearchParams({ tab: 'members' });
-                }}
-              >
-                <Users size={16} aria-hidden="true" />
-                <span>Members & Requests</span>
-                {requests.data?.items && requests.data.items.length > 0 ? (
-                  <span className="classroom-subnav-badge bg-amber-100 text-amber-800">
-                    {requests.data.items.length} pending
-                  </span>
-                ) : (
-                  <span className="classroom-subnav-badge">
-                    {members.data?.pagination.totalElements ?? 0}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {role !== 'STUDENT' && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'SETTINGS'}
-                className="classroom-subnav-link"
-                data-active={activeTab === 'SETTINGS'}
-                onClick={() => {
-                  setActiveTab('SETTINGS');
-                  setSearchParams({ tab: 'settings' });
-                }}
-              >
-                <Settings size={16} aria-hidden="true" />
-                <span>Classroom Settings</span>
-              </button>
-            )}
+            </>}
+            {role !== 'STUDENT' && <button type="button" role="tab" aria-selected={activeTab === 'MEMBERS'}
+              className="classroom-subnav-link" data-active={activeTab === 'MEMBERS'} onClick={() => openMembers()}>
+              <Users size={16} aria-hidden="true" /><span>{role === 'ADMIN' ? 'Membership Audit' : 'Members & Access'}</span>
+              {members.data && <span className="classroom-subnav-badge">{members.data.pagination.totalElements}</span>}
+              {!!requests.data?.pagination.totalElements && <span className="classroom-subnav-badge bg-amber-100 text-amber-800">{requests.data.pagination.totalElements} pending</span>}
+            </button>}
+            {canManageEnrollment && <button type="button" role="tab" aria-selected={activeTab === 'CODE'}
+              className="classroom-subnav-link" data-active={activeTab === 'CODE'}
+              onClick={() => { setActiveTab('CODE'); setSearchParams({ tab: 'code' }); }}>
+              <KeyRound size={16} aria-hidden="true" /><span>Class Code & Security</span>
+            </button>}
+            {canManage && <button type="button" role="tab" aria-selected={activeTab === (role === 'ADMIN' ? 'SECURITY' : 'SETTINGS')}
+              className="classroom-subnav-link" data-active={activeTab === (role === 'ADMIN' ? 'SECURITY' : 'SETTINGS')}
+              onClick={() => { setActiveTab(role === 'ADMIN' ? 'SECURITY' : 'SETTINGS'); setSearchParams({ tab: role === 'ADMIN' ? 'security' : 'settings' }); }}>
+              <Settings size={16} aria-hidden="true" /><span>{role === 'ADMIN' ? 'Security & Access Settings' : 'Settings'}</span>
+            </button>}
           </nav>
 
           {/* Tab 1: OVERVIEW */}
-          {activeTab === 'OVERVIEW' && (() => {
+          {activeTab === 'OVERVIEW' && role === 'ADMIN' && <ClassroomPolicyOverview />}
+          {activeTab === 'OVERVIEW' && role === 'TEACHER' && <ClassroomTeacherOverview
+            classroom={content}
+            lessons={lessonsQuery.data?.items ?? []}
+            lessonTotal={lessonsQuery.data?.pagination.totalElements}
+            lessonsPending={lessonsQuery.isPending}
+            lessonsError={lessonsQuery.isError ? 'Classroom lessons could not be loaded.' : undefined}
+            assignmentsPending={assignmentsQuery.isPending}
+            assignmentsCount={assignmentsQuery.isSuccess ? assignmentsQuery.data.length : undefined}
+            quizzesPending={quizzesQuery.isPending}
+            quizzesCount={quizzesQuery.isSuccess ? quizzesQuery.data.pagination.totalElements : undefined}
+            announcements={announcementsQuery.data?.items ?? []}
+            announcementsCount={announcementsQuery.data?.pagination.totalElements}
+            announcementsPending={announcementsQuery.isPending}
+            announcementsError={announcementsQuery.isError ? announcementError(announcementsQuery.error) : undefined}
+            onOpenAnnouncements={announcementId => { setActiveTab('ANNOUNCEMENTS'); setSearchParams(announcementId ? { tab: 'announcements', announcementId } : { tab: 'announcements' }); }}
+          />}
+          {activeTab === 'OVERVIEW' && role === 'STUDENT' && (() => {
             const allLessons = lessonsQuery.data?.items || [];
-            const visibleLessons = role === 'STUDENT'
-              ? allLessons.filter(lesson => lesson.status === 'PUBLISHED')
-              : allLessons;
+            const visibleLessons = allLessons.filter(lesson => lesson.status === 'PUBLISHED');
+            const isPartialLessonPage = (lessonsQuery.data?.pagination.totalElements ?? 0) > allLessons.length;
             const completedLessonsCount = visibleLessons.filter(lesson => Boolean(lesson.progress?.completed)).length;
             const nextLesson = visibleLessons.find(lesson => !lesson.progress?.completed) || null;
             const progressPercent = visibleLessons.length > 0
@@ -534,7 +446,6 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
             return (
               <div className="classroom-detail-grid mt-6">
                 <div className="classroom-detail-main">
-                  {role !== 'ADMIN' && (
                     <div className="classroom-glass-card p-6">
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                         <div>
@@ -545,8 +456,8 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-xs text-slate-700 font-semibold px-2.5 py-1 rounded-full bg-slate-100 border border-slate-300 font-mono">
-                            {visibleLessons.length} {role === 'STUDENT' ? 'Published' : 'Total'}
-                            {role === 'STUDENT' ? ` · ${completedLessonsCount} Completed` : ''}
+                            {lessonsQuery.isPending ? <ClassroomPendingText className="w-5" /> : lessonsQuery.data?.pagination.totalElements ?? '—'} {role === 'STUDENT' ? 'Published' : 'Total'}
+                            {role === 'STUDENT' && lessonsQuery.isSuccess ? ` · ${completedLessonsCount} Completed${isPartialLessonPage ? ' on this page' : ''}` : ''}
                           </span>
                           <Link
                             to={`${base}/${encodeURIComponent(id)}/lessons`}
@@ -558,7 +469,9 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                       </div>
 
                       {lessonsQuery.isPending ? (
-                        <p className="text-xs text-slate-500 py-4">Loading classroom lessons…</p>
+                        <ClassroomModuleSkeleton student />
+                      ) : lessonsQuery.isError ? (
+                        <p role="alert" className="text-xs text-rose-700 py-4">Classroom lessons could not be loaded.</p>
                       ) : visibleLessons.length === 0 ? (
                         <div className="p-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center">
                           <p className="text-sm font-semibold text-slate-800">No published lessons yet</p>
@@ -611,7 +524,6 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                         </div>
                       )}
                     </div>
-                  )}
 
                   <section className="classroom-glass-card p-6">
                     <h2 className="text-base font-bold text-slate-900 mb-2">Class Syllabus &amp; Description</h2>
@@ -622,27 +534,27 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                 </div>
 
                 <aside className="classroom-detail-rail">
-                  {role === 'STUDENT' && (
+                  {role === 'STUDENT' && (lessonsQuery.isSuccess || lessonsQuery.isPending) && (
                     <div className="classroom-glass-card p-5 space-y-4">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-slate-500">
-                          Course Progress
+                          {isPartialLessonPage ? 'Lesson progress · this page' : 'Course Progress'}
                         </span>
                         <span className="text-lg font-extrabold text-slate-900 font-mono">
-                          {progressPercent}%
+                          {lessonsQuery.isPending ? <ClassroomPendingText className="w-10" /> : `${progressPercent}%`}
                         </span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden" aria-hidden="true">
                         <div
                           className="h-full rounded-full transition-all duration-300"
                           style={{
-                            width: `${progressPercent}%`,
+                            width: `${lessonsQuery.isPending ? <ClassroomPendingText className="w-10" /> : `${progressPercent}%`}`,
                             backgroundColor: progressPercent >= 100 && visibleLessons.length > 0 ? '#059669' : '#18181b',
                           }}
                         />
                       </div>
                       <p className="text-xs text-slate-600">
-                        {completedLessonsCount} of {visibleLessons.length} published lessons completed
+                        {lessonsQuery.isPending ? <ClassroomPendingText className="w-5" /> : completedLessonsCount} of {lessonsQuery.isPending ? <ClassroomPendingText className="w-5" /> : visibleLessons.length} published lessons completed{isPartialLessonPage ? ' on this page' : ''}
                       </p>
 
                       {nextLesson && (
@@ -665,6 +577,16 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                     </div>
                   )}
 
+                  <ClassroomAnnouncementPreview
+                    mode="student"
+                    announcements={announcementsQuery.data?.items ?? []}
+                    totalCount={announcementsQuery.data?.pagination.totalElements}
+                    loading={announcementsQuery.isPending}
+                    error={announcementsQuery.isError ? announcementError(announcementsQuery.error) : undefined}
+                    onViewAll={() => { setActiveTab('ANNOUNCEMENTS'); setSearchParams({ tab: 'announcements' }); }}
+                    onOpen={announcementId => { setActiveTab('ANNOUNCEMENTS'); setSearchParams({ tab: 'announcements', announcementId }); }}
+                  />
+
                   <section className="classroom-glass-card p-6">
                     <h2 className="text-base font-bold text-slate-900 mb-4">Classroom Snapshot</h2>
                     <dl className="space-y-3 text-xs">
@@ -676,27 +598,8 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                         <dt className="text-slate-500">Join Mode</dt>
                         <dd className="font-semibold text-slate-800">{content.joinMode}</dd>
                       </div>
-                      {role !== 'STUDENT' && (
-                        <div className="flex justify-between py-1.5 border-b border-slate-100">
-                          <dt className="text-slate-500">Class Code</dt>
-                          <dd className="font-mono font-bold text-slate-800">{content.classCode || 'None'}</dd>
-                        </div>
-                      )}
-                      <div className="flex justify-between py-1.5">
-                        <dt className="text-slate-500">Enrolled</dt>
-                        <dd className="font-semibold text-slate-800">{members.data?.pagination.totalElements ?? 0} students</dd>
-                      </div>
                     </dl>
-                    {role === 'STUDENT' && (
-                      <button
-                        className={`${secondary} mt-5 w-full text-rose-700 hover:bg-rose-50 border-rose-200`}
-                        type="button"
-                        disabled={pending || content.status !== 'ACTIVE'}
-                        onClick={() => void run(() => classroomApi.leave(id), 'Left classroom.', () => navigate(base))}
-                      >
-                        Leave classroom
-                      </button>
-                    )}
+
                   </section>
                 </aside>
               </div>
@@ -838,7 +741,7 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
               </div>
 
               {assignmentsQuery.isPending ? (
-                <LoadingScreen variant="inline" message="Loading assignments…" />
+                <ClassroomActivityListSkeleton message="Loading assignments…" />
               ) : !assignmentsQuery.data || assignmentsQuery.data.length === 0 ? (
                 <p className="py-6 text-center text-sm text-slate-500">
                   No assignments available in this classroom yet.
@@ -893,7 +796,7 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
               </div>
 
               {quizzesQuery.isPending ? (
-                <LoadingScreen variant="inline" message="Loading quizzes…" />
+                <ClassroomActivityListSkeleton message="Loading quizzes…" />
               ) : !quizzesQuery.data || quizzesQuery.data.items.length === 0 ? (
                 <p className="py-6 text-center text-sm text-slate-500">
                   No quizzes available in this classroom yet.
@@ -926,154 +829,55 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
             </div>
           )}
 
-          {/* Tab 3: MEMBERS */}
-          {activeTab === 'MEMBERS' && (
-            <div className="mt-6 space-y-6">
-              {role === 'TEACHER' && content.status === 'ACTIVE' && requests.data && requests.data.items.length > 0 && (
-                <section className="rounded-2xl border border-amber-200 bg-amber-50/40 p-6 shadow-sm">
-                  <h2 className="mb-3 text-base font-bold text-amber-900 flex items-center gap-2">
-                    Pending join requests ({requests.data.items.length})
-                  </h2>
-                  <ul className="divide-y divide-amber-200/50">
-                    {requests.data.items.map(request => (
-                      <li key={request.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                        <span className="font-semibold text-slate-900">{request.username}</span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
-                            type="button"
-                            disabled={pending}
-                            onClick={() => void run(() => classroomApi.approve(id, request.id), 'Join request approved.')}
-                          >
-                            Approve
-                          </button>
-                          <button
-                            className="rounded-lg border border-rose-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 transition"
-                            type="button"
-                            disabled={pending}
-                            onClick={() => void run(() => classroomApi.reject(id, request.id), 'Join request rejected.')}
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                  <PageControls page={requestPage} totalPages={requests.data.pagination.totalPages} onPage={setRequestPage} />
-                </section>
-              )}
+          {activeTab === 'MEMBERS' && role !== 'STUDENT' && (
+            <BackendClassroomPeoplePanel
+              role={role}
+              isArchived={content.status === 'ARCHIVED' || !canManageEnrollment}
+              pending={pending}
+              error={error}
+              members={members.data} membersLoading={members.isPending}
+              membersError={members.isError ? classroomError(members.error) : undefined}
+              memberPage={memberPage} onMemberPage={setMemberPage}
+              requests={requests.data} requestsLoading={requests.isPending}
+              requestsError={requests.isError ? classroomError(requests.error) : undefined}
+              requestPage={requestPage} onRequestPage={setRequestPage}
+              invitations={invitations.data} invitationsLoading={invitations.isPending}
+              invitationsError={invitations.isError ? classroomError(invitations.error) : undefined}
+              invitationPage={invitationPage} onInvitationPage={setInvitationPage}
+              initialAction={searchParams.get('action') === 'add' ? 'add' : searchParams.get('action') === 'invite' ? 'invite' : null}
+              onActionHandled={() => { const next = new URLSearchParams(searchParams); next.delete('action'); setSearchParams(next, { replace: true }); }}
+              onRemove={studentId => run(() => classroomApi.removeMember(id, studentId), 'Student removed.')}
+              onDirectAdd={identity => run(() => classroomApi.directAdd(id, identity), 'Student added.')}
+              onApprove={requestId => run(() => classroomApi.approve(id, requestId), 'Join request approved.')}
+              onReject={requestId => run(() => classroomApi.reject(id, requestId), 'Join request rejected.')}
+              onInvite={(email, expiresAt) => run(() => classroomApi.invite(id, email, expiresAt), 'Invitation created.')}
+              onRevoke={invitationId => run(() => classroomApi.revoke(id, invitationId), 'Invitation revoked.')}
+            />
+          )}
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h2 className="mb-3 text-lg font-bold text-slate-900">Members</h2>
-                {members.isPending && <LoadingScreen variant="inline" message="Loading members…" />}
-                {members.isError && <p role="alert">{classroomError(members.error)}</p>}
-                {members.data && (
-                  <>
-                    <ul className="divide-y divide-slate-100">
-                      {members.data.items.map(member => (
-                        <li key={member.studentId} className="flex items-center justify-between gap-3 py-3 text-sm">
-                          <div>
-                            <span className="font-bold text-slate-900">{member.username}</span>
-                            <span className="text-slate-400 ml-2">· {member.email}</span>
-                          </div>
-                          {role === 'TEACHER' && content.status === 'ACTIVE' && (
-                            <button
-                              className="text-xs font-semibold text-rose-600 hover:text-rose-800 disabled:opacity-50"
-                              type="button"
-                              disabled={pending}
-                              onClick={() => void run(() => classroomApi.removeMember(id, member.studentId), 'Student removed.')}
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                    <PageControls page={memberPage} totalPages={members.data.pagination.totalPages} onPage={setMemberPage} />
-                  </>
-                )}
-                {role === 'TEACHER' && content.status === 'ACTIVE' && (
-                  <form
-                    className="mt-5 flex gap-3 pt-4 border-t border-slate-100"
-                    onSubmit={event => submit(event, () => classroomApi.directAdd(id, student.trim()), 'Student added.')}
-                  >
-                    <input
-                      className={field}
-                      aria-label="Student username or email"
-                      placeholder="Student username or email"
-                      required
-                      value={student}
-                      onChange={event => setStudent(event.target.value)}
-                    />
-                    <button className={button} disabled={pending}>Add</button>
-                  </form>
-                )}
-              </section>
-
-              {role === 'TEACHER' && content.status === 'ACTIVE' && (
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                  <h2 className="mb-3 text-lg font-bold text-slate-900">Invite student</h2>
-                  <form
-                    className="grid gap-3"
-                    onSubmit={event => submit(event, () => classroomApi.invite(id, email.trim(), fromVietnamInput(expiresAt)), inviteId => `Invitation created: ${inviteId}`)}
-                  >
-                    <input
-                      className={field}
-                      type="email"
-                      aria-label="Student email"
-                      placeholder="Student email"
-                      required
-                      value={email}
-                      onChange={event => setEmail(event.target.value)}
-                    />
-                    <label className="text-xs font-bold text-slate-600 uppercase">
-                      Expires at
-                      <input
-                        className={`${field} mt-1`}
-                        type="datetime-local"
-                        required
-                        value={expiresAt}
-                        onChange={event => setExpiresAt(event.target.value)}
-                      />
-                    </label>
-                    <div className="flex justify-end">
-                      <button className={button} disabled={pending}>Invite</button>
-                    </div>
-                  </form>
-                  {invitations.isPending && <LoadingScreen variant="inline" message="Loading invitations…" className="mt-4" />}
-                  {invitations.isError && <p role="alert" className="mt-4">{classroomError(invitations.error)}</p>}
-                  {invitations.data && (
-                    <>
-                      <ul className="mt-4 divide-y divide-slate-100">
-                        {invitations.data.items.map(invitation => (
-                          <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                            <span>{invitation.studentEmail} · {invitation.status}</span>
-                            {invitation.status === 'PENDING' && (
-                              <button
-                                type="button"
-                                className={secondary}
-                                disabled={pending}
-                                onClick={() => void run(() => classroomApi.revoke(id, invitation.id), 'Invitation revoked.')}
-                              >
-                                Revoke
-                              </button>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                      <PageControls page={invitationPage} totalPages={invitations.data.pagination.totalPages} onPage={setInvitationPage} />
-                    </>
-                  )}
-                </section>
-              )}
-            </div>
+          {activeTab === 'CODE' && canManageEnrollment && content.classCode && (
+            <ClassroomCodePanel
+              key={`${content.id}-${content.updatedAt}`}
+              classroom={{ ...content, classCode: content.classCode }}
+              isOwnerOrAdmin={true}
+              pending={pending}
+              errorMessage={error}
+              onRegenerateCode={() => {
+                setError('');
+                setConfirmation({ title: 'Regenerate Class Code?',
+                  description: 'The existing class code will stop working. Enrolled students will keep their access.',
+                  confirmLabel: 'Regenerate Code', variant: 'warning',
+                  action: () => run(() => classroomApi.regenerateCode(id), 'Class code regenerated.') });
+              }}
+              onUpdateConfig={config => run(() => classroomApi.configure(id, config), 'Join settings saved.')}
+            />
           )}
 
           {/* Tab 4: SETTINGS */}
-          {activeTab === 'SETTINGS' && (
+          {(activeTab === 'SETTINGS' || activeTab === 'SECURITY') && canManage && (
             <div className="mt-6 space-y-8">
               {/* Card 1: General Information */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+              <section className="classroom-glass-card p-6">
                 <div className="border-b border-slate-100 pb-3 mb-5">
                   <h2 className="text-base font-bold text-slate-900">Edit classroom</h2>
                   <p className="text-xs text-slate-500 mt-0.5">Update classroom name and public syllabus description.</p>
@@ -1090,6 +894,7 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                       maxLength={150}
                       required
                       value={name}
+                      disabled={pending || content.status === 'ARCHIVED'}
                       onChange={event => setName(event.target.value)}
                     />
                   </div>
@@ -1101,6 +906,7 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                       aria-label="Description"
                       maxLength={2000}
                       value={description}
+                      disabled={pending || content.status === 'ARCHIVED'}
                       onChange={event => setDescription(event.target.value)}
                     />
                     <div className="flex justify-between items-center text-xs text-slate-400 mt-1">
@@ -1109,93 +915,18 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                     </div>
                   </div>
                   <div className="flex justify-end pt-2">
-                    <button className={button} disabled={pending}>Save</button>
+                    <button className={button} disabled={pending || content.status === 'ARCHIVED'}>Save Changes</button>
                   </div>
                 </form>
               </section>
 
-              {/* Card 2: Join Settings & Code */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-                <div className="border-b border-slate-100 pb-3 mb-5">
-                  <h2 className="text-base font-bold text-slate-900">Join settings</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">Configure admission rules, code expiration, and student discovery.</p>
-                </div>
-
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Class Code</div>
-                    <div className="font-mono text-2xl font-black text-slate-900 tracking-wider mt-1">
-                      {content.classCode || 'No code set'}
-                    </div>
-                  </div>
-                  <button
-                    className={secondary}
-                    type="button"
-                    disabled={pending}
-                    onClick={() => void run(() => classroomApi.regenerateCode(id), 'Class code regenerated.')}
-                  >
-                    Regenerate code
-                  </button>
-                </div>
-
-                <form
-                  className="grid gap-4"
-                  onSubmit={event => submit(event, () => classroomApi.configure(id, { codeExpiresAt: codeExpiresAt ? fromVietnamInput(codeExpiresAt) : null, codeLocked, joiningOpen, joinMode }), 'Join settings saved.')}
-                >
-                  <div className="grid md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Join mode</label>
-                      <select
-                        className={field}
-                        aria-label="Join mode"
-                        value={joinMode}
-                        onChange={event => setJoinMode(event.target.value as JoinMode)}
-                      >
-                        <option value="AUTO_JOIN">Auto join</option>
-                        <option value="REQUIRE_APPROVAL">Require approval</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Class code expires at</label>
-                      <input
-                        className={field}
-                        type="datetime-local"
-                        value={codeExpiresAt}
-                        onChange={event => setCodeExpiresAt(event.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-2">
-                      <label className="flex items-center gap-2 text-sm text-slate-800 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={joiningOpen}
-                          onChange={event => setJoiningOpen(event.target.checked)}
-                          className="rounded border-slate-300"
-                        />
-                        <span>Allow joining</span>
-                      </label>
-                      <label className="flex items-center gap-2 text-sm text-slate-800 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={codeLocked}
-                          onChange={event => setCodeLocked(event.target.checked)}
-                          className="rounded border-slate-300"
-                        />
-                        <span>Lock class code</span>
-                      </label>
-                    </div>
-
-                    <button className={button} disabled={pending}>Save settings</button>
-                  </div>
-                </form>
-              </section>
+              {role === 'ADMIN' && <>
+                <p className="text-xs text-slate-600">Enrollment settings are managed by the classroom's teacher.</p>
+                <ClassroomAccessSummary classroom={content} />
+              </>}
 
               {/* Card 3: Danger Zone */}
-              <section className="rounded-2xl border border-rose-200 bg-rose-50/20 p-7 shadow-sm">
+              <section className="classroom-glass-card p-6 border-rose-200">
                 <div className="border-b border-rose-100 pb-3 mb-5">
                   <h2 className="text-base font-bold text-rose-900 flex items-center gap-2">
                     <ShieldAlert size={18} className="text-rose-600" />
@@ -1214,7 +945,7 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                       className="rounded-lg border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 shadow-sm transition disabled:opacity-50 whitespace-nowrap"
                       type="button"
                       disabled={pending}
-                      onClick={() => void run(() => classroomApi.archive(id), 'Classroom archived.')}
+                      onClick={requestArchive}
                     >
                       Archive classroom
                     </button>
@@ -1227,7 +958,14 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                       <h3 className="mb-2 text-sm font-bold text-slate-900">Transfer ownership</h3>
                       <form
                         className="flex gap-3"
-                        onSubmit={event => submit(event, () => classroomApi.transferOwner(id, ownerId.trim()), 'Ownership transferred.')}
+                        onSubmit={event => {
+                          event.preventDefault();
+                          setError('');
+                          setConfirmation({ title: 'Transfer Classroom Ownership?',
+                            description: 'The selected teacher will become the classroom owner. Existing student learning records will be preserved.',
+                            confirmLabel: 'Transfer Ownership', variant: 'warning',
+                            action: () => run(() => classroomApi.transferOwner(id, ownerId.trim()), 'Ownership transferred.') });
+                        }}
                       >
                         <input
                           className={field}
@@ -1244,17 +982,13 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                     <div className="mt-5 pt-4 border-t border-rose-100 flex items-center justify-between">
                       <div>
                         <div className="text-sm font-bold text-rose-900">Permanently delete classroom</div>
-                        <div className="text-xs text-rose-600">This action cannot be undone. All lessons and submissions will be deleted.</div>
+                        <div className="text-xs text-rose-600">Deletion is permanent and is only allowed when no retained classroom data depends on this classroom.</div>
                       </div>
                       <button
                         className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 transition disabled:opacity-50"
                         type="button"
                         disabled={pending}
-                        onClick={() => {
-                          if (window.confirm('Delete this classroom permanently?')) {
-                            void run(() => classroomApi.remove(id), 'Classroom deleted.', () => navigate(base));
-                          }
-                        }}
+                        onClick={requestDelete}
                       >
                         Delete classroom
                       </button>
@@ -1267,5 +1001,12 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
         </>}
       </>
     </div>}
+    {confirmation && <ConfirmationModal
+      isOpen={true} title={confirmation.title} description={confirmation.description}
+      confirmLabel={confirmation.confirmLabel} variant={confirmation.variant}
+      isConfirming={pending} errorMessage={error || null}
+      onConfirm={async () => { if (await confirmation.action()) setConfirmation(null); }}
+      onCancel={() => { setConfirmation(null); setError(''); }}
+    />}
   </ClassroomLayout>;
 }

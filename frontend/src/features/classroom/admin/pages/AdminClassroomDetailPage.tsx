@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ClassroomLayout } from '../../components/ClassroomLayout';
 import { ClassroomSummaryCard } from '../../components/ClassroomSummaryCard';
+import { ClassroomPolicyOverview } from '../../components/ClassroomPolicyOverview';
+import { ClassroomAccessSummary } from '../../components/ClassroomAccessSummary';
 import { UserAvatar } from '../../components/UserAvatar';
 import { TransferOwnershipModal } from '../../components/TransferOwnershipModal';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
@@ -15,15 +17,12 @@ import {
   Trash2,
   Share2,
   Calendar,
-  Lock,
-  Unlock,
   ShieldCheck,
   BookOpen,
   AlertTriangle,
   Bell,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 
 export const AdminClassroomDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -271,24 +270,7 @@ export const AdminClassroomDetailPage: React.FC = () => {
 
       {activeTab === 'OVERVIEW' && (
         <div className="space-y-6">
-          <div className="classroom-glass-card p-6">
-            <h2 className="text-base font-bold text-slate-900 mb-2">Classroom Policy & Access Overview</h2>
-            <div className="space-y-3 text-xs text-slate-600">
-              <div className="p-3.5 rounded-xl bg-white/50 border border-white/70 flex items-start gap-2.5">
-                <ShieldCheck size={16} className="text-emerald-600 mt-0.5 shrink-0" />
-                <div>
-                  <strong className="text-slate-800">Private Classroom Isolation:</strong> All student submissions, grades, and code executions are isolated strictly to this classroom instance.
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-white/50 border border-white/70 flex items-start gap-2.5">
-                <ShieldCheck size={16} className="text-emerald-600 mt-0.5 shrink-0" />
-                <div>
-                  <strong className="text-slate-800">Deletion Safety Policy:</strong> Hard deletion is blocked if any member records exist. Current member count: {classroom.members.length}. {canHardDelete ? 'Classroom is empty and eligible for deletion.' : 'Classroom contains student history and can only be archived.'}
-                </div>
-              </div>
-            </div>
-          </div>
+          <ClassroomPolicyOverview historicalMemberCount={classroom.members.length} canHardDelete={canHardDelete} />
         </div>
       )}
 
@@ -349,69 +331,7 @@ export const AdminClassroomDetailPage: React.FC = () => {
         </div>
       )}
 
-      {activeTab === 'SECURITY' && (
-        <div className="classroom-glass-card p-6 space-y-6">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Security & Join Configuration</h2>
-            <p className="text-xs text-slate-500">
-              Class code access and enrollment rules
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-xl border border-white/70 bg-white/50">
-              <span className="text-xs font-semibold text-slate-500 block mb-1">Class Code</span>
-              <span className="font-mono text-xl font-bold tracking-widest text-slate-900">
-                {classroom.classCode}
-              </span>
-              <p className="text-xs text-slate-500 mt-1">
-                Unique 8-character code for student enrollment
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl border border-white/70 bg-white/50">
-              <span className="text-xs font-semibold text-slate-500 block mb-1">Join Policy</span>
-              <div className="flex items-center gap-2">
-                <Badge variant={classroom.joinMode === 'AUTO_JOIN' ? 'success' : 'warning'}>
-                  {classroom.joinMode}
-                </Badge>
-                <Badge variant={classroom.joiningOpen ? 'outline' : 'danger'}>
-                  {classroom.joiningOpen ? 'Joining Open' : 'Closed for Joining'}
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                {classroom.joinMode === 'AUTO_JOIN'
-                  ? 'Students join immediately upon entering code'
-                  : 'Teacher approval required before student gains access'}
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50">
-              <span className="text-xs font-semibold text-slate-500 block mb-1">Code Lock Status</span>
-              <div className="flex items-center gap-2">
-                {classroom.codeLocked ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700">
-                    <Lock size={14} /> Locked (Enrollment Blocked)
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
-                    <Unlock size={14} /> Unlocked (Accepting Valid Code)
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50">
-              <span className="text-xs font-semibold text-slate-500 block mb-1">Code Expiration</span>
-              <span className="text-xs font-medium text-slate-800">
-                {classroom.codeExpiresAt
-                  ? new Date(classroom.codeExpiresAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' })
-                  : 'No expiration date configured'}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
+      {activeTab === 'SECURITY' && <ClassroomAccessSummary classroom={classroom} />}
 
       {/* Transfer Ownership Modal */}
       <TransferOwnershipModal

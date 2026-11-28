@@ -8,6 +8,7 @@ import { dashboardApi, dashboardKeys } from '../api/dashboardApi';
 import { mapStudentDashboard } from '../mapStudentDashboard';
 import { dashboardDemoData } from '../dashboardDemoData';
 import '../styles/dashboard.css';
+import { ClassroomPendingText } from '@/features/classroom/components/ClassroomContentSkeletons';
 
 const DISPLAY_TIME_ZONE = 'Asia/Bangkok';
 
@@ -69,6 +70,8 @@ export const NotificationsPage: React.FC = () => {
       : [];
 
   const items = user.role === 'STUDENT' ? studentNotifications : teacherNotifications;
+  const query = user.role === 'TEACHER' ? teacherQuery : studentQuery;
+  const loading = query.isPending && (user.role === 'TEACHER' || !isDemo);
 
   return (
     <main className="min-h-screen bg-[#f6f6f4] text-[#222427] px-6 py-8">
@@ -105,7 +108,21 @@ export const NotificationsPage: React.FC = () => {
         </div>
 
         <section className="dashboard-notifications" aria-label="All notifications">
-          {items.length ? (
+          {loading ? <div role="status">
+            <span className="sr-only">Loading notifications…</span>
+            <div className="dashboard-notification-list" aria-busy="true" aria-hidden="true">
+              {[0, 1, 2].map(row => <div className="dashboard-notification-row" key={row}>
+                <span className="dashboard-notification-indicator" />
+                <div className="dashboard-notification-body">
+                  <div className="dashboard-notification-head">
+                    <strong><ClassroomPendingText className="w-64 max-w-full" /></strong>
+                    <time><ClassroomPendingText className="w-16" /></time>
+                  </div>
+                  {user.role === 'STUDENT' && <p className="dashboard-notification-sub"><ClassroomPendingText className="w-80 max-w-full" /></p>}
+                </div>
+              </div>)}
+            </div>
+          </div> : query.isError && (user.role === 'TEACHER' || !isDemo) ? <div className="dashboard-empty dashboard-empty-notifications" role="alert"><strong>Could not load notifications.</strong><button type="button" onClick={() => void query.refetch()}>Try again</button></div> : items.length ? (
             <div className="dashboard-notification-list" role="list">
               {items.map(item => (
                 <Link

@@ -4,11 +4,12 @@ import { ClassroomLayout } from '../../components/ClassroomLayout';
 import { ClassroomSummaryCard } from '../../components/ClassroomSummaryCard';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
 import { ClassroomAnnouncementsList } from '../../components/ClassroomAnnouncementsList';
+import { ClassroomAnnouncementPreview } from '../../components/ClassroomAnnouncementPreview';
 import { UserAvatar } from '../../components/UserAvatar';
 import { AvailabilityBadge } from '../../components/AvailabilityBadge';
 import { useClassroomStore } from '../../mock/useClassroomStore';
 import { getLessonCountForClassroom, lessonMockStore } from '../../lessons/mock/lessonMockStore';
-import { ArrowLeft, Users, LogOut, Calendar, BookOpen, BookOpenText, Bell, Pin, CheckCircle2, ArrowUpRight, FileText } from 'lucide-react';
+import { ArrowLeft, Users, LogOut, Calendar, BookOpen, BookOpenText, Bell, CheckCircle2, ArrowUpRight, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 
@@ -101,7 +102,7 @@ export const StudentClassroomDetailPage: React.FC = () => {
 
       {/* 02 / Prominent Classroom Summary Card */}
       <ClassroomSummaryCard
-        classroom={classroom}
+        classroom={{ ...classroom, classCode: null }}
         currentRole="STUDENT"
         currentUserId={currentPersona.id}
         actions={
@@ -393,54 +394,12 @@ export const StudentClassroomDetailPage: React.FC = () => {
                 )}
               </div>
 
-              {classroomAnnouncements.length > 0 && (
-                <div className="classroom-glass-card p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Bell size={14} className="text-slate-700" aria-hidden="true" />
-                      <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                        Instructor Announcements
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab('ANNOUNCEMENTS');
-                        setSearchParams({ tab: 'announcements' });
-                      }}
-                      className="text-xs font-bold text-slate-900 hover:underline flex items-center gap-1"
-                    >
-                      View All ({classroomAnnouncements.length}) →
-                    </button>
-                  </div>
-
-                  <div
-                    onClick={() => {
-                      setActiveTab('ANNOUNCEMENTS');
-                      setSearchParams({ tab: 'announcements', announcementId: classroomAnnouncements[0].id });
-                    }}
-                    className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white cursor-pointer transition-all"
-                  >
-                    <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                      {classroomAnnouncements[0].isPinned && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                          <Pin size={10} className="rotate-45 fill-amber-500 text-amber-600" />
-                          Pinned Notice
-                        </span>
-                      )}
-                      <h3 className="text-xs font-bold text-slate-900">
-                        {classroomAnnouncements[0].title}
-                      </h3>
-                      <span className="text-[11px] text-slate-500 ml-auto">
-                        {new Date(classroomAnnouncements[0].createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' })}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
-                      {classroomAnnouncements[0].content.slice(0, 140)}...
-                    </p>
-                  </div>
-                </div>
-              )}
+              <ClassroomAnnouncementPreview
+                mode="student"
+                announcements={classroomAnnouncements}
+                onViewAll={() => { setActiveTab('ANNOUNCEMENTS'); setSearchParams({ tab: 'announcements' }); }}
+                onOpen={announcementId => { setActiveTab('ANNOUNCEMENTS'); setSearchParams({ tab: 'announcements', announcementId }); }}
+              />
 
               <div className="classroom-glass-card p-5 flex items-center justify-between gap-3">
                 <div>

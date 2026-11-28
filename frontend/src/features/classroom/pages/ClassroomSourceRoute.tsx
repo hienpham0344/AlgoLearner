@@ -49,6 +49,7 @@ export function ClassroomSourceRoute({ role, detail }: { role: DemoRole; detail:
     return (
       <LoadingScreen
         variant="page"
+        appearance="line"
         message="Connecting to classroom workspace…"
         submessage="Checking server status"
       />

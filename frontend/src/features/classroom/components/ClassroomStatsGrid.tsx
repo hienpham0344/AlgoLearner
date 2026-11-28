@@ -14,9 +14,10 @@ export interface StatCardItem {
 
 interface ClassroomStatsGridProps {
   stats: StatCardItem[];
+  loading?: boolean;
 }
 
-export const ClassroomStatsGrid: React.FC<ClassroomStatsGridProps> = ({ stats }) => {
+export const ClassroomStatsGrid: React.FC<ClassroomStatsGridProps> = ({ stats, loading = false }) => {
   return (
     <div className="classroom-stats-grid" role="region" aria-label="Classroom summary statistics">
       {stats.map(stat => (
@@ -43,8 +44,8 @@ export const ClassroomStatsGrid: React.FC<ClassroomStatsGridProps> = ({ stats })
           </div>
 
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight font-mono">
-              {stat.value}
+            <span className="relative text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight font-mono">
+              {loading ? <><span className="sr-only">Loading {stat.label.toLowerCase()}…</span><span className="invisible" aria-hidden="true">0</span><span className="loading-bone absolute top-[.2em] left-0 h-[.8em]! w-12" aria-hidden="true" /></> : stat.value}
             </span>
           </div>
 
