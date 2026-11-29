@@ -1,0 +1,28 @@
+.loading-preview {
+  min-height: 100svh;
+  padding: 40px clamp(20px, 4vw, 56px);
+  background: #f6f6f4;
+  color: #252725;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+.loading-preview-wrap { max-width: 1200px; margin: 0 auto; }
+.loading-preview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px; }
+.loading-preview-header h1 { margin: 12px 0; font-size: clamp(24px, 3vw, 36px); font-weight: 500; letter-spacing: -.04em; }
+.loading-preview-header p { margin: 0; color: #62665f; font-size: 13px; line-height: 1.7; }
+.loading-preview-eyebrow { color: #62665f; font: 10px / 1.5 'JetBrains Mono', monospace; letter-spacing: .12em; }
+.loading-preview :is(.loading-preview-header button, .loading-preview-switcher button, .loading-preview-close) { padding: 10px 16px; border: 1px solid #d9dbd3; border-radius: 4px; background: #fcfcfa; color: #34383c; font: inherit; font-size: 12px; cursor: pointer; }
+.loading-preview :is(.loading-preview-header button, .loading-preview-switcher button, .loading-preview-close):hover { background: #edeee8; }
+.loading-preview :is(.loading-preview-header button, .loading-preview-switcher button, .loading-preview-close):focus-visible { outline: 2px solid #555b63; outline-offset: 3px; }
+.loading-preview :is(.loading-preview-header button, .loading-preview-switcher button, .loading-preview-close)[aria-pressed='true'] { background: #252725; border-color: #252725; color: #fcfcfa; }
+.loading-preview-switcher { display: flex; flex-wrap: wrap; gap: 8px; margin: 32px 0; }
+.loading-preview-stage { padding: 24px 0 32px; border-top: 1px solid #e4e5df; border-bottom: 1px solid #e4e5df; }
+.loading-preview-topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; font-size: 12px; }
+.loading-preview-inline { max-width: 420px; margin-top: 28px; }
+.loading-preview-close { position: fixed; top: 24px; right: 24px; z-index: 60; }
+
+@media (max-width: 480px) {
+  .loading-preview { padding-top: 24px; }
+  .loading-preview-switcher button { flex: 1 1 auto; }
+  .loading-preview :is(.loading-preview-header button, .loading-preview-switcher button, .loading-preview-close) { min-height: 44px; }
+}

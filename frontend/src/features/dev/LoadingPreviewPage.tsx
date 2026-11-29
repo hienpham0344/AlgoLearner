@@ -1,110 +1,77 @@
-import React, { useState } from 'react';
+import { useRef, useState } from 'react';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
+import { ProfileSkeleton } from '@/features/profile/components/ProfileSkeleton';
+import { ClassroomCardSkeleton } from '@/features/classroom/components/ClassroomCardView';
+import './loading-preview.css';
 
-export const LoadingPreviewPage: React.FC = () => {
-  const [tab, setTab] = useState<'all' | 'fullscreen' | 'page' | 'inline'>('all');
+const previews = [
+  { id: 'profile', label: 'Profile skeleton' },
+  { id: 'content', label: 'List skeleton' },
+  { id: 'transition', label: 'Thin progress line' },
+] as const;
 
-  if (tab === 'fullscreen') {
-    return (
-      <div>
-        <div className="fixed top-4 right-4 z-50">
-          <button
-            type="button"
-            onClick={() => setTab('all')}
-            className="px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-semibold shadow-lg hover:bg-slate-800"
-          >
-            Close Fullscreen Preview
-          </button>
-        </div>
-        <LoadingScreen
-          variant="fullscreen"
-          message="Initializing workspace…"
-          submessage="Syncing your data and learning progress"
-        />
-      </div>
-    );
-  }
+export function LoadingPreviewPage() {
+  const [preview, setPreview] = useState<typeof previews[number]['id']>('profile');
+  const [fullscreen, setFullscreen] = useState(false);
+  const fullscreenTriggerRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="min-h-screen bg-[#f6f6f4] p-8 text-slate-900 font-sans">
-      <div className="max-w-4xl mx-auto space-y-8">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-6 border-b border-slate-200">
+    <div className="loading-preview">
+      <div className="loading-preview-wrap" inert={fullscreen}>
+        <header className="loading-preview-header">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              AlgoLearner — Loading Screen Previews
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Loading state patterns aligned with the AlgoLearner brand identity
-            </p>
+            <span className="loading-preview-eyebrow">ALGOLEARN / LOADING</span>
+            <h1>Less noise. Same workspace.</h1>
+            <p>Layout skeletons for content. A thin line for session and route transitions.</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setTab('fullscreen')}
-            className="px-4 py-2 bg-emerald-700 text-white rounded-lg text-sm font-semibold shadow-sm hover:bg-emerald-800 transition-colors"
-          >
-            Preview Fullscreen Mode
-          </button>
+          <button ref={fullscreenTriggerRef} type="button" onClick={() => setFullscreen(true)}>Preview fullscreen</button>
+        </header>
+
+        <div className="loading-preview-switcher" role="group" aria-label="Loading patterns">
+          {previews.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={preview === item.id}
+              onClick={() => setPreview(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
 
-        {/* Variant 1: Page Loading in Workspace Card */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold tracking-wider text-slate-500 uppercase">
-              1. Page Loading Mode (Inside Workspace / Content Frame)
-            </span>
-            <span className="text-xs text-slate-400">Replaces plain &quot;Loading workspace…&quot; text</span>
+        <div className="loading-preview-stage" role="group" aria-label={previews.find(item => item.id === preview)?.label}>
+          <div className="loading-preview-topbar">
+            <span>Workspace</span>
+            <span className="loading-preview-eyebrow">ALGOLEARN / ACCOUNT</span>
           </div>
-          <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <span className="text-xs font-semibold text-slate-600">Classroom: Data Structures &amp; Algorithms</span>
-              <span className="text-xs text-slate-400">Tab: Lessons</span>
+          {preview === 'profile' && <ProfileSkeleton />}
+          {preview === 'content' && (
+            <div role="status" className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+              <span className="sr-only">Loading classrooms…</span>
+              {[0, 1, 2].map(card => <ClassroomCardSkeleton key={card} />)}
             </div>
-            <LoadingScreen
-              variant="page"
-              message="Loading lessons & progress…"
-              submessage="Please wait while connecting to the server"
-            />
-          </div>
+          )}
+          {preview === 'transition' && <LoadingScreen variant="page" appearance="line" message="Loading your profile…" />}
         </div>
 
-        {/* Variant 2: Fullscreen Preview in Box */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold tracking-wider text-slate-500 uppercase">
-              2. Fullscreen Loading Preview (Auth Session Sync / Route Transitions)
-            </span>
-            <span className="text-xs text-slate-400">Application startup screen</span>
-          </div>
-          <div className="relative bg-[#f6f6f4] rounded-2xl border border-slate-300/80 shadow-xs overflow-hidden flex items-center justify-center p-8">
-            <LoadingScreen
-              variant="page"
-              message="Preparing your learning workspace…"
-              submessage="Verifying account permissions"
-            />
-          </div>
-        </div>
-
-        {/* Variant 3: Inline Widget / Card Loader */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold tracking-wider text-slate-500 uppercase">
-              3. Inline Mode (Toolbars, Widgets, Modals)
-            </span>
-            <span className="text-xs text-slate-400">For compact UI sections</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-              <span className="text-xs font-medium text-slate-400 block mb-2">Streak Statistics</span>
-              <LoadingScreen variant="inline" message="Loading streak data…" />
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-              <span className="text-xs font-medium text-slate-400 block mb-2">Judge Queue</span>
-              <LoadingScreen variant="inline" message="Checking code evaluation results…" />
-            </div>
-          </div>
-        </div>
+        <section className="loading-preview-inline" aria-label="Inline loading preview">
+          <span className="loading-preview-eyebrow">WITHIN A PANEL</span>
+          <LoadingScreen variant="inline" message="Loading notifications…" />
+        </section>
       </div>
+
+      {fullscreen && (
+        <>
+          <LoadingScreen variant="fullscreen" message="Preparing your workspace…" />
+          <button className="loading-preview-close" type="button" onClick={() => {
+            setFullscreen(false);
+            requestAnimationFrame(() => fullscreenTriggerRef.current?.focus());
+          }} autoFocus>
+            Close fullscreen preview
+          </button>
+        </>
+      )}
     </div>
   );
-};
+}
