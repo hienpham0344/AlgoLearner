@@ -2658,15 +2658,44 @@
   line-height: 1.6;
 }
 
+.problem-gallery-excerpt .practice-markdown,
 .problem-gallery-excerpt p,
 .problem-gallery-excerpt li {
   margin: 0 0 8px;
   color: #d2d4d7;
 }
 
-.problem-gallery-excerpt strong,
-.problem-gallery-excerpt code {
+.problem-gallery-excerpt .practice-markdown h1,
+.problem-gallery-excerpt .practice-markdown h2,
+.problem-gallery-excerpt .practice-markdown h3,
+.problem-gallery-excerpt .practice-markdown h4,
+.problem-gallery-excerpt strong {
   color: #ffffff;
+}
+
+.problem-gallery-excerpt .practice-markdown a {
+  color: #93c5fd;
+}
+
+.problem-gallery-excerpt .practice-markdown code {
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.problem-gallery-excerpt .practice-markdown pre {
+  border-color: #383a3e;
+  background: #25272a;
+  color: #f5f5f3;
+}
+
+.problem-gallery-excerpt .practice-markdown pre code {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: #f5f5f3;
 }
 
 .problem-gallery-excerpt .katex {
