@@ -202,13 +202,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
     }
   };
 
-  if (startAttemptMutation.isPending || isQuizLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-slate-50 text-xs font-semibold text-slate-500">
-        Preparing quiz workspace…
-      </div>
-    );
-  }
+  const preparing = startAttemptMutation.isPending || isQuizLoading || !attempt;
 
   if (errorMessage && !attempt) {
     return (
@@ -236,6 +230,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
     <div className="min-h-screen bg-slate-100 flex flex-col">
       {/* Top Bar Focus Mode Header */}
       <FocusModeHeader
+        loading={preparing}
         quizTitle={quiz?.title || 'Quiz'}
         attemptNumber={attempt?.number || 1}
         currentQuestionIndex={currentIndex}
@@ -265,7 +260,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-4 items-start">
           {/* Main Question Area (3 cols) */}
           <div className="lg:col-span-3 space-y-4">
-            {currentQuestion ? (
+            {preparing ? <QuestionRenderer questionNumber={0} totalQuestions={0} selectedOptionIds={[]} disabled onSelectOption={() => {}} /> : currentQuestion ? (
               <QuestionRenderer
                 question={currentQuestion}
                 questionNumber={currentIndex + 1}
@@ -286,7 +281,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={currentIndex === 0}
+                disabled={preparing || currentIndex === 0}
                 onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
                 className="flex items-center gap-1 text-xs font-semibold"
               >
@@ -295,6 +290,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
 
               <button
                 type="button"
+                disabled={preparing}
                 onClick={() => handleToggleFlag(currentIndex)}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   flaggedIndices.has(currentIndex)
@@ -326,7 +322,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
                   type="button"
                   size="sm"
                   onClick={() => setIsSubmitModalOpen(true)}
-                  disabled={submitAttemptMutation.isPending || isExpired}
+                  disabled={preparing || submitAttemptMutation.isPending || isExpired}
                   className="text-xs font-bold"
                 >
                   Finish & Submit
@@ -338,6 +334,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
           {/* Right Question Navigator Palette (1 col) */}
           <div className="lg:col-span-1">
             <QuestionNavPalette
+              loading={preparing}
               totalQuestions={questions.length}
               currentIndex={currentIndex}
               answeredIndices={answeredIndices}

@@ -25,6 +25,7 @@ import { LessonProgress } from '../components/LessonProgress';
 import { LessonConfirm, LessonErrorState, LessonPagination } from '../components/LessonState';
 import { InteractiveCourseBackground } from '@/features/dashboard/components/InteractiveCourseBackground';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
+import { LessonDetailSkeleton, LessonListRow, LessonListRowSkeleton, LessonReadingPanel, LessonValue } from '../components/LessonLoading';
 import 'katex/dist/katex.min.css';
 import '../styles/lessons.css';
 
@@ -223,8 +224,8 @@ function LessonList({
         ];
 
   return <>
-    {query.isPending ? <LoadingScreen variant="page" message="Loading lessons…" /> : query.isError ? <LessonErrorState error={query.error} retry={() => void query.refetch()} /> : <>
-      {items.length === 0 ? (
+    {query.isError ? <LessonErrorState error={query.error} retry={() => void query.refetch()} /> : <>
+      {!query.isPending && items.length === 0 ? (
         <section className="lesson-panel lesson-empty">
           <BookOpen size={32} strokeWidth={1.4} aria-hidden="true" />
           <h2>{role === 'TEACHER' ? 'A good lesson starts with an idea.' : 'Your next lesson is on its way.'}</h2>
@@ -255,7 +256,7 @@ function LessonList({
                     onClick={() => setFilter(option.id)}
                   >
                     <span>{option.label}</span>
-                    <span className="lesson-filter-count">{option.count}</span>
+                    <span className="lesson-filter-count">{query.isPending ? <LessonValue className="lesson-loading-number" /> : option.count}</span>
                   </button>
                 ))}
               </div>
@@ -272,7 +273,11 @@ function LessonList({
               </div>
             </div>
 
-            {filteredItems.length === 0 ? (
+            {query.isPending ? (
+              <div role="status"><span className="sr-only">Loading lessons…</span><ol className="lesson-list" aria-busy="true">
+                {[0, 1, 2].map(row => <li key={row}><LessonListRowSkeleton role={role} /></li>)}
+              </ol></div>
+            ) : filteredItems.length === 0 ? (
               <div className="lesson-panel text-center py-10 space-y-3">
                 <p className="text-sm font-semibold text-slate-900">No matching lessons found</p>
                 <p className="lesson-muted">Adjust the status filter or search query to see all lessons.</p>
@@ -293,31 +298,21 @@ function LessonList({
 
                   return (
                     <li key={lesson.id}>
-                      <Link
-                        to={encodeURIComponent(lesson.id)}
-                        className="lesson-list-item"
-                        data-completed={completed}
-                        data-status={lesson.status}
-                      >
-                        <span className="lesson-number">{String(page * 20 + originalIdx + 1).padStart(2, '0')}</span>
-                        <div className="lesson-list-copy">
-                          <div className="lesson-item-meta">
-                            <StatusBadge status={lesson.status} />
-                            {completed && <span className="lesson-completed"><CheckCircle2 size={13} aria-hidden="true" />Completed</span>}
-                            <span className="lesson-duration">
-                              <Clock size={12} aria-hidden="true" />
-                              ~{readMinutes} min read
-                            </span>
-                          </div>
-                          <h3>{lesson.title}</h3>
-                          <p>{lesson.completionMode === 'MANUAL' ? 'Mark complete when you are ready' : 'Complete linked assignments or quizzes'} · {lesson.materialCount ?? lesson.attachments.length} materials</p>
-                          <small>Updated {lessonDate(lesson.updatedAt)} · UTC+7</small>
-                        </div>
-                        <span className="lesson-list-cta" aria-hidden="true">
-                          {role === 'TEACHER' ? 'Manage' : completed ? 'Review' : 'Open lesson'}
-                          <ArrowUpRight size={15} />
-                        </span>
-                      </Link>
+                      <LessonListRow
+                        href={encodeURIComponent(lesson.id)}
+                        completed={completed}
+                        status={lesson.status}
+                        number={String(page * 20 + originalIdx + 1).padStart(2, '0')}
+                        metadata={<>
+                          <StatusBadge status={lesson.status} />
+                          {completed && <span className="lesson-completed"><CheckCircle2 size={13} aria-hidden="true" />Completed</span>}
+                          <span className="lesson-duration"><Clock size={12} aria-hidden="true" />~{readMinutes} min read</span>
+                        </>}
+                        title={lesson.title}
+                        description={<>{lesson.completionMode === 'MANUAL' ? 'Mark complete when you are ready' : 'Complete linked assignments or quizzes'} · {lesson.materialCount ?? lesson.attachments.length} materials</>}
+                        updated={<>Updated {lessonDate(lesson.updatedAt)} · UTC+7</>}
+                        action={<>{role === 'TEACHER' ? 'Manage' : completed ? 'Review' : 'Open lesson'}<ArrowUpRight size={15} /></>}
+                      />
                     </li>
                   );
                 })}
@@ -332,17 +327,17 @@ function LessonList({
               <div className="lesson-rail-card" data-completed={publishedItems.length > 0 && completedCount === publishedItems.length}>
                 <div className="lesson-rail-head">
                   <span className="lesson-rail-eyebrow">COURSE PROGRESS</span>
-                  <span className="lesson-rail-pct">{coursePercent}%</span>
+                  <span className="lesson-rail-pct">{query.isPending ? <LessonValue className="lesson-loading-number" /> : `${coursePercent}%`}</span>
                 </div>
-                <div className="lesson-meter-track" role="progressbar" aria-label="Course completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={coursePercent}>
+                <div className="lesson-meter-track" role={query.isPending ? undefined : "progressbar"} aria-label="Course completion" aria-valuemin={query.isPending ? undefined : 0} aria-valuemax={query.isPending ? undefined : 100} aria-valuenow={query.isPending ? undefined : coursePercent}>
                   <div className="lesson-meter-fill" style={{ width: `${coursePercent}%` }} />
                 </div>
                 <p className="lesson-rail-meta">
-                  {completedCount} of {publishedItems.length} published lessons completed
-                  {remainingMinutes > 0 ? ` · ~${remainingMinutes} min remaining` : ''}
+                  {query.isPending ? <LessonValue /> : <>{completedCount} of {publishedItems.length} published lessons completed
+                  {remainingMinutes > 0 ? ` · ~${remainingMinutes} min remaining` : ''}</>}
                 </p>
 
-                {nextLesson ? (
+                {query.isPending ? <div className="mt-4 pt-4 border-t border-slate-200 space-y-2.5"><span className="lesson-rail-eyebrow block">UP NEXT</span><LessonValue /></div> : nextLesson ? (
                   <div className="mt-4 pt-4 border-t border-slate-200 space-y-2.5">
                     <span className="lesson-rail-eyebrow block">UP NEXT</span>
                     <p className="text-sm font-bold text-slate-900 leading-snug">{nextLesson.title}</p>
@@ -364,19 +359,19 @@ function LessonList({
               <div className="lesson-rail-card space-y-3">
                 <div className="lesson-rail-head">
                   <span className="lesson-rail-eyebrow">CURRICULUM STATUS</span>
-                  <span className="text-xs font-mono font-bold text-slate-700">{items.length} total</span>
+                  <span className="text-xs font-mono font-bold text-slate-700">{query.isPending ? <LessonValue className="lesson-loading-number" /> : items.length} total</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
-                    <strong className="block text-base font-extrabold text-emerald-800">{publishedItems.length}</strong>
+                    <strong className="block text-base font-extrabold text-emerald-800">{query.isPending ? <LessonValue className="lesson-loading-number" /> : publishedItems.length}</strong>
                     <span className="text-[11px] font-semibold text-emerald-700">Published</span>
                   </div>
                   <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200">
-                    <strong className="block text-base font-extrabold text-amber-800">{draftCount}</strong>
+                    <strong className="block text-base font-extrabold text-amber-800">{query.isPending ? <LessonValue className="lesson-loading-number" /> : draftCount}</strong>
                     <span className="text-[11px] font-semibold text-amber-700">Drafts</span>
                   </div>
                   <div className="p-2.5 rounded-lg bg-slate-100 border border-slate-200">
-                    <strong className="block text-base font-extrabold text-slate-700">{archivedCount}</strong>
+                    <strong className="block text-base font-extrabold text-slate-700">{query.isPending ? <LessonValue className="lesson-loading-number" /> : archivedCount}</strong>
                     <span className="text-[11px] font-semibold text-slate-600">Archived</span>
                   </div>
                 </div>
@@ -601,7 +596,7 @@ function LessonDetail({
     }); } catch { /* Mutation feedback is rendered below. */ }
   }
 
-  if (!create && detail.isPending) return <LoadingScreen variant="page" message="Loading lesson content…" />;
+  if (!create && detail.isPending) return <LessonDetailSkeleton backTo={base} classroomBase={classroomBase} classroomName={classroomName} />;
   if (!create && detail.isError) return <LessonErrorState error={detail.error} retry={() => void detail.refetch()} />;
   if (!create && (!lesson || lesson.classroomId !== classId || (role === 'STUDENT' && lesson.status !== 'PUBLISHED'))) return <LessonErrorState error={new Error('This lesson is not available to you.')} />;
   const activities = [...(options.data || []), ...(lesson?.activities || []).filter(activity => !options.data?.some(option => option.id === activity.id))];
@@ -658,11 +653,7 @@ function LessonDetail({
     {editing && (create || editable) ? <LessonEditor lesson={lesson} activities={activities} activityLinkingAvailable={policy.data?.activityLinkingAvailable === true && options.isSuccess} pending={mutation.isPending} onSave={save} onCancel={() => create ? navigate(base) : setEditing(false)} /> : lesson && (
       <div className="lesson-detail-layout">
         <div className="lesson-detail-main">
-          <section ref={readingRef} className="lesson-panel lesson-reading">
-            <div className="lesson-card-meter" aria-hidden="true">
-              <span style={{ width: `${displayPercent}%` }} />
-            </div>
-            <div className="lesson-section-head">
+          <LessonReadingPanel sectionRef={readingRef} percent={displayPercent} title={lesson.title} metadata={<>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <StatusBadge status={lesson.status} />
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
@@ -671,8 +662,7 @@ function LessonDetail({
                 </span>
               </div>
               <span className="lesson-muted">Updated {lessonDate(lesson.updatedAt)} · UTC+7</span>
-            </div>
-            <h2 className="lesson-title">{lesson.title}</h2>
+            </>}>
             {role === 'TEACHER' && writable && <div className="lesson-actions lesson-lifecycle">
               {editable && <button className="lesson-button secondary" type="button" disabled={mutation.isPending} onClick={() => { mutation.reset(); setNotice(''); setEditing(true); }}>Edit lesson</button>}
               {lesson.status === 'DRAFT' && <button className="lesson-button" type="button" disabled={mutation.isPending} onClick={() => setAction('publish')}>Publish lesson</button>}
@@ -682,7 +672,7 @@ function LessonDetail({
               {!lesson.canDelete && <p id="lesson-delete-reason" className="lesson-muted">This lesson has related learning data. Archive it to preserve history.</p>}
             </div>}
             <LessonContent lesson={lesson} />
-          </section>
+          </LessonReadingPanel>
 
           <div id="lesson-materials-completion" className="lesson-support-grid">
             <LessonAttachments lesson={lesson} editable={editable} policy={policy.data || null} onChanged={refresh} />

@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAssignmentDetail } from '../hooks/useAssignments';
 import { useOwnAttempts } from '../hooks/useStudentAttempt';
 import { formatVietnamDateTime } from '../utils/timeUtils';
+import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import { StudentAttemptDetail } from '../components/student/StudentAttemptDetail';
 
 export const StudentAttemptsHistoryPage: React.FC = () => {
@@ -44,12 +45,19 @@ export const StudentAttemptsHistoryPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Submission History</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            View all official attempts and review evaluation feedback for {assignment?.title}.
+            View all official attempts and review evaluation feedback for {assignment ? assignment.title : <AssignmentPendingValue className="w-32" />}.
           </p>
         </div>
 
         {isLoading ? (
-          <div className="p-12 text-center text-xs text-slate-500">Loading attempts...</div>
+          <div className="space-y-6" aria-busy="true">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {[0, 1].map(row => <button key={row} disabled type="button" className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 shrink-0 ${row === 0 ? 'border-slate-900 bg-slate-900 text-white shadow-xs' : 'border-slate-200 bg-white text-slate-700'}`}>
+                <span>Attempt #<AssignmentPendingValue className="w-3" /></span><span className="opacity-70 text-[10px]"><AssignmentPendingValue className="w-28" /></span>
+              </button>)}
+            </div>
+            <StudentAttemptDetail />
+          </div>
         ) : attempts.length === 0 ? (
           <div className="p-12 rounded-3xl border border-dashed border-slate-300 bg-white text-center space-y-2">
             <History size={24} className="text-slate-400 mx-auto" />

@@ -12,6 +12,7 @@ import { EssayAnswerInput } from './EssayAnswerInput';
 import { CodeAnswerInput } from './CodeAnswerInput';
 import { CodeExecutionConsole } from './CodeExecutionConsole';
 import { SubmitConfirmationDialog } from './SubmitConfirmationDialog';
+import { AssessmentWorkspaceFrame } from './AssessmentWorkspaceFrame';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer';
 
 interface AssessmentWorkspaceProps {
@@ -199,22 +200,18 @@ export const AssessmentWorkspace: React.FC<AssessmentWorkspaceProps> = ({
     : [];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Top Fixed Assessment Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-xs px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
-            {assignmentTitle}
-          </h1>
+    <AssessmentWorkspaceFrame
+      title={assignmentTitle}
+      status={
           <AutosaveStatusIndicator
             status={status}
             lastSavedAt={lastSavedAt}
             errorMessage={errorMessage}
             className="hidden sm:inline-flex"
           />
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
+      }
+      actions={
+        <>
           {attempt.remainingSeconds !== undefined && attempt.remainingSeconds !== null && (
             <WorkspaceTimer
               initialRemainingSeconds={attempt.remainingSeconds}
@@ -231,23 +228,27 @@ export const AssessmentWorkspace: React.FC<AssessmentWorkspaceProps> = ({
             <Send size={13} />
             <span>Submit</span>
           </Button>
-        </div>
-      </header>
-
-      {/* Main Workspace Layout */}
-      <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Navigation Palette */}
-        <aside className="lg:col-span-3 lg:sticky lg:top-20 order-2 lg:order-1">
+        </>
+      }
+      navigation={
           <QuestionNavPalette
             questions={questions}
             currentIndex={currentIndex}
             onSelectIndex={setCurrentIndex}
             isAnswered={isQuestionAnswered}
           />
-        </aside>
-
-        {/* Center Work Area */}
-        <main className="lg:col-span-9 order-1 lg:order-2 space-y-6">
+      }
+      dialog={
+      <SubmitConfirmationDialog
+        isOpen={isConfirmOpen}
+        onClose={() => setIsConfirmOpen(false)}
+        onConfirm={handleConfirmSubmit}
+        totalQuestions={questions.length}
+        answeredCount={answeredCount}
+        isSubmitting={isSubmitting}
+      />
+      }
+    >
           <div className="p-6 sm:p-8 rounded-3xl border border-slate-200 bg-white shadow-xs space-y-5">
             {/* Question Header */}
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
@@ -348,18 +349,6 @@ export const AssessmentWorkspace: React.FC<AssessmentWorkspaceProps> = ({
               )}
             </div>
           </div>
-        </main>
-      </div>
-
-      {/* Submit Confirmation Dialog */}
-      <SubmitConfirmationDialog
-        isOpen={isConfirmOpen}
-        onClose={() => setIsConfirmOpen(false)}
-        onConfirm={handleConfirmSubmit}
-        totalQuestions={questions.length}
-        answeredCount={answeredCount}
-        isSubmitting={isSubmitting}
-      />
-    </div>
+    </AssessmentWorkspaceFrame>
   );
 };

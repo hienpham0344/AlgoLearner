@@ -1,3 +1,5 @@
+import { LoadingValue } from '@/components/ui/LoadingScreen';
+import { QuizQuestionLoading } from '../components/shared/QuizLoading';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
 import { Plus, Settings, Save, AlertTriangle } from 'lucide-react';
@@ -56,15 +58,7 @@ export const TeacherQuizEditPage: React.FC = () => {
     );
   }
 
-  if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center text-xs text-slate-500">
-        Loading quiz editor…
-      </div>
-    );
-  }
-
-  if (isError || !quiz || !config) {
+  if (isError || (!isLoading && (!quiz || !quiz.teacherConfiguration))) {
     return (
       <div className="p-8 text-center text-sm text-rose-800">
         Error loading quiz: {quizError(error)}
@@ -113,6 +107,7 @@ export const TeacherQuizEditPage: React.FC = () => {
     setActionError(null);
     setSuccessMessage(null);
 
+    if (!config) return;
     const validation = validateQuizConfig(title, config);
     if (!validation.isValid) {
       const errorList = Object.values(validation.errors);
@@ -141,7 +136,8 @@ export const TeacherQuizEditPage: React.FC = () => {
 
   return (
     <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Edit Quiz">
-      <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
+      <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8" aria-busy={isLoading}>
+        {isLoading && <span className="sr-only" role="status">Loading quiz editor…</span>}
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -158,6 +154,7 @@ export const TeacherQuizEditPage: React.FC = () => {
             <Button
               type="button"
               variant="outline"
+              disabled={isLoading || !config}
               onClick={() => setIsSettingsModalOpen(true)}
               className="flex items-center gap-1.5"
             >
@@ -166,7 +163,7 @@ export const TeacherQuizEditPage: React.FC = () => {
             </Button>
             <Button
               type="button"
-              disabled={updateMutation.isPending}
+              disabled={isLoading || !config || updateMutation.isPending}
               onClick={handleSaveQuiz}
               className="flex items-center gap-1.5"
             >
@@ -221,20 +218,22 @@ export const TeacherQuizEditPage: React.FC = () => {
               required
               maxLength={200}
               value={title}
+              disabled={isLoading || !config}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-base font-semibold text-slate-900 focus:border-slate-800 focus:outline-hidden"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
-            <span className="font-semibold text-slate-900">Status: {quiz.status}</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">{config.kind}</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">Max {config.maxAttempts} attempt(s)</span>
+            <span className="font-semibold text-slate-900">Status: {quiz?.status ?? <LoadingValue width="7ch" />}</span>
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">{config?.kind ?? <LoadingValue width="8ch" />}</span>
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">Max {config?.maxAttempts ?? <LoadingValue width="2ch" />} attempt(s)</span>
             <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">
-              {config.timeLimitSeconds ? `${Math.round(config.timeLimitSeconds / 60)} mins` : 'Untimed'}
+              {config ? config.timeLimitSeconds ? `${Math.round(config.timeLimitSeconds / 60)} mins` : 'Untimed' : <LoadingValue width="8ch" />}
             </span>
             <button
               type="button"
+              disabled={isLoading || !config}
               onClick={() => setIsSettingsModalOpen(true)}
               className="ml-auto text-xs font-bold text-indigo-600 hover:underline"
             >
@@ -247,9 +246,9 @@ export const TeacherQuizEditPage: React.FC = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wider text-slate-600">
-              Questions ({config.questions.length}/200)
+              Questions ({config ? config.questions.length : <LoadingValue width="2ch" />}/200)
             </h2>
-            {!attemptsExist && (
+            {config && !attemptsExist && (
               <Button
                 type="button"
                 size="sm"
@@ -265,7 +264,7 @@ export const TeacherQuizEditPage: React.FC = () => {
           </div>
 
           <div className="space-y-3">
-            {config.questions.map((q, idx) => (
+            {config?.questions.map((q, idx) => (
               <QuestionCard
                 key={q.id || idx}
                 question={q}
@@ -289,7 +288,10 @@ export const TeacherQuizEditPage: React.FC = () => {
           </div>
         </div>
 
+        {isLoading && <QuizQuestionLoading />}
+
         {/* Modals */}
+        {config && <>
         <QuizFormModal
           isOpen={isSettingsModalOpen}
           initialTitle={title}
@@ -306,6 +308,7 @@ export const TeacherQuizEditPage: React.FC = () => {
           onSave={handleSaveQuestion}
           onClose={() => setIsQuestionModalOpen(false)}
         />
+        </>}
       </div>
     </ClassroomLayout>
   );

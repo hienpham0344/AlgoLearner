@@ -1,3 +1,5 @@
+import { QuizBadgeLoading } from '../components/shared/QuizLoading';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 import React, { useState } from 'react';
 import { useParams, Link, useNavigate, Navigate } from 'react-router-dom';
 import { Clock, AlertTriangle, Award, CheckCircle2 } from 'lucide-react';
@@ -22,8 +24,8 @@ export const StudentQuizDetailPage: React.FC = () => {
   const [startError, setStartError] = useState<string | null>(null);
 
   const { data: quiz, isLoading: isQuizLoading, isError, error } = useQuizDetail(classId, quizId);
-  const { data: attemptsData } = useAttemptList(classId, quizId, 0, 50);
-  const { data: result } = useQuizResult(classId, quizId, user?.id || '');
+  const { data: attemptsData, isLoading: attemptsLoading } = useAttemptList(classId, quizId, 0, 50);
+  const { data: result, isLoading: resultLoading } = useQuizResult(classId, quizId, user?.id || '');
 
   const startMutation = useStartOrResumeAttempt(classId, quizId);
 
@@ -63,15 +65,7 @@ export const StudentQuizDetailPage: React.FC = () => {
     role: 'STUDENT' as const,
   };
 
-  if (isQuizLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center text-xs text-slate-500">
-        Loading quiz briefing…
-      </div>
-    );
-  }
-
-  if (isError || !quiz) {
+  if (isError || (!quiz && !isQuizLoading)) {
     return (
       <div className="p-8 text-center text-sm text-rose-800">
         Error loading quiz: {quizError(error)}
@@ -79,11 +73,12 @@ export const StudentQuizDetailPage: React.FC = () => {
     );
   }
 
-  const eligibility = canStudentStartAttempt(quiz, result, Boolean(activeAttempt));
+  const eligibility = quiz ? canStudentStartAttempt(quiz, result, Boolean(activeAttempt)) : undefined;
 
   return (
-    <ClassroomLayout role="STUDENT" persona={persona} breadcrumbChild={quiz.title}>
-      <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
+    <ClassroomLayout role="STUDENT" persona={persona} breadcrumbChild={quiz?.title ?? 'Quiz'}>
+      <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8" aria-busy={isQuizLoading}>
+        {isQuizLoading && <span className="sr-only" role="status">Loading quiz briefing…</span>}
         {/* Header */}
         <div>
           <Link
@@ -93,10 +88,10 @@ export const StudentQuizDetailPage: React.FC = () => {
             ← Back to Quizzes
           </Link>
           <div className="mt-2 flex items-center gap-2">
-            <QuizStatusBadge status={quiz.status} />
-            <QuizKindBadge kind={quiz.kind} />
+            {quiz ? <QuizStatusBadge status={quiz.status} /> : <QuizBadgeLoading />}
+            {quiz ? <QuizKindBadge kind={quiz.kind} /> : <QuizBadgeLoading />}
           </div>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">{quiz.title}</h1>
+          <h1 className="mt-1 text-2xl font-bold text-slate-900" aria-hidden={isQuizLoading || undefined}>{quiz?.title ?? <LoadingValue width="24ch" />}</h1>
         </div>
 
         {startError && (
@@ -117,16 +112,16 @@ export const StudentQuizDetailPage: React.FC = () => {
                 <Clock size={14} className="text-slate-400" />
                 <span>
                   <strong>Time Limit: </strong>
-                  {formatDurationHuman(quiz.timeLimitSeconds)}
+                  {quiz ? formatDurationHuman(quiz.timeLimitSeconds) : <LoadingValue width="12ch" />}
                 </span>
               </li>
               <li>
                 <strong>Attempts Allowed: </strong>
-                {quiz.maxAttempts}
+                {quiz?.maxAttempts ?? <LoadingValue width="2ch" />}
               </li>
               <li>
                 <strong>Attempts Used: </strong>
-                {attempts.filter((a) => a.status === 'SUBMITTED').length}
+                {attemptsLoading ? <LoadingValue width="2ch" /> : attempts.filter((a) => a.status === 'SUBMITTED').length}
               </li>
             </ul>
           </div>
@@ -136,13 +131,13 @@ export const StudentQuizDetailPage: React.FC = () => {
             <ul className="space-y-2 text-slate-700">
               <li>
                 <strong>Opens: </strong>
-                {quiz.startTime ? formatVietnamDateTime(quiz.startTime) : 'Immediately available'}
+                {quiz ? quiz.startTime ? formatVietnamDateTime(quiz.startTime) : 'Immediately available' : <LoadingValue width="18ch" />}
               </li>
               <li>
                 <strong>Deadline: </strong>
-                {quiz.deadline ? formatVietnamDateTime(quiz.deadline) : 'No deadline'}
+                {quiz ? quiz.deadline ? formatVietnamDateTime(quiz.deadline) : 'No deadline' : <LoadingValue width="18ch" />}
               </li>
-              {quiz.deadline && (
+              {quiz?.deadline && (
                 <li className={isPastDeadline(quiz.deadline) ? 'text-amber-700 font-semibold' : ''}>
                   <strong>Status: </strong>
                   {isPastDeadline(quiz.deadline) ? 'Deadline has passed' : 'Open'}
@@ -186,7 +181,7 @@ export const StudentQuizDetailPage: React.FC = () => {
 
         {/* Action Button Card */}
         <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs text-center space-y-3">
-          {activeAttempt ? (
+          {isQuizLoading || attemptsLoading || resultLoading ? <div role="status"><span className="sr-only">Loading quiz availability…</span><LoadingValue width="65%" /></div> : activeAttempt ? (
             <div>
               <p className="text-xs font-semibold text-indigo-600 mb-2">
                 You have an active attempt (# {activeAttempt.number}) currently in progress.
@@ -200,7 +195,7 @@ export const StudentQuizDetailPage: React.FC = () => {
                 {startMutation.isPending ? 'Resuming…' : 'Resume Attempt →'}
               </Button>
             </div>
-          ) : eligibility.canStart ? (
+          ) : eligibility?.canStart ? (
             <div>
               <p className="text-xs text-slate-500 mb-3">
                 When you start, the server timer will begin counting down. Ensure you have a stable connection.
@@ -217,7 +212,7 @@ export const StudentQuizDetailPage: React.FC = () => {
           ) : (
             <div className="flex items-center justify-center gap-2 text-xs font-semibold text-rose-700 bg-rose-50 p-3 rounded-lg border border-rose-200">
               <AlertTriangle size={15} />
-              <span>{eligibility.reason || 'You cannot start this quiz at this time.'}</span>
+              <span>{eligibility?.reason || 'You cannot start this quiz at this time.'}</span>
             </div>
           )}
         </div>
@@ -227,7 +222,8 @@ export const StudentQuizDetailPage: React.FC = () => {
           attempts={attempts}
           classroomId={classId}
           quizId={quizId}
-          quizKind={quiz.kind}
+          quizKind={quiz?.kind}
+          loading={isQuizLoading || attemptsLoading}
         />
       </div>
     </ClassroomLayout>
