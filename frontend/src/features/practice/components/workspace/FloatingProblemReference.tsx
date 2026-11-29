@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowRight, PanelLeft, X } from 'lucide-react';
+import { PanelLeft, X } from 'lucide-react';
 import type { PracticeProblemType } from '../../types';
 import type { ConsoleSampleCase } from '../execution/ExecutionConsole';
 import { PracticeMarkdown } from '../shared/PracticeMarkdown';
@@ -14,7 +14,6 @@ interface FloatingProblemReferenceProps {
   samples: ConsoleSampleCase[];
   onClose: () => void;
   onDockSplit: () => void;
-  onOpenFolio: () => void;
 }
 
 export const FloatingProblemReference: React.FC<FloatingProblemReferenceProps> = ({
@@ -27,7 +26,6 @@ export const FloatingProblemReference: React.FC<FloatingProblemReferenceProps> =
   samples,
   onClose,
   onDockSplit,
-  onOpenFolio,
 }) => {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -107,13 +105,6 @@ export const FloatingProblemReference: React.FC<FloatingProblemReferenceProps> =
           </div>
         )}
       </div>
-
-      <footer className="practice-quicklook-foot">
-        <button type="button" className="practice-editorial-folio-link" onClick={onOpenFolio}>
-          <span>Read full statement</span>
-          <ArrowRight size={13} aria-hidden="true" />
-        </button>
-      </footer>
     </aside>
   );
 };

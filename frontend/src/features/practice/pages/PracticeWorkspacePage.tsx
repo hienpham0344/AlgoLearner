@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileCode2, Play, RotateCcw, Send } from 'lucide-react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { FilterSelect } from '@/components/ui/FilterSelect';
@@ -23,7 +23,6 @@ import {
   type ConsoleSubmissionOutcome,
   type ConsoleTab,
 } from '../components/execution/ExecutionConsole';
-import { ProblemFolio } from '../components/folio/ProblemFolio';
 import { FloatingProblemReference } from '../components/workspace/FloatingProblemReference';
 import { ProblemReadingPane, type ReadingTab } from '../components/workspace/ProblemReadingPane';
 import { WorkspaceTopbar } from '../components/workspace/WorkspaceTopbar';
@@ -133,7 +132,6 @@ export const PracticeWorkspacePage: React.FC = () => {
     practiceId: string;
   }>();
   const [searchParams] = useSearchParams();
-  const location = useLocation();
   const { user } = useAuth();
   const isDemoMode = useIsDemoMode();
   const queryClient = useQueryClient();
@@ -166,7 +164,6 @@ export const PracticeWorkspacePage: React.FC = () => {
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [quickLookOpen, setQuickLookOpen] = useState(false);
-  const [folioOpen, setFolioOpen] = useState(false);
   const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 959px)').matches : false,
   );
@@ -185,7 +182,6 @@ export const PracticeWorkspacePage: React.FC = () => {
   const mainSplitRef = useRef<HTMLDivElement | null>(null);
   const rightSplitRef = useRef<HTMLDivElement | null>(null);
   const editorInstanceRef = useRef<EditorialCodeEditor | null>(null);
-  const folioTriggerRef = useRef<HTMLButtonElement | null>(null);
   const quickLookTriggerRef = useRef<HTMLButtonElement | null>(null);
   const requestVersionRef = useRef(0);
   const inFlightRef = useRef(false);
@@ -782,15 +778,6 @@ export const PracticeWorkspacePage: React.FC = () => {
     scope === 'classroom' ? classroomDetailQuery.data?.name || 'Class practice' : 'Public practice';
   const displayTitle = problem?.title ?? cachedSummaryTitle ?? 'Coding workspace';
 
-  const folioSelection: PublicProblemSummary | null = problem
-    ? {
-        id: problem.id,
-        title: problem.title,
-        status: problem.available ? 'PUBLISHED' : 'ARCHIVED',
-        createdAt: '',
-      }
-    : null;
-
   if (!hasWorkspaceAccess) {
     return (
       <div className="practice-page min-h-screen flex items-center justify-center p-6">
@@ -935,8 +922,6 @@ export const PracticeWorkspacePage: React.FC = () => {
                   onSelectSubmission={setSelectedSubmissionId}
                   onRestoreCode={handleRestoreSubmissionCode}
                   onUseCustomInput={handleUseCustomInput}
-                  onOpenFolio={() => setFolioOpen(true)}
-                  folioTriggerRef={folioTriggerRef}
                 />
               ) : (
                 <div role="status" className="practice-statement-scroll light-scroll space-y-4">
@@ -1097,7 +1082,6 @@ export const PracticeWorkspacePage: React.FC = () => {
                         window.requestAnimationFrame(() => quickLookTriggerRef.current?.focus());
                       }}
                       onDockSplit={() => handleLayoutModeChange('split')}
-                      onOpenFolio={() => setFolioOpen(true)}
                     />
                   )}
                 </div>
@@ -1205,37 +1189,6 @@ export const PracticeWorkspacePage: React.FC = () => {
             </div>
           </footer>
         </>
-      )}
-
-      {folioOpen && folioSelection && (
-        <ProblemFolio
-          selected={folioSelection}
-          detail={scope === 'public' ? publicProblemQuery.data : undefined}
-          classroomDetail={scope === 'classroom' ? classPracticeQuery.data : undefined}
-          contextLabel={contextLabel}
-          loading={detailPending}
-          error={detailError ? classifyPracticeError(detailError).message : null}
-          status={isCompleted ? 'Completed' : isDraftModified ? 'In progress' : 'Practice'}
-          position={1}
-          total={1}
-          solveHref={`${location.pathname}${location.search}`}
-          solveLabel="Return to editor"
-          onSolve={() => {
-            setFolioOpen(false);
-            focusEditorSurface();
-          }}
-          onClose={() => {
-            setFolioOpen(false);
-            window.requestAnimationFrame(() => folioTriggerRef.current?.focus());
-          }}
-          onPrevious={() => {}}
-          onNext={() => {}}
-          onRetry={() =>
-            void (scope === 'classroom'
-              ? classPracticeQuery.refetch()
-              : publicProblemQuery.refetch())
-          }
-        />
       )}
     </div>
   );

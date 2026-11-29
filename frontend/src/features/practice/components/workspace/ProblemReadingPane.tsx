@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, CheckCircle2, Copy } from 'lucide-react';
+import { Check, CheckCircle2, Copy } from 'lucide-react';
 import type { PracticeLanguage, PracticeProblemType, PracticeScope } from '../../types';
 import { formatLanguageLabel } from '../../utils/practiceFormatters';
 import type { ConsoleSampleCase } from '../execution/ExecutionConsole';
@@ -28,8 +28,6 @@ interface ProblemReadingPaneProps {
   onSelectSubmission: (id: string | null) => void;
   onRestoreCode: (language: PracticeLanguage, code: string) => void;
   onUseCustomInput: (input: string) => void;
-  onOpenFolio: () => void;
-  folioTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }
 
 export const ProblemReadingPane: React.FC<ProblemReadingPaneProps> = ({
@@ -52,8 +50,6 @@ export const ProblemReadingPane: React.FC<ProblemReadingPaneProps> = ({
   onSelectSubmission,
   onRestoreCode,
   onUseCustomInput,
-  onOpenFolio,
-  folioTriggerRef,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -133,16 +129,6 @@ export const ProblemReadingPane: React.FC<ProblemReadingPaneProps> = ({
                   <span>Practice</span>
                 </span>
               )}
-
-              <button
-                ref={folioTriggerRef}
-                type="button"
-                className="practice-editorial-folio-link"
-                onClick={onOpenFolio}
-              >
-                <span>Read full statement</span>
-                <ArrowRight size={13} aria-hidden="true" />
-              </button>
             </div>
 
             <HeadingTag className="practice-problem-title">{title}</HeadingTag>

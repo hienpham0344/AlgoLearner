@@ -276,21 +276,25 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
             <div>
               {samples.length > 0 ? (
                 <>
-                  <div className="practice-case-strip" role="tablist" aria-label="Sample case selector">
-                    {samples.map((sample, idx) => (
-                      <button
-                        key={sample.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={selectedSampleIndex === idx}
-                        data-selected={selectedSampleIndex === idx}
-                        className="practice-case-pill"
-                        onClick={() => setSelectedSampleIndex(idx)}
-                      >
-                        Example {idx + 1}
-                      </button>
-                    ))}
-                  </div>
+                  {samples.length > 1 ? (
+                    <div className="practice-case-strip" role="tablist" aria-label="Sample case selector">
+                      {samples.map((sample, idx) => (
+                        <button
+                          key={sample.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selectedSampleIndex === idx}
+                          data-selected={selectedSampleIndex === idx}
+                          className="practice-case-pill"
+                          onClick={() => setSelectedSampleIndex(idx)}
+                        >
+                          Example {idx + 1}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="practice-single-case-label">Example 1</div>
+                  )}
 
                   {activeSample && (
                     <div className="practice-io-compare">
