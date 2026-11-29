@@ -34,6 +34,7 @@ public class QuizService {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final com.algolearner.platform.audit.AuditService audit;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public QuizView create(UUID actor,UUID classroom,Configure input) {
         owner(actor,classroom); QuizPolicy.validate(input);
@@ -84,6 +85,14 @@ public class QuizService {
     }
     public QuizView duplicate(UUID actor,UUID classroom,UUID quizId) {
         return create(actor,classroom,authoring(actor,classroom,quizId));
+    }
+    public void delete(UUID actor,UUID classroom,UUID quizId) {
+        owner(actor,classroom); var quiz=quiz(classroom,quizId,true);
+        if(!quiz.status.equals("DRAFT")) throw conflict("QUIZ_NOT_DRAFT");
+        Integer attempts=jdbc.queryForObject("select count(*) from tbl_quiz_attempt where quiz_id=?",Integer.class,quizId);
+        if(attempts!=null && attempts>0) throw conflict("QUIZ_HAS_ATTEMPTS");
+        jdbc.update("delete from tbl_lesson_linked_item where item_type='QUIZ' and item_id=?",quizId);
+        jdbc.update("delete from tbl_quiz where id=? and classroom_id=?",quizId,classroom);
     }
     public List<ReviewQuestion> review(UUID actor,UUID classroom,UUID quizId,UUID attemptId) {
         boolean teacher=reader(actor,classroom);
@@ -141,6 +150,7 @@ public class QuizService {
                 json(Map.of("studentId",studentId,"score",change.finalScore())),change.reason(),null);
         refreshCompletion(quizId,studentId);
         lessons.recomputeForItem(classroom,LinkedItemType.QUIZ,quizId,studentId);
+        gradebookChanged(classroom, studentId);
         return change;
     }
     public List<GradeChange> gradeHistory(UUID actor,UUID classroom,UUID quizId,UUID studentId) {
@@ -267,7 +277,10 @@ public class QuizService {
         owner(actor,classroom); quiz(classroom,quizId,true);
         var students=jdbc.query("select distinct student_id from tbl_quiz_attempt where quiz_id=? and status='SUBMITTED' and score is not null and not grade_published",(rs,n)->rs.getObject(1,UUID.class),quizId);
         jdbc.update("update tbl_quiz_attempt set grade_published=true,version=version+1,updated_at=? where quiz_id=? and status='SUBMITTED' and score is not null and not grade_published",ts(now()),quizId);
-        students.forEach(student->lessons.recomputeForItem(classroom,LinkedItemType.QUIZ,quizId,student));
+        students.forEach(student -> {
+            lessons.recomputeForItem(classroom, LinkedItemType.QUIZ, quizId, student);
+            gradebookChanged(classroom, student);
+        });
     }
     public com.algolearner.platform.common.dto.PageResponse<AttemptView> history(UUID actor,UUID classroom,UUID quizId,UUID studentId,org.springframework.data.domain.Pageable page) {
         boolean teacher=reader(actor,classroom);if(!teacher)requireLinkedAccess(quizId); var quiz=quiz(classroom,quizId,false);
@@ -312,7 +325,12 @@ public class QuizService {
         if(status.equals("SUBMITTED")) {
             refreshCompletion(quiz.id,attempt.student);
             lessons.recomputeForItem(quiz.classroom,LinkedItemType.QUIZ,quiz.id,attempt.student);
+            gradebookChanged(quiz.classroom, attempt.student);
         }
+    }
+
+    private void gradebookChanged(UUID classroom, UUID student) {
+        events.publishEvent(new com.algolearner.platform.grading.GradeSourceChanged(classroom, student));
     }
     private BigDecimal grade(Snapshot snapshot,List<AnswerView> saved) {
         var byQuestion=new HashMap<UUID,Set<UUID>>();saved.forEach(a->byQuestion.put(a.questionId(),new HashSet<>(a.selectedOptionIds())));
@@ -338,7 +356,7 @@ public class QuizService {
     }
     private AttemptView attemptView(QuizRow quiz,AttemptRow a,boolean teacher) {
         var questions=snapshot(a).questions().stream().map(q->new StudentQuestion(q.id(),q.prompt(),q.type(),q.points(),q.options().stream().map(o->new StudentOption(o.id(),o.text())).toList())).toList();
-        return new AttemptView(a.id,quiz.id,a.status,a.started,a.cutoff,a.submitted,teacher||a.published?a.score:null,a.published,questions,answers(a.id),now(),QuizPolicy.expired(a.submitted==null?a.started:a.submitted,quiz.closesAt));
+        return new AttemptView(a.id,quiz.id,a.student,a.status,a.started,a.cutoff,a.submitted,teacher||a.published?a.score:null,a.published,questions,answers(a.id),now(),QuizPolicy.expired(a.submitted==null?a.started:a.submitted,quiz.closesAt));
     }
     private List<AnswerView> answers(UUID attempt) {
         return jdbc.query("select question_id,selected_options::text,version from tbl_quiz_answer where attempt_id=? order by question_id",(rs,n)->new AnswerView(rs.getObject(1,UUID.class),uuidList(rs.getString(2)),rs.getLong(3)),attempt);

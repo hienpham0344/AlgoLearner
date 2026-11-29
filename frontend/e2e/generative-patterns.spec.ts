@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const base = 'http://127.0.0.1:3000';
+const base = 'http://127.0.0.1:3100';
 
 test('AGPS Pattern Lab and Classroom Atelier remain stable and responsive', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
