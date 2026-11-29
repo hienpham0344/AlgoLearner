@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { PaginatedData } from '@/types/api';
-import { LoadingScreen } from '@/components/ui/LoadingScreen';
+
 import { Button } from '@/components/ui/Button';
 import { announcementError } from '../api/announcementApi';
 import {
@@ -8,7 +8,7 @@ import {
   CreateAnnouncementInput,
   UpdateAnnouncementInput,
 } from '../types';
-import { AnnouncementCard } from './AnnouncementCard';
+import { AnnouncementCard, AnnouncementCardSkeleton } from './AnnouncementCard';
 import { AnnouncementFormModal } from './AnnouncementFormModal';
 import { ConfirmationModal } from './ConfirmationModal';
 import {
@@ -362,8 +362,9 @@ export const ClassroomAnnouncementsList: React.FC<ClassroomAnnouncementsListProp
 
       {/* Loading State */}
       {isLoading ? (
-        <div className="classroom-glass-card p-10">
-          <LoadingScreen variant="inline" message="Loading classroom announcements…" />
+        <div role="status">
+          <span className="sr-only">Loading classroom announcements…</span>
+          <div className="space-y-4" aria-busy="true">{[0, 1].map(row => <AnnouncementCardSkeleton key={row} />)}</div>
         </div>
       ) : error ? (
         /* Error State with Retry */

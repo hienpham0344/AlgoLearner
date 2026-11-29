@@ -87,10 +87,55 @@ test('Teacher revokes a listed invitation without entering a UUID', async ({ pag
   await login(page, 'teacher@example.test');
   await page.goto(`${base}/teacher/classrooms/class-1`);
   await page.getByRole('tab', { name: /members/i }).click();
-  await expect(page.getByText('student@example.test · PENDING')).toBeVisible();
-  await page.getByRole('button', { name: 'Revoke' }).click();
-  await expect(page.getByText('student@example.test · REVOKED')).toBeVisible();
+  await page.getByRole('tab', { name: /^Invitations/ }).click();
+  const invitation = page.getByRole('list', { name: 'Class invitations' }).getByRole('listitem').filter({ hasText: 'student@example.test' });
+  await expect(invitation).toContainText('PENDING');
+  await page.getByRole('button', { name: 'Revoke invitation for student@example.test' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke invitation', exact: true }).click();
+  await expect(invitation).toContainText('REVOKED');
 });
+
+for (const isPublic of [true, false]) {
+  test(`Teacher opens a member profile (${isPublic ? 'public' : 'private'})`, async ({ page }) => {
+    await installBackendFixture(page);
+    const username = 'student+profile@example.test';
+    const profilePath = `/u/${encodeURIComponent(username)}`;
+    const classroom = { id: 'class-1', name: 'Algorithms', description: '', status: 'ACTIVE',
+      classCode: 'ABCD1234', codeExpiresAt: null, codeLocked: false, joiningOpen: true,
+      joinMode: 'AUTO_JOIN', ownerId: 'test-teacher', createdAt: timestamp, updatedAt: timestamp };
+    await page.route('**/api/v1/classrooms**', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/v1/classrooms') return route.fulfill({ json: success(pageData([classroom])) });
+      if (path === '/api/v1/classrooms/class-1') return route.fulfill({ json: success(classroom) });
+      if (path.endsWith('/members')) return route.fulfill({ json: success(pageData([{
+        studentId: 'student-1', username, email: 'student@example.test', status: 'ACTIVE', joinedAt: timestamp,
+      }])) });
+      return route.fulfill({ json: success(pageData([])) });
+    });
+    await page.route(`**/api/v1/users/${encodeURIComponent(username)}/profile`, route => {
+      expect(new URL(route.request().url()).pathname).toBe(`/api/v1/users/${encodeURIComponent(username)}/profile`);
+      return isPublic
+        ? route.fulfill({ json: success({ username, avatarUrl: null, shortBio: 'Classroom learner',
+          solved: 3, streak: { currentStreak: 1, highestStreak: 2 } }) })
+        : route.fulfill({ status: 404, json: { message: 'Profile unavailable' } });
+    });
+    await login(page, 'teacher@example.test');
+    await page.goto(`${base}/teacher/classrooms/class-1`);
+    await page.getByRole('tab', { name: /members/i }).click();
+    const nameLink = page.getByRole('link', { name: username, exact: true });
+    const viewLink = page.getByRole('link', { name: `View profile of ${username}`, exact: true });
+    await expect(nameLink).toHaveAttribute('href', profilePath);
+    await expect(viewLink).toHaveAttribute('href', profilePath);
+    if (isPublic) {
+      await nameLink.focus();
+      await page.keyboard.press('Enter');
+    } else {
+      await viewLink.click();
+    }
+    await expect(page).toHaveURL(`${base}${profilePath}`);
+    await expect(page.getByRole('heading', { name: isPublic ? username : 'Profile unavailable.', exact: true })).toBeVisible();
+  });
+}
 
 test('Student accepts a notification and reaches the classroom', async ({ page }) => {
   await installBackendFixture(page);

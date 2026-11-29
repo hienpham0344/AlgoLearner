@@ -1,0 +1,91 @@
+import { Link } from 'react-router-dom';
+import { CheckCircle2, FileCode, Plus } from 'lucide-react';
+import type { Lesson } from '../lessons/types';
+import type { ClassroomAnnouncement, JoinMode } from '../types';
+import { ClassroomAnnouncementPreview } from './ClassroomAnnouncementPreview';
+import { ClassroomModuleSkeleton, ClassroomPendingText } from './ClassroomContentSkeletons';
+
+export interface ClassroomTeacherOverviewProps {
+  classroom: { id: string; description: string | null; classCode: string | null; joinMode: JoinMode; status: 'ACTIVE' | 'ARCHIVED' };
+  lessons: Lesson[];
+  lessonTotal?: number | null;
+  lessonsPending?: boolean;
+  lessonsError?: string | null;
+  assignmentsCount?: number | null;
+  assignmentsPending?: boolean;
+  quizzesCount?: number | null;
+  quizzesPending?: boolean;
+  announcementsCount?: number | null;
+  announcements?: ClassroomAnnouncement[];
+  announcementsPending?: boolean;
+  announcementsError?: string | null;
+  onOpenAnnouncements: (id?: string) => void;
+}
+
+/** Teacher overview shared by real API and prototype adapters; metadata is always caller supplied. */
+export function ClassroomTeacherOverview({
+  classroom, lessons, lessonTotal, lessonsPending = false, lessonsError,
+  assignmentsCount, assignmentsPending = false, quizzesCount, quizzesPending = false, announcementsCount, announcements = [],
+  announcementsPending = false, announcementsError, onOpenAnnouncements,
+}: ClassroomTeacherOverviewProps) {
+  const base = `/teacher/classrooms/${encodeURIComponent(classroom.id)}`;
+  const publishedCount = lessons.filter(lesson => lesson.status === 'PUBLISHED').length;
+  const draftCount = lessons.filter(lesson => lesson.status === 'DRAFT').length;
+  const isPartialPage = lessonTotal != null && lessonTotal > lessons.length;
+  const isArchived = classroom.status === 'ARCHIVED';
+  return (
+    <div>
+      <div className="classroom-metrics-strip">
+        <div className="classroom-metric-item">
+          <strong>{lessonsPending ? <ClassroomPendingText className="w-8" /> : lessonsError ? '—' : lessonTotal ?? lessons.length}</strong>
+          <span>Lessons {lessonsPending || lessonsError ? '' : `(${publishedCount} published · ${draftCount} drafts${isPartialPage ? ' on this page' : ''})`}</span>
+        </div>
+        <span className="text-slate-300" aria-hidden="true">|</span>
+        <div className="classroom-metric-item"><strong>{assignmentsPending ? <ClassroomPendingText className="w-8" /> : assignmentsCount ?? '—'}</strong><span>Assignments</span></div>
+        <span className="text-slate-300" aria-hidden="true">|</span>
+        <div className="classroom-metric-item"><strong>{quizzesPending ? <ClassroomPendingText className="w-8" /> : quizzesCount ?? '—'}</strong><span>Quizzes</span></div>
+        <span className="text-slate-300" aria-hidden="true">|</span>
+        <div className="classroom-metric-item"><strong>{announcementsPending ? <ClassroomPendingText className="w-8" /> : announcementsError ? '—' : announcementsCount ?? announcements.length}</strong><span>Announcements</span></div>
+      </div>
+      <div className="classroom-detail-grid">
+        <div className="classroom-detail-main">
+          <div className="classroom-glass-card p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Class lessons curriculum</h3>
+                <p className="text-xs text-slate-600 mt-0.5">Manage lessons, draft modules, and published study materials</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {!isArchived && <Link to={`${base}/lessons/new`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"><Plus size={14} aria-hidden="true" /><span>New lesson</span></Link>}
+                <Link to={`${base}/lessons`} className="text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-200 transition-colors">Manage lessons →</Link>
+              </div>
+            </div>
+            {lessonsPending ? <ClassroomModuleSkeleton /> : lessonsError ? <p role="alert" className="text-xs text-rose-700 py-4">{lessonsError}</p> : lessons.length === 0 ? (
+              <div className="p-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center"><p className="text-sm font-semibold text-slate-800">No lessons created yet</p><p className="text-xs text-slate-600 mt-1">Create your first draft lesson to start structuring this classroom.</p></div>
+            ) : <div className="space-y-2.5">{lessons.slice(0, 5).map((lesson, index) => (
+              <Link key={lesson.id} to={`${base}/lessons/${encodeURIComponent(lesson.id)}`} className="p-3.5 rounded-xl bg-white/70 hover:bg-white border border-slate-200/80 hover:border-slate-300 flex items-center justify-between gap-3 transition-colors">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="classroom-module-number-card shrink-0">{String(index + 1).padStart(2, '0')}</span>
+                  <div className="min-w-0"><strong className="text-sm font-bold text-slate-900 block truncate">{lesson.title}</strong><span className="text-xs text-slate-600">{lesson.materialCount ?? lesson.attachments.length} materials · {lesson.completionMode === 'MANUAL' ? 'Manual' : 'Activity-linked'}</span></div>
+                </div>
+                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md border shrink-0 ${lesson.status === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : lesson.status === 'DRAFT' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-300'}`}>{lesson.status === 'PUBLISHED' ? 'Published' : lesson.status === 'DRAFT' ? 'Draft' : 'Archived'}</span>
+              </Link>
+            ))}</div>}
+          </div>
+          <div className="classroom-glass-card p-6 space-y-4">
+            <div className="flex items-center justify-between"><h3 className="text-sm font-bold text-slate-900">Teaching &amp; Evaluation Hub</h3><span className="text-xs font-medium text-slate-600">Integrated Modules</span></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Link to={`${base}/assignments`} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0"><FileCode size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Assignments &amp; Code Judge</strong><span className="text-[11px] text-slate-600 block truncate">Automated test suite &amp; grading</span></div></div></Link>
+              <Link to={`${base}/quizzes`} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center shrink-0"><CheckCircle2 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Quizzes &amp; Review Queue</strong><span className="text-[11px] text-slate-600 block truncate">Timed quizzes &amp; manual feedback</span></div></div></Link>
+            </div>
+          </div>
+        </div>
+        <aside className="classroom-detail-rail">
+          <div className="classroom-glass-card p-5 space-y-2.5"><h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">Course Syllabus &amp; Objectives</h3><p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">{classroom.description || 'No description provided yet.'}</p></div>
+          {classroom.classCode && <div className="classroom-glass-card p-5 space-y-2.5"><span className="text-[10.5px] uppercase font-mono font-bold tracking-widest text-slate-600 block">Class Code for Students</span><div className="font-mono font-bold text-2xl tracking-wider text-slate-900">{classroom.classCode}</div><p className="text-xs text-slate-600">{classroom.joinMode === 'AUTO_JOIN' ? 'Students join immediately using this code.' : 'Requests require your approval.'}</p></div>}
+          <ClassroomAnnouncementPreview announcements={announcements} totalCount={announcementsCount ?? undefined} loading={announcementsPending} error={announcementsError ?? undefined} onViewAll={() => onOpenAnnouncements()} onOpen={onOpenAnnouncements} mode="teacher" />
+        </aside>
+      </div>
+    </div>
+  );
+}

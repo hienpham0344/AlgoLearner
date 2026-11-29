@@ -16,7 +16,7 @@ import {
 } from '../api/dashboardApi';
 import { InteractiveCourseBackground } from '../components/InteractiveCourseBackground';
 import { readStoredClassrooms, readStoredPersona } from '@/features/classroom/mock/useClassroomStore';
-import { getClassroomLessonSummary, getLessonCountForClassroom } from '@/features/classroom/lessons/mock/lessonMockStore';
+import { getClassroomLessonSummary } from '@/features/classroom/lessons/mock/lessonMockStore';
 import '../styles/dashboard.css';
 import '../styles/role-dashboard.css';
 
@@ -215,7 +215,7 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
               <div className="dashboard-empty dashboard-empty-line">
                 <div>
                   <strong>No open or upcoming assignments.</strong>
-                  <p>Published assignments for your active classrooms will appear here once connected.</p>
+                  <p>Published assignments for your active classrooms will appear here.</p>
                 </div>
               </div>
             )}
@@ -868,7 +868,7 @@ export function RoleDashboardPage({ role }: { role: 'TEACHER' | 'ADMIN' }) {
                   classroomId: c.id,
                   name: c.name,
                   activeStudentCount: c.members.filter(m => m.status === 'ACTIVE').length,
-                  publishedAssignmentCount: getLessonCountForClassroom(c.id, 'TEACHER'),
+                  publishedAssignmentCount: c.stats?.assignmentsCount ?? 0,
                   publishedQuizCount: c.stats?.quizzesCount ?? 0,
                   ungradedWorkCount: teacherQuery.data.classroomStatistics.items.find(
                     s => s.classroomId === c.id,

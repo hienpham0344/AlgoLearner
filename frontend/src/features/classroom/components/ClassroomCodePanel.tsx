@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Classroom, JoinConfigurationInput } from '../types';
 import { EnrollmentModeOption } from './EnrollmentModeOption';
 import {
@@ -14,53 +14,90 @@ import {
 import { Button } from '@/components/ui/Button';
 
 interface ClassroomCodePanelProps {
-  classroom: Classroom;
+  classroom: Pick<Classroom, 'classCode' | 'status' | 'codeLocked' | 'joiningOpen' | 'joinMode' | 'codeExpiresAt'>;
   isOwnerOrAdmin: boolean;
+  pending?: boolean;
+  errorMessage?: string;
   onRegenerateCode: () => void;
-  onUpdateConfig: (config: JoinConfigurationInput) => void;
+  onUpdateConfig: (config: JoinConfigurationInput) => void | boolean | Promise<void | boolean>;
 }
+
+const vietnamDate = (iso: string | null) => iso
+  ? new Date(new Date(iso).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  : '';
 
 export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
   classroom,
   isOwnerOrAdmin,
+  pending = false,
+  errorMessage,
   onRegenerateCode,
   onUpdateConfig,
 }) => {
   const [copied, setCopied] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busy = pending || saving;
 
   // Local form state for join configuration
   const [codeLocked, setCodeLocked] = useState(classroom.codeLocked);
   const [joiningOpen, setJoiningOpen] = useState(classroom.joiningOpen);
   const [joinMode, setJoinMode] = useState(classroom.joinMode);
   const [expiresAt, setExpiresAt] = useState<string>(
-    classroom.codeExpiresAt ? classroom.codeExpiresAt.slice(0, 10) : '',
+    vietnamDate(classroom.codeExpiresAt),
   );
+
+  useEffect(() => {
+    setCodeLocked(classroom.codeLocked);
+    setJoiningOpen(classroom.joiningOpen);
+    setJoinMode(classroom.joinMode);
+    setExpiresAt(vietnamDate(classroom.codeExpiresAt));
+  }, [classroom.codeLocked, classroom.joiningOpen, classroom.joinMode, classroom.codeExpiresAt]);
 
   const isArchived = classroom.status === 'ARCHIVED';
   const isExpired =
     classroom.codeExpiresAt && new Date(classroom.codeExpiresAt).getTime() <= Date.now();
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(classroom.classCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(classroom.classCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy the class code. Please copy it manually.');
+    }
   };
 
-  const handleSaveConfig = (e: React.FormEvent) => {
+  const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateConfig({
-      codeLocked,
-      joiningOpen,
-      joinMode,
-      codeExpiresAt: expiresAt ? new Date(`${expiresAt}T23:59:59Z`).toISOString() : null,
-    });
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2500);
+    if (busy || isArchived || !isOwnerOrAdmin) return;
+    setSaveSuccess(false);
+    setError(null);
+    setSaving(true);
+    try {
+      const result = await onUpdateConfig({
+        codeLocked,
+        joiningOpen,
+        joinMode,
+        codeExpiresAt: expiresAt === vietnamDate(classroom.codeExpiresAt)
+          ? classroom.codeExpiresAt
+          : expiresAt ? new Date(`${expiresAt}T23:59:59+07:00`).toISOString() : null,
+      });
+      if (result !== false) {
+        setSaveSuccess(true);
+        setTimeout(() => setSaveSuccess(false), 2500);
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not save join configuration.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="space-y-6">
+      {(error || errorMessage) && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error || errorMessage}</p>}
       {/* 01 / Primary Code Display Box */}
       <div className="classroom-code-studio">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -108,6 +145,7 @@ export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
                 variant="outline"
                 size="sm"
                 onClick={onRegenerateCode}
+                disabled={busy}
                 className="bg-transparent hover:bg-white/10 text-slate-300 border-white/20 h-10 px-4"
                 title="Regenerate unique code (invalidates old code immediately)"
               >
@@ -231,7 +269,7 @@ export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
                   label="Auto Join"
                   description="Immediate enrollment upon entering valid code."
                   isSelected={joinMode === 'AUTO_JOIN'}
-                  disabled={isArchived}
+                  disabled={isArchived || busy}
                   onClick={() => setJoinMode('AUTO_JOIN')}
                 />
                 <EnrollmentModeOption
@@ -239,7 +277,7 @@ export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
                   label="Require Approval"
                   description="Teacher must manually review every request."
                   isSelected={joinMode === 'REQUIRE_APPROVAL'}
-                  disabled={isArchived}
+                  disabled={isArchived || busy}
                   onClick={() => setJoinMode('REQUIRE_APPROVAL')}
                 />
               </div>
@@ -257,7 +295,7 @@ export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
                 <input
                   id="code-expiry-input"
                   type="date"
-                  disabled={isArchived}
+                  disabled={isArchived || busy}
                   value={expiresAt}
                   onChange={e => setExpiresAt(e.target.value)}
                   className="flex-1 px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
@@ -267,7 +305,7 @@ export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={isArchived}
+                    disabled={isArchived || busy}
                     onClick={() => setExpiresAt('')}
                     className="text-xs text-slate-500"
                   >
@@ -286,7 +324,7 @@ export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
             <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
               <input
                 type="checkbox"
-                disabled={isArchived}
+                disabled={isArchived || busy}
                 checked={codeLocked}
                 onChange={e => setCodeLocked(e.target.checked)}
                 className="mt-1 w-4 h-4 rounded text-slate-900 focus:ring-slate-900"
@@ -304,7 +342,7 @@ export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
             <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
               <input
                 type="checkbox"
-                disabled={isArchived}
+                disabled={isArchived || busy}
                 checked={joiningOpen}
                 onChange={e => setJoiningOpen(e.target.checked)}
                 className="mt-1 w-4 h-4 rounded text-slate-900 focus:ring-slate-900"
@@ -324,7 +362,7 @@ export const ClassroomCodePanel: React.FC<ClassroomCodePanelProps> = ({
             <Button
               type="submit"
               size="sm"
-              disabled={isArchived}
+              disabled={isArchived || busy}
               className="bg-slate-900 text-white"
             >
               Save Join Configuration

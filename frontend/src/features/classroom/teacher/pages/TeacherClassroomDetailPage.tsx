@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { ClassroomLayout } from '../../components/ClassroomLayout';
+import { ClassroomTeacherOverview } from '../../components/ClassroomTeacherOverview';
 import { ClassroomSummaryCard } from '../../components/ClassroomSummaryCard';
 import { ClassroomCodePanel } from '../../components/ClassroomCodePanel';
 import { ClassroomMembersList } from '../../components/ClassroomMembersList';
 import { ClassroomJoinRequestsPanel } from '../../components/ClassroomJoinRequestsPanel';
 import { ClassroomInvitationsPanel } from '../../components/ClassroomInvitationsPanel';
+import { ClassroomPeopleTabs } from '../../components/ClassroomPeopleTabs';
 import { DirectAddStudentModal } from '../../components/DirectAddStudentModal';
 import { InviteStudentModal } from '../../components/InviteStudentModal';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
@@ -20,12 +22,11 @@ import {
   Settings,
   FileCode,
   CheckCircle2,
+  Plus,
   Archive,
   RotateCcw,
   ShieldAlert,
-  Plus,
   Bell,
-  Pin,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -127,8 +128,6 @@ export const TeacherClassroomDetailPage: React.FC = () => {
 
   const classroomAnnouncements = getAnnouncements(classroom.id);
   const teacherLessons = lessonMockStore.list(classroom.id, 'TEACHER', currentPersona.id, 0).items;
-  const publishedLessonsCount = teacherLessons.filter(l => l.status === 'PUBLISHED').length;
-  const draftLessonsCount = teacherLessons.filter(l => l.status === 'DRAFT').length;
   const isArchived = classroom.status === 'ARCHIVED';
   const pendingRequestsCount = classroom.joinRequests.filter(
     r => r.status === 'PENDING_APPROVAL',
@@ -311,280 +310,29 @@ export const TeacherClassroomDetailPage: React.FC = () => {
         />
       )}
 
-      {activeTab === 'OVERVIEW' && (
-        <div>
-          {/* Compact Inline Metrics Strip (Replacing 4 equal-weight stat cards) */}
-          <div className="classroom-metrics-strip">
-            <div className="classroom-metric-item">
-              <strong>{teacherLessons.length}</strong>
-              <span>Lessons ({publishedLessonsCount} published · {draftLessonsCount} drafts)</span>
-            </div>
-            <span className="text-slate-300" aria-hidden="true">|</span>
-            <div className="classroom-metric-item">
-              <strong>{classroom.stats?.assignmentsCount ?? 5}</strong>
-              <span>Assignments</span>
-            </div>
-            <span className="text-slate-300" aria-hidden="true">|</span>
-            <div className="classroom-metric-item">
-              <strong>{classroom.stats?.quizzesCount ?? 3}</strong>
-              <span>Quizzes</span>
-            </div>
-            <span className="text-slate-300" aria-hidden="true">|</span>
-            <div className="classroom-metric-item">
-              <strong>{classroomAnnouncements.length}</strong>
-              <span>Announcements</span>
-            </div>
-          </div>
-
-          <div className="classroom-detail-grid">
-            {/* Left Primary Column: Live Curriculum + Evaluation Hub */}
-            <div className="classroom-detail-main">
-              <div className="classroom-glass-card p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">
-                      Class lessons curriculum
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Manage lessons, draft modules, and published study materials
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {!isArchived && (
-                      <Link
-                        to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/lessons/new`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
-                      >
-                        <Plus size={14} aria-hidden="true" />
-                        <span>New lesson</span>
-                      </Link>
-                    )}
-                    <Link
-                      to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/lessons`}
-                      className="text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-200 transition-colors"
-                    >
-                      Manage lessons →
-                    </Link>
-                  </div>
-                </div>
-
-                {teacherLessons.length === 0 ? (
-                  <div className="p-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center">
-                    <p className="text-sm font-semibold text-slate-800">No lessons created yet</p>
-                    <p className="text-xs text-slate-600 mt-1">
-                      Create your first draft lesson to start structuring this classroom.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {teacherLessons.slice(0, 5).map((les, idx) => (
-                      <Link
-                        key={les.id}
-                        to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/lessons/${encodeURIComponent(les.id)}`}
-                        className="p-3.5 rounded-xl bg-white/70 hover:bg-white border border-slate-200/80 hover:border-slate-300 flex items-center justify-between gap-3 transition-colors"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="classroom-module-number-card shrink-0">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <div className="min-w-0">
-                            <strong className="text-sm font-bold text-slate-900 block truncate">
-                              {les.title}
-                            </strong>
-                            <span className="text-xs text-slate-600">
-                              {les.attachments.length} materials · {les.completionMode === 'MANUAL' ? 'Manual' : 'Activity-linked'}
-                            </span>
-                          </div>
-                        </div>
-                        <span
-                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md border shrink-0 ${
-                            les.status === 'PUBLISHED'
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : les.status === 'DRAFT'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : 'bg-slate-100 text-slate-700 border-slate-300'
-                          }`}
-                        >
-                          {les.status === 'PUBLISHED' ? 'Published' : les.status === 'DRAFT' ? 'Draft' : 'Archived'}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="classroom-glass-card p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Teaching &amp; Evaluation Hub
-                  </h3>
-                  <span className="text-xs font-medium text-slate-600">Integrated Modules</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Link
-                    to="/teacher/assignments"
-                    className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
-                        <FileCode size={16} />
-                      </div>
-                      <div className="min-w-0">
-                        <strong className="text-xs font-bold text-slate-900 block truncate">
-                          Assignments &amp; Code Judge
-                        </strong>
-                        <span className="text-[11px] text-slate-600 block truncate">
-                          Automated test suite &amp; grading
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-
-                  <Link
-                    to="/teacher/review-queue"
-                    className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center shrink-0">
-                        <CheckCircle2 size={16} />
-                      </div>
-                      <div className="min-w-0">
-                        <strong className="text-xs font-bold text-slate-900 block truncate">
-                          Quizzes &amp; Review Queue
-                        </strong>
-                        <span className="text-[11px] text-slate-600 block truncate">
-                          Timed quizzes &amp; manual feedback
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-                </div>
-              </div>
-            </div>
-
-            {/* Right Supporting Rail: Syllabus + Class Code + Announcements */}
-            <aside className="classroom-detail-rail">
-              <div className="classroom-glass-card p-5 space-y-2.5">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                  Course Syllabus &amp; Objectives
-                </h3>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  {classroom.description}
-                </p>
-              </div>
-
-              <div className="classroom-glass-card p-5 space-y-2.5">
-                <span className="text-[10.5px] uppercase font-mono font-bold tracking-widest text-slate-600 block">
-                  Class Code for Students
-                </span>
-                <div className="font-mono font-bold text-2xl tracking-wider text-slate-900">
-                  {classroom.classCode}
-                </div>
-                <p className="text-xs text-slate-600">
-                  {classroom.joinMode === 'AUTO_JOIN'
-                    ? 'Students join immediately using this code.'
-                    : 'Requests require your approval.'}
-                </p>
-              </div>
-
-              {/* Announcements Noticeboard Preview (FE 4.4) */}
-              <div className="classroom-glass-card p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10.5px] uppercase font-mono font-bold tracking-widest text-slate-600 block">
-                    Announcements Noticeboard
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('ANNOUNCEMENTS');
-                      setSearchParams({ tab: 'announcements' });
-                    }}
-                    className="text-xs font-bold text-slate-900 hover:underline"
-                  >
-                    View All ({classroomAnnouncements.length}) →
-                  </button>
-                </div>
-                {classroomAnnouncements.length > 0 ? (
-                  <div className="space-y-2 pt-1">
-                    {classroomAnnouncements.slice(0, 2).map(ann => (
-                      <div
-                        key={ann.id}
-                        onClick={() => {
-                          setActiveTab('ANNOUNCEMENTS');
-                          setSearchParams({ tab: 'announcements', announcementId: ann.id });
-                        }}
-                        className="p-3 rounded-xl bg-slate-50 border border-slate-200 hover:bg-white cursor-pointer transition-colors"
-                      >
-                        <div className="flex items-center gap-1.5 mb-1">
-                          {ann.isPinned && (
-                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                              <Pin size={9} className="rotate-45" /> Pinned
-                            </span>
-                          )}
-                          <span className="text-xs font-bold text-slate-900 truncate">
-                            {ann.title}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-600 line-clamp-1">
-                          {ann.content.slice(0, 80)}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-600">No announcements published yet.</p>
-                )}
-              </div>
-            </aside>
-          </div>
-        </div>
-      )}
+      {activeTab === 'OVERVIEW' && <ClassroomTeacherOverview
+        classroom={classroom}
+        lessons={teacherLessons}
+        lessonTotal={teacherLessons.length}
+        assignmentsCount={classroom.stats?.assignmentsCount}
+        quizzesCount={classroom.stats?.quizzesCount}
+        announcements={classroomAnnouncements}
+        announcementsCount={classroomAnnouncements.length}
+        onOpenAnnouncements={announcementId => {
+          setActiveTab('ANNOUNCEMENTS');
+          setSearchParams({ tab: 'announcements', ...(announcementId ? { announcementId } : {}) });
+        }}
+      />}
 
       {activeTab === 'MEMBERS' && (
         <div className="space-y-6">
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-            <button
-              type="button"
-              onClick={() => setMembersSubTab('ROSTER')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                membersSubTab === 'ROSTER'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              Enrolled Students ({activeMembersCount})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMembersSubTab('REQUESTS')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                membersSubTab === 'REQUESTS'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <span>Join Requests</span>
-              {pendingRequestsCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500 text-white">
-                  {pendingRequestsCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMembersSubTab('INVITATIONS')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                membersSubTab === 'INVITATIONS'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              Invitations ({classroom.invitations.length})
-            </button>
-          </div>
+          <ClassroomPeopleTabs
+            active={membersSubTab}
+            onChange={setMembersSubTab}
+            rosterCount={activeMembersCount}
+            requestCount={pendingRequestsCount}
+            invitationCount={classroom.invitations.length}
+          />
 
           {membersSubTab === 'ROSTER' && (
             <ClassroomMembersList
