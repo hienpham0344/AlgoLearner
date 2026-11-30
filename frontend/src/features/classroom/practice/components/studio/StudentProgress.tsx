@@ -112,8 +112,12 @@ export const StudentProgress: React.FC<StudentProgressProps> = ({
   return (
     <section className="ps-progress-workspace" aria-label="Classroom completion progress">
       <div className="ps-progress-hero">
-        <div className="ps-progress-metric">
+        <div className="ps-progress-hero-featured">
           <span className="ps-progress-percent">{completionPercent}%</span>
+          <span className="ps-progress-kicker">Class completion</span>
+        </div>
+
+        <div className="ps-progress-hero-body">
           <div className="ps-progress-copy">
             <strong>
               {completedCount} of {students.length}{' '}
@@ -122,17 +126,17 @@ export const StudentProgress: React.FC<StudentProgressProps> = ({
             </strong>
             <span>Ungraded exercise · Any Accepted official submission marks completion</span>
           </div>
-        </div>
 
-        <div
-          className="ps-progress-track"
-          role="progressbar"
-          aria-valuenow={completionPercent}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label="Student completion rate"
-        >
-          <div className="ps-progress-fill" style={{ width: `${completionPercent}%` }} />
+          <div
+            className="ps-progress-track"
+            role="progressbar"
+            aria-valuenow={completionPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Student completion rate"
+          >
+            <div className="ps-progress-fill" style={{ width: `${completionPercent}%` }} />
+          </div>
         </div>
       </div>
 

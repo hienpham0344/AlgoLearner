@@ -125,11 +125,11 @@ export const StudentProgressTable: React.FC<StudentProgressTableProps> = ({
               <td className="ps-col-actions">
                 <button
                   type="button"
-                  className="ps-icon-btn"
+                  className="ps-icon-btn ps-row-chevron-btn"
                   aria-label={`Inspect submissions for ${row.username}`}
                   onClick={() => onInspectStudentSubmissions(row.studentId)}
                 >
-                  <ChevronRight size={15} aria-hidden="true" />
+                  <ChevronRight size={15} className="ps-row-chevron-icon" aria-hidden="true" />
                 </button>
               </td>
             </tr>

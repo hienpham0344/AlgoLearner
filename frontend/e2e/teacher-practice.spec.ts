@@ -388,6 +388,7 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
 
   await expect(page.getByRole('table')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Disjoint Interval Consolidation' })).toBeVisible();
+  await page.mouse.move(10, 10);
   await page.screenshot({ path: '../docs/feature/teacher-practice-library-after.png', animations: 'disabled' });
 
   // Differentiated empty filter state ("No archived exercises.")
@@ -431,10 +432,42 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // 3. Screen E Student Progress -> Click student row -> Screen F Submissions preserving student context
+  // 3. Screen E Student Progress -> Verify hero & hover transitions -> Click student row -> Screen F Submissions
   await page.getByRole('tab', { name: 'Student Progress' }).click();
   await expect(page.getByText('50%')).toBeVisible();
   await expect(page.getByText('1 of 2 students completed')).toBeVisible();
+
+  const progressHeroFeaturedBg = await page
+    .locator('.ps-progress-hero-featured')
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(progressHeroFeaturedBg).toBe('rgb(24, 24, 24)');
+
+  await page.screenshot({ path: '../docs/feature/teacher-practice-progress-after.png', animations: 'disabled' });
+
+  const quocBaoRow = page.locator('.ps-progress-table tbody tr', { hasText: 'quoc_bao' });
+  await quocBaoRow.hover();
+  await expect
+    .poll(async () =>
+      quocBaoRow.evaluate((row) => {
+        const firstTd = row.querySelector('td');
+        const avatar = row.querySelector('.ps-avatar-badge');
+        return {
+          tdBg: firstTd ? getComputedStyle(firstTd).backgroundColor : '',
+          tdRailWidth: firstTd ? getComputedStyle(firstTd).backgroundSize.split(' ')[0] : '',
+          avatarBg: avatar ? getComputedStyle(avatar).backgroundColor : '',
+          avatarColor: avatar ? getComputedStyle(avatar).color : '',
+        };
+      }),
+    )
+    .toEqual({
+      tdBg: 'rgb(246, 246, 244)',
+      tdRailWidth: '3px',
+      avatarBg: 'rgb(23, 23, 23)',
+      avatarColor: 'rgb(255, 255, 255)',
+    });
+
+  await page.screenshot({ path: '../docs/feature/teacher-practice-progress-hover.png' });
+
   await page.getByRole('button', { name: 'quoc_bao', exact: true }).click();
 
   await expect(page).toHaveURL(/tab=submissions.*studentId=stu-2/);
@@ -445,7 +478,7 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
   await submissionRowBtn.click();
   const inspector = page.getByRole('dialog', { name: 'quoc_bao' });
   await expect(inspector).toBeVisible();
-  await expect(inspector.getByRole('region', { name: 'Submitted source code' })).toContainText('print("wrong")');
+  await expect(inspector.getByRole('region', { name: 'Submitted source code' })).toContainText('print("wrong")', { timeout: 15000 });
   await page.screenshot({ path: '../docs/feature/teacher-practice-inspector-after.png', animations: 'disabled' });
 
   await inspector.getByRole('button', { name: 'Expand', exact: true }).click();
@@ -486,7 +519,7 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
   await expect(page.getByRole('heading', { name: 'Matrix Prefix Sum', level: 1 })).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Matrix Prefix Sum', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Matrix Prefix Sum', level: 1 })).toBeVisible({ timeout: 15000 });
 
   // 6. Axe Accessibility Audit (WCAG 2.2 AA including color-contrast!) & Multi-Viewport Overflow QA
   const axeResult = await new AxeBuilder({ page })

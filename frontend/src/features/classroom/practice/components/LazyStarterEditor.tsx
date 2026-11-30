@@ -1,24 +1,7 @@
 import React, { Suspense, lazy } from 'react';
-import type { Monaco } from '@monaco-editor/react';
 import type { PracticeLanguage } from '../types';
 
-const MonacoEditor = lazy(() => import('@monaco-editor/react'));
-let registeredAccessibleTheme = false;
-
-function ensureAccessibleMonacoTheme(monaco: Monaco) {
-  if (registeredAccessibleTheme) return;
-  monaco.editor.defineTheme('algolearn-dark', {
-    base: 'vs-dark',
-    inherit: true,
-    rules: [
-      { token: 'comment', foreground: '7bb068' },
-      { token: 'comment.line', foreground: '7bb068' },
-      { token: 'comment.block', foreground: '7bb068' },
-    ],
-    colors: {},
-  });
-  registeredAccessibleTheme = true;
-}
+const MonacoSurface = lazy(() => import('./LazyMonacoSurface'));
 
 interface LazyStarterEditorProps {
   language: PracticeLanguage;
@@ -78,12 +61,11 @@ export const LazyStarterEditor: React.FC<LazyStarterEditorProps> = ({
           />
         }
       >
-        <MonacoEditor
+        <MonacoSurface
           height={height}
           language={monacoLanguage}
           theme="algolearn-dark"
           loading={<div className="ps-code-loading">Loading editor…</div>}
-          beforeMount={ensureAccessibleMonacoTheme}
           value={value}
           onChange={next => {
             if (!readOnly && onChange) {
