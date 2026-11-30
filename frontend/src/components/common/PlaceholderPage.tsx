@@ -130,7 +130,7 @@ export const PlaceholderPage: React.FC<PlaceholderPageProps> = ({ feature: propF
         <div className="flex items-center justify-center gap-2 mb-3">
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100/80 text-amber-900 text-[11px] font-bold uppercase tracking-wider">
             <Sparkles size={12} className="text-amber-600" />
-            {meta.moduleCode}
+            {meta.moduleName}
           </span>
           <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium">
             Coming soon
@@ -141,7 +141,7 @@ export const PlaceholderPage: React.FC<PlaceholderPageProps> = ({ feature: propF
           {meta.title}
         </h1>
         <p className="text-xs text-slate-500 font-mono uppercase tracking-wider mb-4">
-          {meta.subtitle} · {meta.moduleName}
+          {meta.subtitle}
         </p>
 
         <p className="text-sm text-slate-600 leading-relaxed mb-8 max-w-md mx-auto">
@@ -151,7 +151,7 @@ export const PlaceholderPage: React.FC<PlaceholderPageProps> = ({ feature: propF
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
             to="/dashboard"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-all shadow-xs"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#d64527] hover:bg-[#b8381e] text-white text-sm font-semibold transition-all shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527]"
           >
             <LayoutDashboard size={16} />
             <span>Back to Dashboard</span>

@@ -8,6 +8,7 @@ import { profileDemoPlugin } from './dev/profileDemoPlugin';
 import { dashboardDemoPlugin } from './dev/dashboardDemoPlugin';
 import { lessonsDemoPlugin } from './dev/lessonsDemoPlugin';
 import { teacherPracticeDemoPlugin } from './dev/teacherPracticeDemoPlugin';
+import { practiceDemoPlugin } from './dev/practiceDemoPlugin';
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
@@ -21,6 +22,7 @@ export default defineConfig(({ mode }) => ({
     profileDemoPlugin(),
     dashboardDemoPlugin(),
     teacherPracticeDemoPlugin(),
+    practiceDemoPlugin(),
     offlineNotFoundPlugin(),
   ],
   resolve: {

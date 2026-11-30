@@ -369,6 +369,15 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                     <span>Open class lessons</span>
                     <ArrowRight size={16} />
                   </Link>
+                  {role === 'STUDENT' && (
+                    <Link
+                      to={`/student/classrooms/${encodeURIComponent(id)}/practice`}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 transition"
+                    >
+                      <span>Coding practice</span>
+                      <ArrowRight size={16} />
+                    </Link>
+                  )}
                   <Link
                     to={`${base}/${encodeURIComponent(id)}/assignments`}
                     className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition"

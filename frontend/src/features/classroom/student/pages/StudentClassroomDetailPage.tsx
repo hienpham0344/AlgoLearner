@@ -8,7 +8,7 @@ import { UserAvatar } from '../../components/UserAvatar';
 import { AvailabilityBadge } from '../../components/AvailabilityBadge';
 import { useClassroomStore } from '../../mock/useClassroomStore';
 import { getLessonCountForClassroom, lessonMockStore } from '../../lessons/mock/lessonMockStore';
-import { ArrowLeft, Users, LogOut, Calendar, BookOpen, BookOpenText, Bell, Pin, CheckCircle2, ArrowUpRight, FileText } from 'lucide-react';
+import { ArrowLeft, Users, LogOut, Calendar, BookOpen, BookOpenText, Bell, Pin, CheckCircle2, ArrowUpRight, FileText, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 
@@ -201,14 +201,24 @@ export const StudentClassroomDetailPage: React.FC = () => {
           </Link>
         )}
         {isEnrolled && (
-          <Link
-            to={`/student/classrooms/${encodeURIComponent(classroom.id)}/quizzes`}
-            className="classroom-tab-btn"
-            role="tab"
-          >
-            <FileText size={14} className="inline mr-1.5" />
-            Class quizzes
-          </Link>
+          <>
+            <Link
+              to={`/student/classrooms/${encodeURIComponent(classroom.id)}/quizzes`}
+              className="classroom-tab-btn"
+              role="tab"
+            >
+              <FileText size={14} className="inline mr-1.5" />
+              Class quizzes
+            </Link>
+            <Link
+              to={`/student/classrooms/${encodeURIComponent(classroom.id)}/practice`}
+              className="classroom-tab-btn"
+              role="tab"
+            >
+              <Terminal size={14} className="inline mr-1.5" />
+              Coding practice
+            </Link>
+          </>
         )}
         <button
           type="button"
