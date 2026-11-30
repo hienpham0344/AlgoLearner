@@ -23,7 +23,13 @@ function ensureAccessibleMonacoTheme(monacoInstance: Monaco): void {
       { token: 'comment.line', foreground: '7bb068' },
       { token: 'comment.block', foreground: '7bb068' },
     ],
-    colors: {},
+    colors: {
+      'editor.background': '#1e1e1e',
+      'editorGutter.background': '#1e1e1e',
+      'editorLineNumber.foreground': '#9499a3',
+      'editorLineNumber.activeForeground': '#e4e4e7',
+      'editorLineNumber.dimmedForeground': '#8f949e',
+    },
   });
   registeredAccessibleTheme = true;
 }

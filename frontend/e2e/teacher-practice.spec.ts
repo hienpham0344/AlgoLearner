@@ -520,6 +520,7 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Matrix Prefix Sum', level: 1 })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.ps-studio .monaco-editor .line-numbers').first()).toBeVisible({ timeout: 15000 });
 
   // 6. Axe Accessibility Audit (WCAG 2.2 AA including color-contrast!) & Multi-Viewport Overflow QA
   const axeResult = await new AxeBuilder({ page })
