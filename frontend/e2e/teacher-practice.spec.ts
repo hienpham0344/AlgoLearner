@@ -330,6 +330,17 @@ async function setupTeacherPracticeFixture(
         list.push(created);
         return ok(created, 201);
       }
+      if (subId && method === 'PUT') {
+        const body = req.postDataJSON() as TestcaseInput;
+        const v = record.detail.testcaseVersion;
+        const list = record.testcasesByVersion[v] ?? [];
+        const existing = list.find(tc => tc.id === subId);
+        if (!existing) return fail(404, 'Testcase not found', 'RESOURCE_NOT_FOUND');
+        existing.input = body.input;
+        existing.expectedOutput = body.expectedOutput;
+        existing.sample = body.sample;
+        return ok(existing);
+      }
       if (subId && method === 'DELETE') {
         const v = record.detail.testcaseVersion;
         record.testcasesByVersion[v] = (record.testcasesByVersion[v] ?? []).filter(tc => tc.id !== subId);
@@ -461,11 +472,12 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
   await page.getByRole('tab', { name: /Submissions/ }).click();
   await expect(page.getByText('Pending rejudge').first()).toBeVisible();
 
-  // 5. Create Practice Studio -> Live KaTeX Preview -> Create & Publish -> Lands on Detail Workspace
+  // 5. Create Focus Workspace -> Switch Sections -> Live KaTeX Preview -> Create & Publish -> Lands on Detail Workspace
   await page.getByRole('link', { name: 'Practice Library' }).click();
   await page.getByRole('button', { name: 'New practice' }).click();
   await expect(page).toHaveURL(new RegExp(`/teacher/classrooms/${classroomId}/practice/new$`));
   await page.getByLabel('Exercise title *').fill('Matrix Prefix Sum');
+  await page.getByRole('tablist', { name: 'Exercise workspace sections' }).getByRole('tab', { name: /Statement/ }).click();
   await page.getByLabel('Problem statement Markdown').fill('Compute 2D sum for $N \\times M$ grid.');
   await expect(page.getByRole('complementary', { name: 'Live student view preview' }).locator('.katex').first()).toBeVisible();
   await page.getByRole('button', { name: 'Create & Publish' }).click();
@@ -527,6 +539,533 @@ test('TP-E2E-03: Realistic stress QA — long title, long KaTeX math, 300-line c
       document.documentElement.style.zoom = z;
     }, zoom);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '';
+  });
+});
+
+test('TP-E2E-04: Practice Studio overflow, portal menus, Quick Preview drawer & responsive layout contract', async ({ page }) => {
+  const baseUrl = 'http://127.0.0.1:3100';
+  const classId = 'tp-refactor-e2e-class';
+
+  const makeList = (count: number) =>
+    Array.from({ length: count }, (_, idx) => {
+      const i = idx + 1;
+      return {
+        id: `prac-ref-${i}`,
+        classroomId: classId,
+        lessonId: i % 2 === 1 ? 'lesson-ref-1' : null,
+        title:
+          i === 1 && count === 2
+            ? 'Disjoint Interval Consolidation With Supercalifragilisticexpialidocious Boundary Edge Cases'
+            : `Exercise ${String(i).padStart(2, '0')}: Shortest Path & Dynamic State Transition`,
+        problemType: i % 2 === 1 ? 'STANDARD_IO' : 'FUNCTION_METHOD',
+        status: i === 2 ? 'DRAFT' : i === count && count > 5 ? 'ARCHIVED' : 'PUBLISHED',
+        available: i !== 2,
+        allowedLanguages: i % 2 === 1 ? ['JAVA', 'PYTHON'] : ['PYTHON'],
+        timeLimitMs: 1000 + i * 50,
+        memoryLimitMb: 256,
+        completionStatus: null,
+        createdAt: `2026-11-28T${String(10 + (i % 12)).padStart(2, '0')}:00:00Z`,
+        updatedAt: `2026-11-29T${String(10 + (i % 12)).padStart(2, '0')}:30:00Z`,
+      };
+    });
+
+  const statementMd = [
+    'Given $N$ closed intervals $[l_i, r_i]$, merge overlapping intervals.',
+    '',
+    'UnbrokenIdentifierCheck: `disjoint_interval_consolidation_super_long_token_without_spaces_1234567890_abcdef`',
+    '',
+    ...Array.from({ length: 14 }, (_, idx) => `${idx + 1}. Verify merged invariant on step ${idx + 1}.`),
+  ].join('\n');
+
+  let activeCount = 2;
+  let demoBannerActive = true;
+
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    const headers = { 'x-algolearner-source': demoBannerActive ? 'mock' : 'backend' };
+
+    if (path === '/api/v1/status') {
+      return demoBannerActive
+        ? route.fulfill({ status: 503, headers, json: { message: 'Demo mode' } })
+        : route.fulfill({ status: 200, headers, json: { data: { source: 'backend' } } });
+    }
+    if (path === '/api/v1/auth/me') {
+      return route.fulfill({
+        status: 200,
+        headers,
+        json: {
+          data: {
+            id: 'teacher-e2e-4',
+            username: 'teacher',
+            email: 'teacher@algolearn.edu',
+            fullName: 'Dr. Nguyen Minh',
+            role: 'TEACHER',
+            lifecycleStatus: 'ACTIVE',
+          },
+        },
+      });
+    }
+    if (path === '/api/v1/auth/refresh-token') {
+      return route.fulfill({ status: 401, headers, json: { message: 'No refresh' } });
+    }
+    if (path === `/api/v1/classrooms/${classId}`) {
+      return route.fulfill({
+        status: 200,
+        headers,
+        json: {
+          data: {
+            id: classId,
+            name: 'Algorithms & Data Structures',
+            description: 'Refactor verification classroom',
+            status: 'ACTIVE',
+            classCode: 'ALG26R',
+            codeExpiresAt: null,
+            codeLocked: false,
+            joiningOpen: true,
+            joinMode: 'OPEN',
+            ownerId: 'teacher-e2e-4',
+            createdAt: '2026-10-01T00:00:00Z',
+            updatedAt: '2026-11-29T10:00:00Z',
+          },
+        },
+      });
+    }
+    if (path === `/api/v1/classrooms/${classId}/lessons`) {
+      return route.fulfill({
+        status: 200,
+        headers,
+        json: {
+          data: {
+            items: [
+              { id: 'lesson-ref-1', title: 'Sweep Line Fundamentals', status: 'PUBLISHED', updatedAt: '2026-11-28T09:00:00Z' },
+            ],
+            pagination: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
+          },
+        },
+      });
+    }
+    if (path === `/api/v1/classrooms/${classId}/practices`) {
+      const items = makeList(activeCount);
+      return route.fulfill({
+        status: 200,
+        headers,
+        json: {
+          data: {
+            items,
+            pagination: { page: 0, size: 50, totalElements: items.length, totalPages: 1 },
+          },
+        },
+      });
+    }
+    const detailMatch = path.match(/^\/api\/v1\/classrooms\/[^/]+\/practices\/([^/]+)$/);
+    if (detailMatch) {
+      const items = makeList(activeCount);
+      const found = items.find(x => x.id === detailMatch[1]) || items[0];
+      return route.fulfill({
+        status: 200,
+        headers,
+        json: {
+          data: {
+            ...found,
+            description: statementMd,
+            starterCode: { PYTHON: 'def solve():\n    pass\n' },
+            testcaseVersion: 2,
+            sampleTestcases: [
+              { id: 's1', input: '4\n1 3\n2 6', expectedOutput: '1 6', orderIndex: 0 },
+              {
+                id: 's2',
+                input: '9'.repeat(64),
+                expectedOutput: '1'.repeat(64),
+                orderIndex: 1,
+              },
+            ],
+          },
+        },
+      });
+    }
+    return route.fulfill({ status: 404, headers, json: { message: `Unhandled: ${path}` } });
+  });
+
+  await page.addInitScript(() => {
+    window.localStorage.setItem('algolearner_token', 'mock-teacher-e2e');
+    window.localStorage.setItem(
+      'algolearner_user',
+      JSON.stringify({
+        id: 'teacher-e2e-4',
+        username: 'teacher',
+        email: 'teacher@algolearn.edu',
+        fullName: 'Dr. Nguyen Minh',
+        role: 'TEACHER',
+        lifecycleStatus: 'ACTIVE',
+      }),
+    );
+  });
+
+  // 1) Two exercises at 1440x900 & 1280x800: zero internal scrollbars, no forced page scroll for footer
+  for (const vp of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(vp);
+    await page.goto(`${baseUrl}/teacher/classrooms/${classId}/practice`);
+    await expect(page.locator('.ps-library-row')).toHaveCount(2);
+
+    const layoutCheck = await page.evaluate(() => {
+      const col = document.querySelector('.ps-collection-surface') as HTMLElement;
+      const cs = getComputedStyle(col);
+      const footer = document.querySelector('.dashboard-footer') as HTMLElement;
+      const actionCells = Array.from(document.querySelectorAll('.ps-col-actions'));
+      const actionsUnclipped = actionCells.every(td => {
+        const tdR = td.getBoundingClientRect();
+        return Array.from(td.querySelectorAll('button')).every(
+          b => b.getBoundingClientRect().left >= tdR.left - 1 && b.getBoundingClientRect().right <= tdR.right + 1,
+        );
+      });
+      return {
+        docOverflowX: document.documentElement.scrollWidth > window.innerWidth,
+        docSH: document.documentElement.scrollHeight,
+        innerH: window.innerHeight,
+        footerBottom: Math.round(footer.getBoundingClientRect().bottom),
+        colOverflowX: cs.overflowX,
+        colOverflowY: cs.overflowY,
+        colSW: col.scrollWidth,
+        colCW: col.clientWidth,
+        colSH: col.scrollHeight,
+        colCH: col.clientHeight,
+        actionsUnclipped,
+      };
+    });
+
+    expect(layoutCheck.docOverflowX).toBe(false);
+    expect(layoutCheck.colOverflowX).toBe('visible');
+    expect(layoutCheck.colOverflowY).toBe('visible');
+    expect(layoutCheck.colSW).toBeLessThanOrEqual(layoutCheck.colCW);
+    expect(layoutCheck.colSH).toBeLessThanOrEqual(layoutCheck.colCH);
+    expect(layoutCheck.footerBottom).toBeLessThanOrEqual(layoutCheck.innerH + 2);
+    expect(layoutCheck.actionsUnclipped).toBe(true);
+  }
+
+  // 2) Portal ActionMenu & Sort Listbox: document.body children, opaque surface, no table height growth
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const preMenuColHeight = await page.locator('.ps-collection-surface').evaluate(el => el.scrollHeight);
+  const row2ActionBtn = page.locator('.ps-library-row').nth(1).getByRole('button', { name: /Actions for/i });
+  await row2ActionBtn.click();
+
+  const portalMenu = page.locator('.ps-floating-portal-menu[role="menu"]');
+  await expect(portalMenu).toBeVisible();
+  await expect(portalMenu).toHaveCSS('opacity', '1');
+  const menuState = await portalMenu.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return {
+      isBodyChild: el.parentElement === document.body,
+      bg: cs.backgroundColor,
+      opacity: cs.opacity,
+      insideViewport: r.top >= 12 && r.bottom <= window.innerHeight - 12 && r.right <= window.innerWidth - 12,
+    };
+  });
+  expect(menuState).toEqual({
+    isBodyChild: true,
+    bg: 'rgb(255, 255, 255)',
+    opacity: '1',
+    insideViewport: true,
+  });
+  expect(await page.locator('.ps-collection-surface').evaluate(el => el.scrollHeight)).toBe(preMenuColHeight);
+  await page.keyboard.press('Escape');
+  await expect(portalMenu).toHaveCount(0);
+  await expect(row2ActionBtn).toBeFocused();
+
+  const sortBtn = page.locator('.ps-sort-trigger');
+  await sortBtn.click();
+  const sortMenu = page.locator('.ps-floating-portal-menu[role="listbox"]');
+  await expect(sortMenu).toBeVisible();
+  expect(await sortMenu.evaluate(el => el.parentElement === document.body)).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(sortMenu).toHaveCount(0);
+  await expect(sortBtn).toContainText('Newest created');
+
+  // 3) Quick Preview wide drawer: width clamp, opaque surface, scroll lock, fixed header/footer, Tab focus trap, Escape focus restore
+  const eyeBtn = page.locator('.ps-library-row').first().getByRole('button', { name: /Quick preview/i });
+  await eyeBtn.click();
+  const drawer = page.locator('.ps-preview-drawer');
+  const backdrop = page.locator('.ps-preview-backdrop');
+  await expect(drawer).toBeVisible();
+  await page.waitForTimeout(260);
+
+  const drawerMetrics = await page.evaluate(() => {
+    const d = document.querySelector('.ps-preview-drawer') as HTMLElement;
+    const b = document.querySelector('.ps-preview-backdrop') as HTMLElement;
+    const body = document.querySelector('.ps-preview-body') as HTMLElement;
+    const header = document.querySelector('.ps-preview-header') as HTMLElement;
+    const footer = document.querySelector('.ps-preview-footer') as HTMLElement;
+    const ds = getComputedStyle(d);
+    const bs = getComputedStyle(b);
+    body.scrollTop = 220;
+    return {
+      isBodyChild: d.parentElement === document.body,
+      backdropBeforeDrawer: b.nextElementSibling === d,
+      width: Math.round(d.getBoundingClientRect().width),
+      bg: ds.backgroundColor,
+      opacity: ds.opacity,
+      z: Number(ds.zIndex),
+      backdropZ: Number(bs.zIndex),
+      bodyOverflow: document.body.style.overflow,
+      headerTopAfterScroll: Math.round(header.getBoundingClientRect().top),
+      footerBottomAfterScroll: Math.round(footer.getBoundingClientRect().bottom),
+      previewBodyNoHorizOverflow: body.scrollWidth <= body.clientWidth,
+    };
+  });
+  expect(drawerMetrics.isBodyChild).toBe(true);
+  expect(drawerMetrics.backdropBeforeDrawer).toBe(true);
+  expect(drawerMetrics.width).toBeGreaterThanOrEqual(600);
+  expect(drawerMetrics.width).toBeLessThanOrEqual(800);
+  expect(drawerMetrics.bg).toBe('rgb(255, 255, 255)');
+  expect(drawerMetrics.opacity).toBe('1');
+  expect(drawerMetrics.z).toBeGreaterThan(drawerMetrics.backdropZ);
+  expect(drawerMetrics.bodyOverflow).toBe('hidden');
+  expect(drawerMetrics.headerTopAfterScroll).toBe(0);
+  expect(drawerMetrics.footerBottomAfterScroll).toBe(900);
+  expect(drawerMetrics.previewBodyNoHorizOverflow).toBe(true);
+
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.ps-preview-drawer')))).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
+  await expect(eyeBtn).toBeFocused();
+
+  // 4) 20 rows, bottom-edge Portal collision flip, responsive consolidation & Demo banner inactive
+  activeCount = 20;
+  demoBannerActive = false;
+  await page.goto(`${baseUrl}/teacher/classrooms/${classId}/practice`);
+  await expect(page.locator('.ps-library-row')).toHaveCount(20);
+  expect(
+    await page.locator('.ps-collection-surface').evaluate(el => el.scrollHeight === el.clientHeight && el.scrollWidth === el.clientWidth),
+  ).toBe(true);
+
+  await page.evaluate(() => {
+    const btn = document.querySelectorAll('.ps-library-row')[19].querySelector('button[aria-label^="Actions for"]') as HTMLElement;
+    const r = btn.getBoundingClientRect();
+    window.scrollBy(0, r.bottom - window.innerHeight + 28);
+  });
+  await page.locator('.ps-library-row').nth(19).getByRole('button', { name: /Actions for/i }).click();
+  await expect(portalMenu).toHaveAttribute('data-side', 'top');
+  const flipRect = await portalMenu.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, vh: window.innerHeight };
+  });
+  expect(flipRect.top).toBeGreaterThanOrEqual(12);
+  expect(flipRect.bottom).toBeLessThanOrEqual(flipRect.vh - 12);
+  await page.keyboard.press('Escape');
+
+  for (const vp of [
+    { width: 1920, height: 1080 },
+    { width: 1024, height: 768 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(vp);
+    const resp = await page.evaluate(() => ({
+      docOverflowX: document.documentElement.scrollWidth > window.innerWidth,
+      colOverflowX:
+        (document.querySelector('.ps-collection-surface') as HTMLElement).scrollWidth >
+        (document.querySelector('.ps-collection-surface') as HTMLElement).clientWidth,
+      lessonHidden: getComputedStyle(document.querySelector('.ps-col-lesson')!).display === 'none',
+      statusHidden: getComputedStyle(document.querySelector('.ps-col-status')!).display === 'none',
+      metaVisible: getComputedStyle(document.querySelector('.ps-row-responsive-meta')!).display !== 'none',
+    }));
+    expect(resp.docOverflowX).toBe(false);
+    expect(resp.colOverflowX).toBe(false);
+    if (vp.width <= 920) {
+      expect(resp.lessonHidden).toBe(true);
+      expect(resp.metaVisible).toBe(true);
+    }
+    if (vp.width <= 680) {
+      expect(resp.statusHidden).toBe(true);
+    }
+  }
+
+  // Mobile Quick Preview drawer must occupy 100% viewport width
+  await page.locator('.ps-library-row').first().getByRole('button', { name: /Quick preview/i }).click();
+  await expect(drawer).toBeVisible();
+  expect(Math.round(await drawer.evaluate(el => el.getBoundingClientRect().width))).toBe(390);
+});
+
+test('TP-E2E-05: Focus Workspace New & Edit IDE authoring, section navigator, markdown tools, master-detail testcases, resizable preview & responsive modes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setupTeacherPracticeFixture(page, { role: 'TEACHER' });
+
+  // 1. Open New Exercise -> Focus Workspace Command Header & IDE Viewport
+  await page.goto(`${base}/teacher/classrooms/${classroomId}/practice/new`);
+  await expect(page.locator('.ps-focus-cmd-header')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Untitled exercise' })).toBeVisible();
+  await expect(page.locator('.ps-focus-state-badge')).toHaveText('Unsaved draft');
+  await expect(page.locator('.dashboard-page > .dashboard-topbar-path, .dashboard-topbar-path')).not.toContainText('New exercise');
+
+  // Verify zero vertical viewport overflow in desktop IDE split mode & capture baseline
+  const initialLayout = await page.evaluate(() => ({
+    docOverflowX: document.documentElement.scrollWidth > window.innerWidth,
+    docSH: document.documentElement.scrollHeight,
+    innerH: window.innerHeight,
+  }));
+  expect(initialLayout.docOverflowX).toBe(false);
+  expect(initialLayout.docSH).toBeLessThanOrEqual(initialLayout.innerH + 1);
+
+  // 2. Overview: Document-style title + Portal FieldDropdowns
+  const titleInput = page.getByLabel('Exercise title *');
+  await titleInput.fill('Maximum Subarray Divide & Conquer');
+  await expect(page.getByRole('heading', { level: 1, name: 'Maximum Subarray Divide & Conquer' })).toBeVisible();
+  await expect(page.locator('.ps-focus-state-badge')).toHaveText('Unsaved changes');
+
+  const preview = page.getByRole('complementary', { name: 'Live student view preview' });
+  await expect(preview).toContainText('Maximum Subarray Divide & Conquer');
+
+  const formatDropdown = page.getByRole('button', { name: /Problem format/i });
+  await formatDropdown.click();
+  const portalList = page.locator('.ps-floating-portal-menu[role="listbox"]');
+  await expect(portalList).toBeVisible();
+  await expect(portalList).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await page.getByRole('option', { name: /Function \/ Method/i }).click();
+  await expect(portalList).toHaveCount(0);
+
+  // 3. Statement Section: Formatting Toolbar, Math Portal Popover, Line Numbers Toggle & KaTeX Render
+  const secTabs = page.getByRole('tablist', { name: 'Exercise workspace sections' });
+  await secTabs.getByRole('tab', { name: /Statement/ }).click();
+  const stmtBox = page.getByLabel('Problem statement Markdown');
+  await expect(stmtBox).toBeVisible();
+  await stmtBox.fill('Find max contiguous sum in array $A$ of length ');
+  await page.getByRole('button', { name: 'Insert math expression' }).click();
+  await page.getByRole('menuitem', { name: /Constraint range/i }).click();
+  await expect(stmtBox).toHaveValue(/1 \\le n \\le 10\^5/);
+  await expect(preview.locator('.katex').nth(1)).toBeVisible();
+  await expect(preview.locator('.katex-html').nth(1)).toContainText('1≤n≤105');
+  await expect(preview.locator('.ps-preview-markdown')).not.toContainText('$');
+
+  // Toggle line numbers off and on cleanly
+  const linesBtn = page.getByRole('button', { name: 'Lines' });
+  await expect(page.locator('.ps-md-gutter')).toBeVisible();
+  await linesBtn.click();
+  await expect(page.locator('.ps-md-gutter')).toHaveCount(0);
+  await linesBtn.click();
+  await expect(page.locator('.ps-md-gutter')).toBeVisible();
+
+  // 4. Configuration + Publish/Validation Navigation Guard (§18)
+  await secTabs.getByRole('tab', { name: /Configuration/ }).click();
+  const timeInput = page.locator('#ps-focus-time-input');
+  await timeInput.fill('99999');
+
+  // Switching to Overview & attempting Save as Draft must auto-navigate to Configuration & focus Time input
+  await secTabs.getByRole('tab', { name: /Overview/ }).click();
+  await page.getByRole('button', { name: 'Save as Draft' }).click();
+  await expect(secTabs.getByRole('tab', { name: /Configuration/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(timeInput).toBeFocused();
+  await expect(page.getByText(/Time limit must be an integer between 100 and 5000/)).toBeVisible();
+  await timeInput.fill('1500');
+
+  // 5. Starter Code Retention Across Language Switching (§10)
+  await secTabs.getByRole('tab', { name: /Starter code/ }).click();
+  await page.getByRole('tab', { name: 'Python 3' }).click();
+  await page.waitForTimeout(200);
+  await page.getByRole('tab', { name: 'Java 21' }).click();
+  // Uncheck and recheck Java preserves existing starter values without error
+  await secTabs.getByRole('tab', { name: /Configuration/ }).click();
+  await page.getByRole('button', { name: 'Java 21' }).click();
+  await expect(preview).toContainText('Python 3');
+  await page.getByRole('button', { name: 'Java 21' }).click();
+
+  // 6. Test Cases Master-Detail: Public vs Hidden Isolation + Focus Width Collapse (§9)
+  await secTabs.getByRole('tab', { name: /Test cases/ }).click();
+  await expect(page.getByRole('option', { name: /Sample 1/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /Hidden 1/ })).toBeVisible();
+  await page.getByLabel('Sample 1 Input').fill('5\n-2 1 -3 4 -1');
+  await page.getByLabel('Sample 1 Expected output').fill('4');
+  await expect(preview).toContainText('-2 1 -3 4 -1');
+
+  await page.getByRole('option', { name: /Hidden 1/ }).click();
+  await page.getByLabel('Hidden 1 Input').fill('HIDDEN_SECRET_PAYLOAD_999');
+  await expect(preview).not.toContainText('HIDDEN_SECRET_PAYLOAD_999');
+
+  // 7. Resizable Preview Divider + Focus Modes Preserve Unsaved Values (§11)
+  const resizer = page.getByRole('separator', { name: /Resize editor and preview/i });
+  const previewBefore = await preview.evaluate(el => Math.round(el.getBoundingClientRect().width));
+  await resizer.focus();
+  await page.keyboard.press('Shift+ArrowLeft');
+  const previewAfterResize = await preview.evaluate(el => Math.round(el.getBoundingClientRect().width));
+  expect(previewAfterResize).toBeGreaterThan(previewBefore);
+  await page.keyboard.press('Home');
+
+  // Editor focus -> Preview focus -> Split view without resetting unsaved values
+  await page.getByRole('button', { name: 'Collapse student preview' }).click();
+  await expect(preview).toHaveCount(0);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(preview).toBeVisible();
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await secTabs.getByRole('tab', { name: /Overview/ }).click();
+  await expect(page.getByLabel('Exercise title *')).toHaveValue('Maximum Subarray Divide & Conquer');
+
+  await page.screenshot({ path: '../docs/feature/focus-workspace-desktop-1440.png', animations: 'disabled' });
+
+  // Axe Accessibility Audit across Focus Workspace desktop shell
+  const axeFocus = await new AxeBuilder({ page })
+    .include('.ps-focus-studio')
+    .analyze();
+  expect(axeFocus.violations.filter(v => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
+
+  // Create & Publish -> Lands on Detail Studio -> Open Edit Focus Workspace
+  await page.getByRole('button', { name: 'Create & Publish' }).click();
+  await expect(page).toHaveURL(new RegExp(`/teacher/classrooms/${classroomId}/practice/prac-new-`));
+  await page.getByRole('link', { name: 'Edit exercise' }).click();
+  await expect(page).toHaveURL(/\/edit$/);
+
+  await expect(page.locator('.ps-focus-state-badge')).toHaveText('Published');
+  await expect(page.getByLabel('Exercise title *')).toHaveValue('Maximum Subarray Divide & Conquer');
+
+  // Edit mode Master-Detail Testcases + PUT persistence
+  await secTabs.getByRole('tab', { name: /Test cases/ }).click();
+  await page.getByRole('button', { name: 'Edit testcase' }).click();
+  await page.getByLabel('Input payload').fill('3\n5 -1 5');
+  await page.getByRole('button', { name: 'Update testcase' }).click();
+  await expect(page.getByRole('tabpanel')).toContainText('5 -1 5');
+
+  // Update overview title in Edit mode & save
+  await secTabs.getByRole('tab', { name: /Overview/ }).click();
+  await page.getByLabel('Exercise title *').fill('Maximum Subarray (Updated)');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveURL(new RegExp(`/teacher/classrooms/${classroomId}/practice/prac-new-\\d+$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Maximum Subarray (Updated)' })).toBeVisible();
+
+  // Back into Edit -> Check Responsive Breakpoints (1024px, 768px, 390px) & Zoom 125% / 150%
+  await page.getByRole('link', { name: 'Edit exercise' }).click();
+  await expect(page.locator('.ps-focus-cmd-header')).toBeVisible();
+
+  for (const vp of [
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(vp);
+    await page.waitForTimeout(150);
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(fits).toBe(true);
+    if (vp.width === 390) {
+      await page.screenshot({ path: '../docs/feature/focus-workspace-mobile-390.png', animations: 'disabled' });
+    }
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const z of ['1.25', '1.5']) {
+    await page.evaluate(val => {
+      document.documentElement.style.zoom = val;
+    }, z);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
   await page.evaluate(() => {
     document.documentElement.style.zoom = '';

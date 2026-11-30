@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
+import { FloatingPortalPopover } from './FloatingPortalPopover';
 
 export interface ActionMenuItem {
   id: string;
@@ -19,8 +20,8 @@ interface ActionMenuProps {
 }
 
 /**
- * Accessible popover menu with Escape handling, outside-click dismissal,
- * ArrowUp/ArrowDown keyboard focus movement, and automatic focus restoration.
+ * Portal-backed contextual dropdown menu with collision-aware positioning,
+ * Arrow/Home/End/Escape keyboard navigation, and focus restoration.
  */
 export const ActionMenu: React.FC<ActionMenuProps> = ({
   items,
@@ -32,40 +33,16 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const menuId = useId();
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (!open) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const firstEnabled = itemRefs.current.find(el => el && !el.disabled);
-    firstEnabled?.focus();
+    const raf = window.requestAnimationFrame(() => {
+      const firstEnabled = itemRefs.current.find(el => el && !el.disabled);
+      firstEnabled?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [open]);
 
   const moveFocus = (currentIdx: number, delta: 1 | -1) => {
@@ -82,7 +59,6 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
 
   return (
     <div
-      ref={rootRef}
       className="ps-menu-root"
       onClick={event => event.stopPropagation()}
       onKeyDown={event => event.stopPropagation()}
@@ -104,46 +80,51 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
         {triggerContent ?? <MoreHorizontal size={16} aria-hidden="true" />}
       </button>
 
-      {open && (
-        <div
-          id={menuId}
-          role="menu"
-          aria-label={triggerLabel}
-          className="ps-menu-popover"
-          data-align={align}
-        >
-          {items.map((item, idx) => (
-            <button
-              key={item.id}
-              ref={el => {
-                itemRefs.current[idx] = el;
-              }}
-              type="button"
-              role="menuitem"
-              className="ps-menu-item"
-              data-tone={item.tone ?? 'default'}
-              disabled={item.disabled}
-              onClick={event => {
-                event.stopPropagation();
-                setOpen(false);
-                item.onSelect();
-              }}
-              onKeyDown={event => {
-                if (event.key === 'ArrowDown') {
-                  event.preventDefault();
-                  moveFocus(idx, 1);
-                } else if (event.key === 'ArrowUp') {
-                  event.preventDefault();
-                  moveFocus(idx, -1);
-                }
-              }}
-            >
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      <FloatingPortalPopover
+        id={menuId}
+        role="menu"
+        ariaLabel={triggerLabel}
+        open={open}
+        anchorEl={triggerRef.current}
+        align={align}
+        onClose={() => setOpen(false)}
+      >
+        {items.map((item, idx) => (
+          <button
+            key={item.id}
+            ref={el => {
+              itemRefs.current[idx] = el;
+            }}
+            type="button"
+            role="menuitem"
+            className="ps-portal-menu-item"
+            data-tone={item.tone ?? 'default'}
+            disabled={item.disabled}
+            onClick={event => {
+              event.stopPropagation();
+              setOpen(false);
+              item.onSelect();
+            }}
+            onKeyDown={event => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                moveFocus(idx, 1);
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                moveFocus(idx, -1);
+              } else if (event.key === 'Home') {
+                event.preventDefault();
+                itemRefs.current.find(el => el && !el.disabled)?.focus();
+              } else if (event.key === 'End') {
+                event.preventDefault();
+                [...itemRefs.current].reverse().find(el => el && !el.disabled)?.focus();
+              }
+            }}
+          >
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </FloatingPortalPopover>
     </div>
   );
 };
-

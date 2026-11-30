@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import type { PracticeStatus } from '../../types';
+import { FloatingPortalPopover } from './FloatingPortalPopover';
 
 export type LibraryStatusFilter = 'ALL' | PracticeStatus;
 export type LibrarySortOrder = 'updated_desc' | 'created_desc' | 'title_asc';
@@ -28,9 +29,8 @@ interface PracticeFiltersProps {
 
 /**
  * Cohesive Exercise Management Toolbar:
- * Uses semantic tab buttons with plain non-editable count spans inside a wrap-safe
- * non-scrolling rail (eliminating vertical overflow/spinner arrows at their root cause),
- * unified with search and an accessible custom Sort popover.
+ * Semantic tab buttons with plain non-editable count spans, search box,
+ * and Portal-backed Sort listbox matching the contextual menu styling.
  */
 export const PracticeFilters: React.FC<PracticeFiltersProps> = ({
   statusFilter,
@@ -42,40 +42,20 @@ export const PracticeFilters: React.FC<PracticeFiltersProps> = ({
   counts,
 }) => {
   const [sortOpen, setSortOpen] = useState(false);
-  const sortRef = useRef<HTMLDivElement | null>(null);
   const sortTriggerRef = useRef<HTMLButtonElement | null>(null);
   const sortOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const sortMenuId = useId();
 
   useEffect(() => {
     if (!sortOpen) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!sortRef.current?.contains(event.target as Node)) {
-        setSortOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setSortOpen(false);
-        sortTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [sortOpen]);
-
-  useEffect(() => {
-    if (!sortOpen) return;
-    const activeIdx = Math.max(
-      0,
-      SORT_OPTIONS.findIndex(o => o.value === sortOrder),
-    );
-    sortOptionRefs.current[activeIdx]?.focus();
+    const raf = window.requestAnimationFrame(() => {
+      const activeIdx = Math.max(
+        0,
+        SORT_OPTIONS.findIndex(o => o.value === sortOrder),
+      );
+      sortOptionRefs.current[activeIdx]?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [sortOpen, sortOrder]);
 
   const activeSortLabel = SORT_OPTIONS.find(o => o.value === sortOrder)?.label ?? 'Sort';
@@ -130,7 +110,7 @@ export const PracticeFilters: React.FC<PracticeFiltersProps> = ({
           )}
         </label>
 
-        <div ref={sortRef} className="ps-popover-anchor">
+        <div className="ps-popover-anchor">
           <button
             ref={sortTriggerRef}
             type="button"
@@ -145,49 +125,51 @@ export const PracticeFilters: React.FC<PracticeFiltersProps> = ({
             <ChevronDown size={14} aria-hidden="true" />
           </button>
 
-          {sortOpen && (
-            <div
-              id={sortMenuId}
-              role="listbox"
-              aria-label="Sort exercises"
-              className="ps-select-popover"
-            >
-              {SORT_OPTIONS.map((option, idx) => {
-                const selected = option.value === sortOrder;
-                return (
-                  <button
-                    key={option.value}
-                    ref={el => {
-                      sortOptionRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    className="ps-select-option"
-                    onClick={() => {
-                      onSortChange(option.value);
-                      setSortOpen(false);
-                      sortTriggerRef.current?.focus();
-                    }}
-                    onKeyDown={event => {
-                      if (event.key === 'ArrowDown') {
-                        event.preventDefault();
-                        sortOptionRefs.current[(idx + 1) % SORT_OPTIONS.length]?.focus();
-                      } else if (event.key === 'ArrowUp') {
-                        event.preventDefault();
-                        sortOptionRefs.current[
-                          (idx - 1 + SORT_OPTIONS.length) % SORT_OPTIONS.length
-                        ]?.focus();
-                      }
-                    }}
-                  >
-                    <span>{option.label}</span>
-                    {selected && <Check size={14} aria-hidden="true" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <FloatingPortalPopover
+            id={sortMenuId}
+            role="listbox"
+            ariaLabel="Sort exercises"
+            open={sortOpen}
+            anchorEl={sortTriggerRef.current}
+            align="end"
+            minWidth={204}
+            onClose={() => setSortOpen(false)}
+          >
+            {SORT_OPTIONS.map((option, idx) => {
+              const selected = option.value === sortOrder;
+              return (
+                <button
+                  key={option.value}
+                  ref={el => {
+                    sortOptionRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  className="ps-portal-menu-item"
+                  onClick={() => {
+                    onSortChange(option.value);
+                    setSortOpen(false);
+                    sortTriggerRef.current?.focus();
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === 'ArrowDown') {
+                      event.preventDefault();
+                      sortOptionRefs.current[(idx + 1) % SORT_OPTIONS.length]?.focus();
+                    } else if (event.key === 'ArrowUp') {
+                      event.preventDefault();
+                      sortOptionRefs.current[
+                        (idx - 1 + SORT_OPTIONS.length) % SORT_OPTIONS.length
+                      ]?.focus();
+                    }
+                  }}
+                >
+                  <span>{option.label}</span>
+                  {selected && <Check size={14} aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </FloatingPortalPopover>
         </div>
       </div>
     </div>

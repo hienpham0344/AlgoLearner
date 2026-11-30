@@ -18,6 +18,7 @@ const compiled = await build({
       export * from './src/features/classroom/practice/utils/practiceFormatters.ts';
       export * from './src/features/classroom/practice/api/teacherPracticeKeys.ts';
       export * from './src/features/classroom/practice/api/teacherPracticeApi.ts';
+      export * from './src/features/classroom/practice/components/focus/focusWorkspaceTypes.ts';
       export { apiClient } from './src/services/apiClient.ts';
       export { StatementMarkdown, extractStatementHeadings } from './src/features/classroom/practice/components/StatementMarkdown.tsx';
     `,
@@ -59,6 +60,9 @@ const {
   apiClient,
   StatementMarkdown,
   extractStatementHeadings,
+  computeFocusValidationSummary,
+  resolveFirstInvalidSection,
+  computeFocusSaveStatus,
 } = mod.exports;
 
 const { AxiosError } = createRequire(import.meta.url)('axios');
@@ -245,5 +249,46 @@ test('PRC-UNIT-08: statement heading extractor & compact UTC+7 formatters work c
   assert.equal(formatCompactDateUtc7('2026-11-28T09:00:00Z').includes('Nov 28'), true);
   assert.equal(formatCompactDateTimeUtc7('2026-11-28T09:00:00Z'), 'Nov 28, 16:00');
   assert.equal(formatCompactTimeUtc7('2026-11-28T09:00:00Z'), '16:00');
+});
+
+test('PRC-UNIT-09: Focus Workspace validation states and save-status machine are truthful', () => {
+  const emptyTitleSummary = computeFocusValidationSummary(
+    { ...baseValues, title: '', description: '' },
+    {},
+    evaluatePublishReadiness([{ sample: true }, { sample: false }]),
+    2,
+    false,
+  );
+  assert.equal(emptyTitleSummary.statuses.overview, 'not-started');
+  assert.equal(emptyTitleSummary.statuses.statement, 'not-started');
+  assert.equal(emptyTitleSummary.statuses.configuration, 'valid');
+  assert.equal(emptyTitleSummary.statuses.testcases, 'valid');
+  assert.equal(emptyTitleSummary.readyToPublish, false);
+
+  assert.equal(resolveFirstInvalidSection({ timeLimitMs: 'Invalid' }), 'configuration');
+  assert.equal(resolveFirstInvalidSection({ title: 'Required', testcases: 'Missing' }), 'overview');
+
+  const unsavedNew = computeFocusSaveStatus({
+    isEditing: false,
+    isDirty: false,
+    isSaving: false,
+    hasSaveError: false,
+    isArchivedLocked: false,
+    isDemoMode: true,
+  });
+  assert.equal(unsavedNew.label, 'Unsaved draft');
+  assert.equal(unsavedNew.demoNote, 'Demo mode (local session)');
+
+  const savedPublished = computeFocusSaveStatus({
+    isEditing: true,
+    isDirty: false,
+    isSaving: false,
+    hasSaveError: false,
+    isArchivedLocked: false,
+    persistedStatus: 'PUBLISHED',
+    isDemoMode: false,
+  });
+  assert.equal(savedPublished.label, 'Published');
+  assert.equal(savedPublished.demoNote, null);
 });
 

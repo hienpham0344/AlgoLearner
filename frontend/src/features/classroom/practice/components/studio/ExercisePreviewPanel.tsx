@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowUpRight, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { PracticeDetail, PracticeSummary } from '../../types';
@@ -20,12 +21,16 @@ interface ExercisePreviewPanelProps {
   classroomArchived: boolean;
   onRetry: () => void;
   onClose: () => void;
+  onRestoreFocus?: () => void;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
- * Section 11 — Optional Contextual Exercise Preview Side Panel (420-520px).
- * Renders metadata, KaTeX problem statement, and public sample testcases ONLY —
- * hidden judge testcases are never fetched or exposed in preview mode.
+ * Sections 5-7 — Portal Wide Inspector Drawer (600-800px desktop, 100% mobile).
+ * Renders sibling backdrop + opaque white drawer directly into document.body,
+ * locks background scrolling without layout jump, traps keyboard focus, and never exposes hidden testcases.
  */
 export const ExercisePreviewPanel: React.FC<ExercisePreviewPanelProps> = ({
   classroomId,
@@ -37,61 +42,134 @@ export const ExercisePreviewPanel: React.FC<ExercisePreviewPanelProps> = ({
   classroomArchived,
   onRetry,
   onClose,
+  onRestoreFocus,
 }) => {
+  const drawerRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const onRestoreFocusRef = useRef(onRestoreFocus);
+  const wasOpenRef = useRef(false);
+  onCloseRef.current = onClose;
+  onRestoreFocusRef.current = onRestoreFocus;
+
   const titleId = useId();
+  const isOpen = summary !== null;
 
   useEffect(() => {
-    if (!summary) return;
-    const focusTimer = window.setTimeout(() => {
-      closeBtnRef.current?.focus();
-    }, 25);
+    if (typeof document === 'undefined') return;
 
-    const onKeyDown = (event: KeyboardEvent) => {
+    if (!isOpen) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        onRestoreFocusRef.current?.();
+      }
+      return;
+    }
+
+    wasOpenRef.current = true;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyPadding = document.body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    const focusRaf = window.requestAnimationFrame(() => {
+      closeBtnRef.current?.focus({ preventScroll: true });
+    });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        event.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key === 'Tab' && drawerRef.current) {
+        const focusables = Array.from(
+          drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ).filter(el => el.offsetParent !== null || el === document.activeElement);
+
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (!drawerRef.current.contains(active)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.clearTimeout(focusTimer);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [summary?.id, onClose]);
 
-  if (!summary) return null;
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(focusRaf);
+      window.removeEventListener('keydown', handleKeyDown, true);
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.paddingRight = prevBodyPadding;
+    };
+  }, [isOpen]);
+
+  if (!summary || typeof document === 'undefined') return null;
 
   const active = detail ?? summary;
   const detailUrl = `/teacher/classrooms/${encodeURIComponent(classroomId)}/practice/${encodeURIComponent(active.id)}`;
   const editUrl = `${detailUrl}/edit`;
   const samples = detail?.sampleTestcases ?? [];
 
-  return (
+  return createPortal(
     <>
-      <div className="ps-drawer-backdrop" aria-hidden="true" onClick={onClose} />
+      <div
+        className="ps-preview-backdrop"
+        aria-hidden="true"
+        onClick={onClose}
+      />
 
       <aside
-        className="ps-exercise-preview-drawer"
+        ref={drawerRef}
+        className="ps-preview-drawer"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <div className="ps-preview-drawer-top">
-          <div className="ps-preview-drawer-nav">
-            <span className="ps-status-indicator" data-status={active.status}>
-              <span className="ps-status-dot" aria-hidden="true" />
-              <span>{formatPracticeStatusLabel(active.status)}</span>
-            </span>
+        <header className="ps-preview-header">
+          <div className="ps-preview-header-meta">
+            <div className="ps-preview-kicker-row">
+              <span className="ps-preview-kicker">Quick preview</span>
+              <span className="ps-dot-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="ps-status-indicator" data-status={active.status}>
+                <span className="ps-status-dot" aria-hidden="true" />
+                <span>{formatPracticeStatusLabel(active.status)}</span>
+              </span>
+            </div>
 
             <button
               ref={closeBtnRef}
               type="button"
-              className="ps-icon-btn"
+              className="ps-preview-close"
               aria-label="Close exercise preview"
               onClick={onClose}
             >
-              <X size={16} aria-hidden="true" />
+              <X size={17} aria-hidden="true" />
             </button>
           </div>
 
@@ -101,30 +179,33 @@ export const ExercisePreviewPanel: React.FC<ExercisePreviewPanelProps> = ({
           <p className="ps-preview-drawer-updated">
             Updated {formatCompactDateTimeUtc7(active.updatedAt)}
           </p>
+        </header>
 
-          <dl className="ps-preview-drawer-specs">
-            <div>
-              <dt>Execution</dt>
-              <dd>{formatProblemTypeLabel(active.problemType)}</dd>
-            </div>
-            <div>
-              <dt>Languages</dt>
-              <dd>{active.allowedLanguages.map(formatLanguageLabel).join(', ')}</dd>
-            </div>
-            <div>
-              <dt>Limits</dt>
-              <dd className="ps-mono-val">
-                {active.timeLimitMs} ms · {active.memoryLimitMb} MB
-              </dd>
-            </div>
-            <div>
-              <dt>Lesson</dt>
-              <dd>{lessonTitle || (active.lessonId ? active.lessonId : 'Independent')}</dd>
-            </div>
-          </dl>
-        </div>
+        <div className="ps-preview-body">
+          <section className="ps-preview-block" aria-label="Exercise configuration">
+            <h3 className="ps-preview-section-title">Exercise configuration</h3>
+            <dl className="ps-preview-config-grid">
+              <div>
+                <dt>Execution mode</dt>
+                <dd>{formatProblemTypeLabel(active.problemType)}</dd>
+              </div>
+              <div>
+                <dt>Languages</dt>
+                <dd>{active.allowedLanguages.map(formatLanguageLabel).join(', ')}</dd>
+              </div>
+              <div>
+                <dt>Limits</dt>
+                <dd className="ps-mono-val">
+                  {active.timeLimitMs} ms · {active.memoryLimitMb} MB
+                </dd>
+              </div>
+              <div>
+                <dt>Associated lesson</dt>
+                <dd>{lessonTitle || (active.lessonId ? active.lessonId : 'Independent')}</dd>
+              </div>
+            </dl>
+          </section>
 
-        <div className="ps-preview-drawer-body">
           {isLoading && !detail ? (
             <div className="ps-skeleton-list" role="status">
               <div className="ps-skeleton-row" />
@@ -134,20 +215,24 @@ export const ExercisePreviewPanel: React.FC<ExercisePreviewPanelProps> = ({
           ) : error && !detail ? (
             <div role="alert" className="ps-inline-alert">
               <p>Could not load problem statement preview.</p>
-              <button type="button" className="ps-btn-secondary ps-btn-sm mt-2" onClick={onRetry}>
+              <button type="button" className="ps-btn-secondary ps-btn-sm" onClick={onRetry}>
                 Retry
               </button>
             </div>
           ) : (
             <>
-              <section className="ps-preview-section">
+              <section className="ps-preview-block" aria-label="Problem statement">
                 <h3 className="ps-preview-section-title">Problem statement</h3>
-                <StatementMarkdown content={detail?.description} />
+                <div className="ps-preview-statement">
+                  <StatementMarkdown content={detail?.description} />
+                </div>
               </section>
 
               {samples.length > 0 && (
-                <section className="ps-preview-section">
-                  <h3 className="ps-preview-section-title">Public sample cases ({samples.length})</h3>
+                <section className="ps-preview-block" aria-label="Public sample cases">
+                  <h3 className="ps-preview-section-title">
+                    Public sample cases ({samples.length})
+                  </h3>
                   <div className="ps-examples-stack">
                     {samples.map((sample, idx) => (
                       <div key={sample.id} className="ps-example-block">
@@ -175,7 +260,7 @@ export const ExercisePreviewPanel: React.FC<ExercisePreviewPanelProps> = ({
           )}
         </div>
 
-        <div className="ps-preview-drawer-foot">
+        <footer className="ps-preview-footer">
           {active.status !== 'ARCHIVED' && !classroomArchived && (
             <Link to={editUrl} className="ps-btn-secondary">
               Edit exercise
@@ -185,9 +270,9 @@ export const ExercisePreviewPanel: React.FC<ExercisePreviewPanelProps> = ({
             <span>Open full studio</span>
             <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
-        </div>
+        </footer>
       </aside>
-    </>
+    </>,
+    document.body,
   );
 };
-

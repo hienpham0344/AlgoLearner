@@ -26,8 +26,8 @@ interface PracticeTableProps {
 }
 
 /**
- * Full-width Linear-inspired exercise collection with explicit 48/16/16/14/6 column geometry,
- * strong title hierarchy, two-line overflow clamping with tooltip, and hover-revealed Quick Preview.
+ * Full-width natural-flow Exercise Collection with adaptive column sizing,
+ * consolidated mobile metadata, and zero horizontal/vertical internal scrollbars.
  */
 export const PracticeTable: React.FC<PracticeTableProps> = ({
   classroomId,
@@ -42,7 +42,7 @@ export const PracticeTable: React.FC<PracticeTableProps> = ({
   onRequestArchive,
   onRequestDelete,
 }) => (
-  <div className="ps-table-wrap">
+  <div className="ps-collection-surface">
     <table className="ps-data-table ps-library-table">
       <colgroup>
         <col className="ps-col-w-exercise" />
@@ -54,7 +54,9 @@ export const PracticeTable: React.FC<PracticeTableProps> = ({
       <thead>
         <tr>
           <th scope="col">Exercise</th>
-          <th scope="col">Status</th>
+          <th scope="col" className="ps-col-status">
+            Status
+          </th>
           <th scope="col" className="ps-col-lesson">
             Lesson
           </th>
@@ -146,11 +148,21 @@ export const PracticeTable: React.FC<PracticeTableProps> = ({
                     <span className="ps-row-limits ps-mono-val">
                       {item.timeLimitMs} ms · {item.memoryLimitMb} MB
                     </span>
+                    <span className="ps-row-responsive-meta">
+                      <span className="ps-status-indicator" data-status={item.status}>
+                        <span className="ps-status-dot" aria-hidden="true" />
+                        <span>{formatPracticeStatusLabel(item.status)}</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{linkedLesson || 'Independent'}</span>
+                      <span aria-hidden="true">·</span>
+                      <time dateTime={item.updatedAt}>{formatCompactDateUtc7(item.updatedAt)}</time>
+                    </span>
                   </div>
                 </div>
               </td>
 
-              <td>
+              <td className="ps-col-status">
                 <span className="ps-status-indicator" data-status={item.status}>
                   <span className="ps-status-dot" aria-hidden="true" />
                   <span>{formatPracticeStatusLabel(item.status)}</span>

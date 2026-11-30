@@ -10,6 +10,7 @@ import {
   formatVietnamDateTime,
 } from '../../utils/practiceFormatters';
 import { PracticeEmptyState } from './PracticeEmptyState';
+import { FloatingPortalPopover } from './FloatingPortalPopover';
 import { SubmissionInspector } from './SubmissionInspector';
 
 type VerdictFilter = 'ALL' | PracticeVerdict;
@@ -30,34 +31,26 @@ function CustomSelectPopover<T extends string>({
   onChange,
 }: CustomSelectPopoverProps<T>) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const listboxId = useId();
 
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [open]);
+    const raf = window.requestAnimationFrame(() => {
+      const idx = Math.max(
+        0,
+        options.findIndex(o => o.value === value),
+      );
+      optionRefs.current[idx]?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, options, value]);
 
   const currentLabel = options.find(o => o.value === value)?.label ?? label;
 
   return (
-    <div ref={wrapRef} className="ps-popover-anchor">
+    <div className="ps-popover-anchor">
       <button
         ref={triggerRef}
         type="button"
@@ -72,30 +65,48 @@ function CustomSelectPopover<T extends string>({
         <ChevronDown size={14} aria-hidden="true" />
       </button>
 
-      {open && (
-        <div id={listboxId} role="listbox" aria-label={label} className="ps-select-popover">
-          {options.map(option => {
-            const selected = option.value === value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                className="ps-select-option"
-                onClick={() => {
-                  onChange(option.value);
-                  setOpen(false);
-                  triggerRef.current?.focus();
-                }}
-              >
-                <span>{option.label}</span>
-                {selected && <Check size={14} aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <FloatingPortalPopover
+        id={listboxId}
+        role="listbox"
+        ariaLabel={label}
+        open={open}
+        anchorEl={triggerRef.current}
+        align="end"
+        onClose={() => setOpen(false)}
+      >
+        {options.map((option, idx) => {
+          const selected = option.value === value;
+          return (
+            <button
+              key={option.value}
+              ref={el => {
+                optionRefs.current[idx] = el;
+              }}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              className="ps-portal-menu-item"
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
+              onKeyDown={event => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  optionRefs.current[(idx + 1) % options.length]?.focus();
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  optionRefs.current[(idx - 1 + options.length) % options.length]?.focus();
+                }
+              }}
+            >
+              <span>{option.label}</span>
+              {selected && <Check size={14} aria-hidden="true" />}
+            </button>
+          );
+        })}
+      </FloatingPortalPopover>
     </div>
   );
 }

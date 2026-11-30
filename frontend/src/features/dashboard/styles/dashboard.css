@@ -24,7 +24,7 @@
   --dash-hover: #efefec;
   display: grid;
   grid-template-columns: 222px minmax(0, 1fr);
-  min-height: 100svh;
+  min-height: calc(100svh - var(--alg-banner-h, 0px));
   background: #f6f6f4;
   color: var(--dash-ink);
   font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -46,7 +46,7 @@
 .dashboard-sidebar {
   position: sticky;
   top: 0;
-  height: 100svh;
+  height: calc(100svh - var(--alg-banner-h, 0px));
   display: flex;
   flex-direction: column;
   padding: 27px 14px 20px;

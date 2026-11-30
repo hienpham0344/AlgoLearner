@@ -211,9 +211,12 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
 
   const closePreview = () => {
     setPreviewId(null);
+  };
+
+  const restorePreviewTriggerFocus = () => {
     const trigger = previewTriggerRef.current;
     if (trigger && trigger.isConnected) {
-      window.setTimeout(() => trigger.focus(), 20);
+      trigger.focus({ preventScroll: true });
     }
   };
 
@@ -473,6 +476,7 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
         classroomArchived={classroomArchived}
         onRetry={() => void previewDetailQuery.refetch()}
         onClose={closePreview}
+        onRestoreFocus={restorePreviewTriggerFocus}
       />
 
       <ConfirmationModal
