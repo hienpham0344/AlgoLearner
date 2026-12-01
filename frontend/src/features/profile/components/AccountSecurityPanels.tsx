@@ -52,7 +52,7 @@ function SessionDeviceIcon({ category }: { category: DeviceCategory }) {
   );
 }
 
-export function SessionManager() {
+export function SessionManager({ pendingOnly = false }: { pendingOnly?: boolean }) {
   const isDemoMode = useIsDemoMode();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -61,7 +61,7 @@ export function SessionManager() {
   const sessions = useQuery({
     queryKey: sessionKeys.all,
     queryFn: authApi.sessions,
-    enabled: !isDemoMode,
+    enabled: !isDemoMode && !pendingOnly,
     retry: false,
   });
 
@@ -84,7 +84,7 @@ export function SessionManager() {
     } catch (error) { setFeedback({ error: true, text: message(error) }); setBusyId(null); }
   };
 
-  const orderedSessions = sessions.data
+  const orderedSessions = !pendingOnly && sessions.data
     ? [...sessions.data].sort((a, b) => Number(b.current) - Number(a.current))
     : [];
 
@@ -116,9 +116,9 @@ export function SessionManager() {
         )}
       </div>
 
-      {isDemoMode ? (
+      {isDemoMode && !pendingOnly ? (
         <p role="status" className="security-empty-text">Backend connection is required to manage sessions.</p>
-      ) : sessions.isPending ? (
+      ) : pendingOnly || sessions.isPending ? (
         <div role="status">
           <span className="sr-only">Loading signed-in sessions…</span>
           <div className="security-sessions-list" aria-busy="true">

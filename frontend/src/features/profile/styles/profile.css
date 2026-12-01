@@ -377,8 +377,6 @@ body:has(.account-page)::-webkit-scrollbar {
     0 24px 54px -22px rgba(18, 20, 24, 0.14),
     0 4px 12px -6px rgba(18, 20, 24, 0.05);
   padding: clamp(28px, 2.4vw, 34px);
-  transition:
-    border-radius 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* When Profile is active, zero out the top-left corner so active tab merges seamlessly */
@@ -386,75 +384,53 @@ body:has(.account-page)::-webkit-scrollbar {
   border-top-left-radius: 0;
 }
 
-/* The paper contracts for short sections and caps long sections. */
 .folder-sheet-viewport {
   position: relative;
   width: 100%;
-  min-height: 240px;
-  transition: height 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  height: 540px;
+  contain: layout style;
   overflow: visible;
 }
 
-/* Tab Panels & Layered Sheet Transition */
+/* Tab Panels */
 .folder-panel {
   position: absolute;
   inset: 0 auto auto 0;
   width: 100%;
 }
 
-.folder-panel[data-state='active'],
-.folder-panel[data-state='entering'] {
+.folder-panel[data-state='active'] {
+  display: block;
   max-height: 100%;
   overflow-y: auto;
   padding: 4px 8px 4px 4px;
   scrollbar-width: none;
+  opacity: 1;
+  z-index: 2;
 }
 
-.folder-panel[data-state='active']::-webkit-scrollbar,
-.folder-panel[data-state='entering']::-webkit-scrollbar {
+.folder-panel[data-state='active']::-webkit-scrollbar {
   display: none;
 }
 
-.folder-panel[data-state='active'] {
-  opacity: 1;
-  transform: translateY(0);
-  z-index: 2;
-  transition:
-    opacity 230ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+.folder-sheet-viewport[data-motion='switch'] .folder-panel[data-state='active'] {
+  animation: folderPanelEnter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
 }
 
-.folder-panel[data-state='entering'] {
-  opacity: 0;
-  transform: translateY(4px);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.folder-panel[data-state='receding'] {
-  opacity: 0;
-  transform: translateY(2px);
-  max-height: 100%;
-  overflow: clip;
-  pointer-events: none;
-  transition:
-    opacity 210ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
-  z-index: 1;
-}
-
-.folder-panel[data-state='receding'] :is(button, a, input, textarea, select, .folder-switch) {
-  visibility: hidden;
-  transition: none;
+@keyframes folderPanelEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .folder-panel[data-state='hidden'] {
-  opacity: 0;
-  visibility: hidden;
-  max-height: 100%;
-  overflow: clip;
-  pointer-events: none;
-  z-index: 0;
+  display: none;
 }
 
 /* ==========================================================================
@@ -511,8 +487,8 @@ body:has(.account-page)::-webkit-scrollbar {
 
 /* Avatar Field */
 .folder-avatar-field {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(35px, auto);
   gap: 10px;
 }
 
@@ -617,8 +593,10 @@ body:has(.account-page)::-webkit-scrollbar {
 }
 
 .folder-avatar-error {
-  margin: 2px 0 0;
+  margin: 0;
   font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
   color: #d32f2f;
 }
 
@@ -1684,7 +1662,7 @@ body:has(.account-page)::-webkit-scrollbar {
 }
 
 @media (max-width: 900px) {
-  .folder-sheet-viewport { min-height: 300px; }
+  .folder-sheet-viewport { height: 620px; }
 
   .folder-charcoal-flap,
   .folder-orbit-left {
@@ -1775,7 +1753,7 @@ body:has(.account-page)::-webkit-scrollbar {
   }
 
   .folder-sheet-viewport {
-    min-height: 320px;
+    height: 560px;
   }
 
   .folder-main::before { top: 24px; }
@@ -2125,7 +2103,7 @@ body:has(.account-page)::-webkit-scrollbar {
   position: relative;
   z-index: 2;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: clamp(18px, 2.8vw, 26px);
   margin-bottom: clamp(20px, 2.6vw, 26px);
   min-width: 0;

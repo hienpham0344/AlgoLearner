@@ -1,142 +1,196 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Bell, X } from 'lucide-react';
+import { ArrowRight, Bell, Check, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 import { dashboardApi, dashboardKeys } from '@/features/dashboard/api/dashboardApi';
 import { dashboardDemoData } from '@/features/dashboard/dashboardDemoData';
+import { useMarkNotificationRead, useNotifications } from '../hooks/useNotifications';
+import { notificationHref } from '../notificationLinks';
+import './notification-dropdown.css';
 
 const dateFormatter = new Intl.DateTimeFormat('en', {
   timeZone: 'Asia/Ho_Chi_Minh', month: 'short', day: 'numeric',
 });
 
+type DropdownStyle = CSSProperties & { '--origin-x'?: string; '--idx'?: number };
+
+function canAnimateExit() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    && typeof Element !== 'undefined'
+    && typeof Element.prototype.getAnimations === 'function';
+}
+
 export function NotificationDropdown({ unreadCount = 0 }: { unreadCount?: number }) {
-  const { user } = useAuth();
+  const { user, isLoading: sessionLoading } = useAuth();
   const isDemo = useIsDemoMode();
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [rendered, setRendered] = useState(false);
+  const [openCycle, setOpenCycle] = useState(0);
+  const [placement, setPlacement] = useState<DropdownStyle>({});
+  const [demoReadIds, setDemoReadIds] = useState<Set<string>>(() => new Set());
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-
-  const studentQuery = useQuery({
-    queryKey: dashboardKeys.student(),
-    queryFn: ({ signal }) => dashboardApi.student(signal),
-    enabled: open && user?.role === 'STUDENT' && !isDemo,
-    retry: false,
-  });
+  const closeTimerRef = useRef<number | null>(null);
+  // The small student feed warms the same cache used by the classroom list before the bell opens.
+  const studentQuery = useNotifications();
+  const markRead = useMarkNotificationRead();
+  // Teachers currently receive notification previews through their dashboard API only.
   const teacherQuery = useQuery({
     queryKey: dashboardKeys.teacher(),
     queryFn: ({ signal }) => dashboardApi.teacher(signal),
-    enabled: open && user?.role === 'TEACHER' && !isDemo,
+    enabled: !sessionLoading && user?.role === 'TEACHER' && !isDemo,
+    staleTime: 30_000,
     retry: false,
   });
   const query = user?.role === 'TEACHER' ? teacherQuery : studentQuery;
-  const classroomHref = `/${user?.role === 'TEACHER' ? 'teacher' : 'student'}/classrooms`;
-  const items = isDemo && user?.role === 'STUDENT'
-    ? dashboardDemoData.notifications
-    : (query.data?.recentNotifications.items ?? []).map(item => ({
-        id: item.notificationId, title: item.title, createdAt: item.createdAt,
-        read: item.readAt !== null, href: classroomHref,
-      }));
-  const loading = !isDemo && query.isLoading;
-  const failed = !isDemo && query.isError;
-  const count = Math.max(unreadCount, items.filter(item => !item.read).length);
+  const role = user?.role ?? 'STUDENT';
+  const items = isDemo && role === 'STUDENT'
+    ? dashboardDemoData.notifications.map(item => ({ ...item, read: item.read || demoReadIds.has(item.id) }))
+    : role === 'STUDENT'
+      ? (studentQuery.data?.items ?? []).map(item => ({
+          id: item.id, title: item.title, createdAt: item.createdAt,
+          read: item.readAt !== null, href: notificationHref(item.actionUrl, role),
+        }))
+      : (teacherQuery.data?.recentNotifications.items ?? []).map(item => ({
+          id: item.notificationId, title: item.title, createdAt: item.createdAt,
+          read: item.readAt !== null, href: notificationHref(item.actionUrl, role),
+        }));
+  const loading = !isDemo && role !== 'ADMIN' && query.isPending;
+  const failed = !isDemo && query.isError && !query.data;
+  const hasFeed = isDemo || Boolean(query.data);
+  const count = hasFeed ? items.filter(item => !item.read).length : unreadCount;
+  const partialFeed = role === 'STUDENT' && (studentQuery.data?.pagination.totalPages ?? 0) > 1;
+  const canMarkRead = role === 'STUDENT';
 
-  const closeAndFocus = () => {
+  function read(id: string) {
+    if (!canMarkRead) return;
+    if (isDemo) setDemoReadIds(previous => new Set([...previous, id]));
+    else markRead.mutate(id);
+  }
+
+  const closeAndFocus = () => { setOpen(false); triggerRef.current?.focus(); };
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current === null) return;
+    window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = null;
+  }, []);
+
+  useLayoutEffect(() => {
+    clearCloseTimer();
     setOpen(false);
-    triggerRef.current?.focus();
-  };
+    setRendered(false);
+  }, [clearCloseTimer, location.key]);
 
-  useEffect(() => { setOpen(false); }, [location.key]);
+  useLayoutEffect(() => {
+    if (open || !rendered) return;
+    if (!canAnimateExit()) {
+      setRendered(false);
+      return;
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setRendered(false);
+    }, 220);
+    return clearCloseTimer;
+  }, [clearCloseTimer, open, rendered]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const position = () => {
+      const trigger = triggerRef.current?.getBoundingClientRect();
+      if (!trigger) return;
+      const width = Math.min(360, window.innerWidth - 24);
+      const top = Math.max(12, Math.min(trigger.bottom + 10, window.innerHeight - 160));
+      const left = Math.max(12, Math.min(trigger.right - width, window.innerWidth - width - 12));
+      const bellCenter = trigger.left + trigger.width / 2;
+      const originX = Math.round(Math.max(24, Math.min(width - 16, bellCenter - left)));
+      setPlacement({ width, top, left, maxHeight: window.innerHeight - top - 12, '--origin-x': `${originX}px` });
+    };
+    position();
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     panelRef.current?.focus();
-    const dismissOutside = (event: Event) => {
+    const outside = (event: Event) => {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
     };
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); setOpen(false); triggerRef.current?.focus(); }
     };
-    document.addEventListener('pointerdown', dismissOutside);
-    document.addEventListener('focusin', dismissOutside);
-    document.addEventListener('keydown', dismissOnEscape);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', escape);
     return () => {
-      document.removeEventListener('pointerdown', dismissOutside);
-      document.removeEventListener('focusin', dismissOutside);
-      document.removeEventListener('keydown', dismissOnEscape);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', escape);
     };
   }, [open]);
 
-  return (
-    <div className="notification-dropdown" ref={rootRef}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="dashboard-icon-link"
-        aria-label={count ? `${count} unread notifications` : 'Notifications'}
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(value => !value)}
-      >
-        <Bell size={18} strokeWidth={1.8} aria-hidden="true" />
-        {count > 0 && <span className="dashboard-notification-dot" aria-hidden="true" />}
-      </button>
-      {open && (
-        <div id={panelId} ref={panelRef} className="notification-dropdown-panel" role="dialog" aria-label="Notifications" tabIndex={-1}>
-          <div className="notification-dropdown-heading">
-            <h2>Notifications</h2>
-            <button type="button" className="dashboard-icon-link" aria-label="Close notifications" onClick={closeAndFocus}>
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="notification-dropdown-content" aria-busy={loading}>
-            {loading ? <p className="notification-dropdown-message" role="status">Loading notifications…</p>
-              : failed ? (
-                <div className="notification-dropdown-message" role="alert">
-                  <p>Could not load notifications.</p>
-                  <button type="button" onClick={() => { panelRef.current?.focus(); void query.refetch(); }}>Try again</button>
-                </div>
-              ) : items.length ? (
-                <ul className="notification-dropdown-list">
-                  {items.slice(0, 5).map(item => (
-                    <li key={item.id}>
-                      <Link
-                        className="dashboard-notification-row"
-                        to={item.href?.startsWith('/') && !item.href.startsWith('//') ? item.href : classroomHref}
-                        data-unread={!item.read}
-                        onClick={() => setOpen(false)}
-                      >
-                        <span className="dashboard-notification-indicator" data-unread={!item.read} aria-hidden="true" />
-                        <span className="sr-only">{item.read ? 'Read' : 'Unread'}</span>
-                        <div className="dashboard-notification-body">
-                          <strong>{item.title}</strong>
-                          <time dateTime={item.createdAt}>{dateFormatter.format(new Date(item.createdAt))}</time>
-                        </div>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="notification-dropdown-message">
-                  <Bell size={22} strokeWidth={1.5} aria-hidden="true" />
-                  <strong>All caught up.</strong>
-                  <p>New classroom updates will appear here.</p>
-                </div>
-              )}
-          </div>
-          <Link className="notification-dropdown-footer" to="/notifications" onClick={() => setOpen(false)}>
-            View all notifications <ArrowRight size={14} aria-hidden="true" />
-          </Link>
-        </div>
-      )}
-    </div>
-  );
+  return <div className="notification-dropdown" ref={rootRef}>
+    <button ref={triggerRef} type="button" className="dashboard-icon-link"
+      aria-label={count ? partialFeed ? 'Unread notifications' : `${count} unread notifications` : 'Notifications'}
+      aria-expanded={open} aria-controls={open ? panelId : undefined} aria-haspopup="dialog"
+      onClick={() => {
+        if (open) {
+          setOpen(false);
+          return;
+        }
+        clearCloseTimer();
+        setRendered(true);
+        setOpen(true);
+        setOpenCycle(cycle => cycle + 1);
+        if (query.isStale && !query.isFetching && !isDemo && role !== 'ADMIN') void query.refetch();
+      }}>
+      <Bell key={openCycle} data-ring={open || undefined} size={18} strokeWidth={1.8} aria-hidden="true" />
+      {count > 0 && <span className="dashboard-notification-dot" aria-hidden="true" />}
+    </button>
+    {rendered && <div key={openCycle} id={panelId} ref={panelRef} className="notification-dropdown-panel" style={placement}
+      data-state={open ? 'open' : 'closing'} role={open ? 'dialog' : undefined} aria-label={open ? 'Notifications' : undefined}
+      aria-hidden={!open || undefined} tabIndex={open ? -1 : undefined} inert={!open}
+      onAnimationEnd={event => {
+        if (event.target === event.currentTarget && !open) {
+          clearCloseTimer();
+          setRendered(false);
+        }
+      }}>
+      <div className="notification-dropdown-heading">
+        <h2>Notifications</h2>
+        <button type="button" className="dashboard-icon-link" aria-label="Close notifications" onClick={closeAndFocus}><X size={16} aria-hidden="true" /></button>
+      </div>
+      <div className="notification-dropdown-content" aria-busy={loading}>
+        {markRead.isError && <p className="notification-read-error" role="alert">Could not mark notification as read. Try again.</p>}
+        {loading ? <ul className="notification-menu-list" role="status">
+          <li className="sr-only">Loading notifications…</li>
+          {[0, 1, 2].map(index => <li className="notification-menu-item" key={index} aria-hidden="true" style={{ '--idx': index } as DropdownStyle}><div className="notification-menu-link"><span className="notification-menu-dot" /><div className="notification-menu-copy"><strong><LoadingValue width="85%" /></strong><span className="notification-menu-date"><LoadingValue width="6ch" /></span></div></div><span /></li>)}
+        </ul> : failed ? <div className="notification-dropdown-message" role="alert"><p>Could not load notifications.</p><button type="button" onClick={() => void query.refetch()}>Try again</button></div>
+          : items.length ? <ul className="notification-menu-list">
+            {items.slice(0, 5).map((item, index) => <li key={item.id} className="notification-menu-item" data-notification-id={item.id} data-unread={!item.read} style={{ '--idx': index } as DropdownStyle}>
+              <Link className="notification-menu-link" to={notificationHref(item.href, role)} onClick={() => { if (!item.read) read(item.id); setOpen(false); }}>
+                <span className="notification-menu-dot" data-unread={!item.read} aria-hidden="true" />
+                <span className="sr-only">{item.read ? 'Read: ' : 'Unread: '}</span>
+                <div className="notification-menu-copy"><strong>{item.title}</strong><time className="notification-menu-date" dateTime={item.createdAt}>{dateFormatter.format(new Date(item.createdAt))}</time></div>
+              </Link>
+              {!item.read && canMarkRead ? <button type="button" className="notification-mark-read" aria-label={`Mark ${item.title} as read`} title="Mark as read" onClick={() => read(item.id)}><Check size={15} aria-hidden="true" /></button> : <span aria-hidden="true" />}
+            </li>)}
+          </ul> : <div className="notification-dropdown-message"><Bell size={22} strokeWidth={1.5} aria-hidden="true" /><strong>No notifications yet.</strong></div>}
+      </div>
+      <Link className="notification-dropdown-footer" to="/notifications" onClick={() => setOpen(false)}>View all notifications <ArrowRight size={14} aria-hidden="true" /></Link>
+    </div>}
+  </div>;
 }

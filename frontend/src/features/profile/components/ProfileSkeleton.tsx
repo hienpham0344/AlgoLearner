@@ -1,5 +1,5 @@
 import { Upload } from 'lucide-react';
-import { Skeleton } from '@/components/ui/LoadingScreen';
+import { LoadingValue, Skeleton } from '@/components/ui/LoadingScreen';
 import { FOLDER_TABS, ProfileFolderFrame, ProfilePaneHeader, type FolderTabId } from './ProfileFolderFrame';
 import { FolderTabShape } from './FolderTabShape';
 import { LiveProfilePreview } from './LiveProfilePreview';
@@ -47,14 +47,14 @@ export function ProfileSkeleton({ tab = 'profile' }: { tab?: FolderTabId }) {
                     <span className="folder-field-label-text">Display name</span>
                     <div className="profile-pending-input">
                       <input className="folder-input" value="" readOnly disabled />
-                      <Skeleton className="profile-pending-input-value" />
+                      <LoadingValue width="55%" className="profile-pending-input-value" />
                     </div>
                   </label>
                   <label className="folder-field">
                     <div className="folder-field-header"><span className="folder-field-label-text">Short bio</span></div>
                     <div className="profile-pending-input">
                       <textarea className="folder-textarea" rows={4} value="" readOnly disabled />
-                      <Skeleton className="profile-pending-input-value profile-pending-input-value--bio" />
+                      <LoadingValue width="75%" className="profile-pending-input-value profile-pending-input-value--bio" />
                     </div>
                     <span className="folder-char-count"><span className="profile-pending-count" aria-hidden="true">—</span> / 200</span>
                   </label>
@@ -63,7 +63,7 @@ export function ProfileSkeleton({ tab = 'profile' }: { tab?: FolderTabId }) {
               </div>
               <div className="folder-preview-pane"><LiveProfilePreview loading /></div>
             </div>
-          ) : tab === 'privacy' ? <ProfilePrivacyPane /> : tab === 'security' ? <ProfileSecurityPane /> : <ProfileAccountPane />}
+          ) : tab === 'privacy' ? <ProfilePrivacyPane /> : tab === 'security' ? <ProfileSecurityPane pending /> : <ProfileAccountPane />}
         </div>
       </div>
     </ProfileFolderFrame>

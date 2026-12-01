@@ -40,11 +40,11 @@ export function ProfilePrivacyPane({ profile, pending = false, onVisibilityChang
   </div>;
 }
 
-export function ProfileSecurityPane({ email }: { email?: string }) {
+export function ProfileSecurityPane({ email, pending = false }: { email?: string; pending?: boolean }) {
   return <div className="folder-single-pane">
     <ProfilePaneHeader tab="security" />
     <ChangePasswordForm disabled={!email} />
-    <SessionManager />
+    <SessionManager pendingOnly={pending} />
     <div className="security-reset-row">
       <div className="security-reset-info">
         <strong className="security-reset-title">Forgot password?</strong>
