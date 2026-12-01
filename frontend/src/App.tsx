@@ -35,6 +35,7 @@ import { ComponentLoading } from '@/components/ui/ComponentLoading';
 import { LoadingPreviewPage } from '@/features/dev/LoadingPreviewPage';
 const LessonWorkspacePage = lazy(loadLessonWorkspacePage);
 const TeacherAssignmentsHubPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherAssignmentsHubPage').then(module => ({ default: module.TeacherAssignmentsHubPage })));
+const TeacherReviewQueuePage = lazy(() => import('@/features/classroom/assignments/pages/TeacherReviewQueuePage').then(module => ({ default: module.TeacherReviewQueuePage })));
 const TeacherAssignmentsPage = lazy(loadTeacherAssignmentsPage);
 const TeacherAssignmentDetailPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherAssignmentDetailPage').then(module => ({ default: module.TeacherAssignmentDetailPage })));
 const TeacherSubmissionsPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherSubmissionsPage').then(module => ({ default: module.TeacherSubmissionsPage })));
@@ -121,7 +122,7 @@ export const App: React.FC = () => {
       <Route path="/student/classrooms/:id/practice/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
       <Route path="/teacher/assessments" element={<ProtectedRoute><TeacherAssignmentsHubPage /></ProtectedRoute>} />
       <Route path="/teacher/assignments" element={<Navigate to={`/teacher/assessments${location.search}`} replace />} />
-      <Route path="/teacher/review-queue" element={<ProtectedRoute><PlaceholderPage feature="teacher-review-queue" /></ProtectedRoute>} />
+      <Route path="/teacher/review-queue" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherReviewQueuePage /></ProtectedRoute>} />
       <Route path="/admin/submissions" element={<ProtectedRoute><PlaceholderPage feature="admin-submissions" /></ProtectedRoute>} />
       <Route path="/admin/system-logs" element={<ProtectedRoute><PlaceholderPage feature="admin-system-logs" /></ProtectedRoute>} />
       <Route path="/admin/security-audit" element={<ProtectedRoute><PlaceholderPage feature="admin-security-audit" /></ProtectedRoute>} />

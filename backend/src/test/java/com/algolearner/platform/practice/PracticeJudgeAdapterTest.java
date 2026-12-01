@@ -4,6 +4,7 @@ import com.algolearner.platform.common.exception.JudgeServiceUnavailableExceptio
 import com.algolearner.platform.judge.JudgeExecutionConfiguration;
 import com.algolearner.platform.judge.JudgeExecutionPort;
 import com.algolearner.platform.judge.JudgeProviderException;
+import com.algolearner.platform.judge.MockJudgeExecutionPort;
 import com.algolearner.platform.judge.JudgeTypes.JudgeLanguage;
 import com.algolearner.platform.judge.JudgeTypes.JudgeProblemFormat;
 import com.algolearner.platform.judge.JudgeTypes.JudgeStatus;
@@ -255,6 +256,26 @@ class PracticeJudgeAdapterTest {
                 .withPropertyValues("app.judge.provider=docker")
                 .withUserConfiguration(ComponentScanWiringConfig.class)
                 .run(ctx -> {
+                    assertThat(ctx).hasSingleBean(PracticeJudgePort.class);
+                    assertThat(ctx.getBean(PracticeJudgePort.class)).isInstanceOf(PracticeJudgeAdapter.class);
+                });
+
+        new ApplicationContextRunner()
+                .withPropertyValues("spring.profiles.active=mock", "app.judge.provider=mock")
+                .withUserConfiguration(ComponentScanWiringConfig.class)
+                .run(ctx -> {
+                    assertThat(ctx).hasSingleBean(JudgeExecutionPort.class);
+                    assertThat(ctx.getBean(JudgeExecutionPort.class)).isInstanceOf(MockJudgeExecutionPort.class);
+                    assertThat(ctx).hasSingleBean(PracticeJudgePort.class);
+                    assertThat(ctx.getBean(PracticeJudgePort.class)).isInstanceOf(PracticeJudgeAdapter.class);
+                });
+
+        new ApplicationContextRunner()
+                .withPropertyValues("spring.profiles.active=mock", "app.judge.provider=docker")
+                .withUserConfiguration(ComponentScanWiringConfig.class)
+                .run(ctx -> {
+                    assertThat(ctx).hasSingleBean(JudgeExecutionPort.class);
+                    assertThat(ctx.getBean(JudgeExecutionPort.class)).isInstanceOf(MockJudgeExecutionPort.class);
                     assertThat(ctx).hasSingleBean(PracticeJudgePort.class);
                     assertThat(ctx.getBean(PracticeJudgePort.class)).isInstanceOf(PracticeJudgeAdapter.class);
                 });
