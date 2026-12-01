@@ -173,6 +173,145 @@ test('practiceApi classifyPracticeError distinguishes 429 rate limits, 503 Judge
 
   assert.deepEqual(apiModule.practiceKeys.classList('cls-1', 0), ['practice', 'class-list', 'cls-1', 0]);
   assert.deepEqual(apiModule.practiceKeys.publicDetail('pub-1'), ['practice', 'public-detail', 'pub-1']);
+  assert.deepEqual(apiModule.practiceKeys.publicSaved(0), ['practice', 'public-saved', 0]);
+  assert.deepEqual(apiModule.practiceKeys.publicEditorial('pub-1'), ['practice', 'public-editorial', 'pub-1']);
+
+  const reportOpen = apiModule.classifyPracticeError(makeAxiosErr(409, 'REPORT_ALREADY_OPEN', 'Problem request rejected'));
+  assert.equal(reportOpen.kind, 'conflict');
+  assert.match(reportOpen.message, /already have an open report/i);
+
+  const reportRate = apiModule.classifyPracticeError(makeAxiosErr(429, 'REPORT_RATE_LIMIT', 'Problem request rejected'));
+  assert.equal(reportRate.kind, 'rate_limit');
+  assert.match(reportRate.heading, /Report limit/i);
+
+  const editorialMissing = apiModule.classifyPracticeError(makeAxiosErr(404, 'EDITORIAL_NOT_FOUND', 'Problem request rejected'));
+  assert.equal(editorialMissing.kind, 'not_found');
+  assert.match(editorialMissing.heading, /editorial/i);
+});
+
+test('publicPracticeApi supports catalog filters, saved/bookmark, editorial, and JSON/multipart report payloads', async () => {
+  const requests = [];
+  const apiModule = await loadTsModule('../src/features/practice/api/practiceApi.ts', [
+    ["import { isAxiosError } from 'axios';", 'const isAxiosError = e => Boolean(e && e.isAxiosError);'],
+    [
+      "import { apiClient } from '@/services/apiClient';",
+      `const apiClient = {
+        get: async (url, config) => {
+          globalThis.__practiceApiCalls.push({ method: 'GET', url, config });
+          if (url.endsWith('/editorial')) return { data: { success: true, data: '# Editorial' } };
+          return { data: { success: true, data: { items: [], pagination: { page: 0, size: 20, totalElements: 0, totalPages: 0, isFirst: true, isLast: true } } } };
+        },
+        put: async (url) => {
+          globalThis.__practiceApiCalls.push({ method: 'PUT', url });
+          return { data: { success: true, data: null } };
+        },
+        delete: async (url) => {
+          globalThis.__practiceApiCalls.push({ method: 'DELETE', url });
+          return { data: { success: true, data: null } };
+        },
+        post: async (url, body, config) => {
+          globalThis.__practiceApiCalls.push({ method: 'POST', url, body, config });
+          return { data: { success: true, data: 'rep-123' } };
+        },
+      };`,
+    ],
+  ]);
+
+  globalThis.__practiceApiCalls = requests;
+  try {
+    // Backward compatibility: numeric page argument
+    await apiModule.publicPracticeApi.list(2);
+    assert.deepEqual(requests.at(-1), {
+      method: 'GET',
+      url: '/problems',
+      config: { params: { page: 2, size: 20 } },
+    });
+
+    // Structured filter params (trimming whitespace and omitting blank fields)
+    await apiModule.publicPracticeApi.list({
+      q: '  grid  ',
+      difficulty: 'HARD',
+      tag: '  bfs ',
+      order: 'POPULARITY',
+      page: 1,
+      size: 50,
+    });
+    assert.deepEqual(requests.at(-1), {
+      method: 'GET',
+      url: '/problems',
+      config: {
+        params: {
+          page: 1,
+          size: 50,
+          q: 'grid',
+          difficulty: 'HARD',
+          tag: 'bfs',
+          order: 'POPULARITY',
+        },
+      },
+    });
+
+    await apiModule.publicPracticeApi.saved(1);
+    assert.deepEqual(requests.at(-1), {
+      method: 'GET',
+      url: '/problems/saved/me',
+      config: { params: { page: 1, size: 20 } },
+    });
+
+    await apiModule.publicPracticeApi.save('pub-1');
+    assert.deepEqual(requests.at(-1), { method: 'PUT', url: '/problems/pub-1/saved' });
+
+    await apiModule.publicPracticeApi.unsave('pub-1');
+    assert.deepEqual(requests.at(-1), { method: 'DELETE', url: '/problems/pub-1/saved' });
+
+    const editorial = await apiModule.publicPracticeApi.editorial('pub-1');
+    assert.equal(editorial, '# Editorial');
+    assert.equal(requests.at(-1).url, '/problems/pub-1/editorial');
+
+    // Report without image sends JSON payload
+    const jsonReportId = await apiModule.publicPracticeApi.report('pub-1', {
+      reason: 'WRONG_TEST_CASE',
+      description: '  Sample output disagrees with statement.  ',
+    });
+    assert.equal(jsonReportId, 'rep-123');
+    assert.deepEqual(requests.at(-1), {
+      method: 'POST',
+      url: '/problems/pub-1/reports',
+      body: {
+        reason: 'WRONG_TEST_CASE',
+        description: 'Sample output disagrees with statement.',
+      },
+      config: undefined,
+    });
+
+    // Report with image sends FormData ('report' JSON Blob + 'image') and clears JSON Content-Type
+    const fakeImage = new File([new Uint8Array([137, 80, 78, 71])], 'bug.png', { type: 'image/png' });
+    const multipartReportId = await apiModule.publicPracticeApi.report(
+      'pub-1',
+      { reason: 'INCORRECT_EDITORIAL', description: 'Typo in proof' },
+      fakeImage,
+    );
+    assert.equal(multipartReportId, 'rep-123');
+    const multipartCall = requests.at(-1);
+    assert.equal(multipartCall.method, 'POST');
+    assert.equal(multipartCall.url, '/problems/pub-1/reports');
+    assert.ok(multipartCall.body instanceof FormData, 'Expected FormData body for image upload');
+    assert.equal(multipartCall.config?.headers?.['Content-Type'], undefined);
+    assert.equal(Object.prototype.hasOwnProperty.call(multipartCall.config?.headers ?? {}, 'Content-Type'), true);
+
+    const reportPart = multipartCall.body.get('report');
+    assert.ok(reportPart instanceof Blob, 'report part must be a Blob');
+    assert.equal(reportPart.type, 'application/json');
+    assert.deepEqual(JSON.parse(await reportPart.text()), {
+      reason: 'INCORRECT_EDITORIAL',
+      description: 'Typo in proof',
+    });
+    const imagePart = multipartCall.body.get('image');
+    assert.ok(imagePart instanceof File, 'image part must be a File');
+    assert.equal(imagePart.name, 'bug.png');
+  } finally {
+    delete globalThis.__practiceApiCalls;
+  }
 });
 
 test('practiceFormatters parses Java and Python diagnostic line numbers accurately', () => {
