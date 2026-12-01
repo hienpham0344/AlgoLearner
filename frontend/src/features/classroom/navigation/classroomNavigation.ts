@@ -1,6 +1,6 @@
 import type { DemoRole } from '../types';
 
-export type ClassroomSection = 'overview' | 'lessons' | 'assignments' | 'quizzes' | 'announcements' | 'members' | 'classmates' | 'settings' | 'security';
+export type ClassroomSection = 'overview' | 'lessons' | 'assignments' | 'quizzes' | 'practice' | 'announcements' | 'members' | 'classmates' | 'settings' | 'security';
 export type ClassroomSearch = string | URLSearchParams;
 
 interface SectionLocation {
@@ -9,11 +9,11 @@ interface SectionLocation {
   role: DemoRole;
 }
 
-const modules = new Set<ClassroomSection>(['lessons', 'assignments', 'quizzes']);
+const modules = new Set<ClassroomSection>(['lessons', 'assignments', 'quizzes', 'practice']);
 const sections = new Set<string>(['overview', ...modules, 'announcements', 'members', 'classmates', 'settings', 'security']);
 
 export function resolveClassroomSection({ pathname, search, role }: SectionLocation): ClassroomSection {
-  const pathSection = pathname.match(/^\/(?:teacher|student|admin)\/classrooms\/[^/]+\/(lessons|assignments|quizzes)(?:\/|$)/)?.[1];
+  const pathSection = pathname.match(/^\/(?:teacher|student|admin)\/classrooms\/[^/]+\/(lessons|assignments|quizzes|practice)(?:\/|$)/)?.[1];
   if (pathSection) return pathSection as ClassroomSection;
   const params = new URLSearchParams(search);
   const tab = params.get('tab')?.toLowerCase();

@@ -31,11 +31,12 @@ const SECTION_ORDER: Record<ClassroomSection, number> = {
   lessons: 1,
   assignments: 2,
   quizzes: 3,
-  announcements: 4,
-  members: 5,
-  classmates: 5,
-  settings: 6,
-  security: 6,
+  practice: 4,
+  announcements: 5,
+  members: 6,
+  classmates: 6,
+  settings: 7,
+  security: 7,
 };
 
 const CLASSROOM_CONTENT_QUERY_ROOTS = new Set([
