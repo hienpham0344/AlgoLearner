@@ -29,6 +29,9 @@ const StudentAssignmentsPage = lazy(() => import('@/features/classroom/assignmen
 const StudentAssignmentDetailPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.StudentAssignmentDetailPage })));
 const StudentWorkspacePage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.StudentWorkspacePage })));
 const StudentAttemptsHistoryPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.StudentAttemptsHistoryPage })));
+const PracticeStudioPage = lazy(() => import('@/features/practice/pages/PracticeStudioPage').then(m => ({ default: m.PracticeStudioPage })));
+const PracticeWorkspacePage = lazy(() => import('@/features/practice/pages/PracticeWorkspacePage').then(m => ({ default: m.PracticeWorkspacePage })));
+const PatternLab = import.meta.env.DEV ? lazy(() => import('@/features/practice/components/generative-patterns/PatternLab').then(m => ({ default: m.PatternLab }))) : null;
 
 const TeacherQuizzesPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizzesPage })));
 const TeacherQuizCreatePage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizCreatePage })));
@@ -39,6 +42,9 @@ const StudentQuizzesPage = lazy(() => import('@/features/classroom/quizzes').the
 const StudentQuizDetailPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizDetailPage })));
 const StudentQuizAttemptPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizAttemptPage })));
 const StudentQuizResultPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizResultPage })));
+const TeacherPracticeLibraryPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeLibraryPage })));
+const TeacherPracticeDetailPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeDetailPage })));
+const TeacherPracticeEditorPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeEditorPage })));
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
@@ -109,7 +115,10 @@ export const App: React.FC = () => {
       {/* Feature Placeholders & Workspace Sections */}
       <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
       <Route path="/student/courses" element={<ProtectedRoute><PlaceholderPage feature="public-courses" /></ProtectedRoute>} />
-      <Route path="/practice" element={<ProtectedRoute><PlaceholderPage feature="practice" /></ProtectedRoute>} />
+      <Route path="/practice" element={<ProtectedRoute><PracticeStudioPage /></ProtectedRoute>} />
+      <Route path="/practice/problems/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
+      <Route path="/student/classrooms/:id/practice" element={<ProtectedRoute><PracticeStudioPage /></ProtectedRoute>} />
+      <Route path="/student/classrooms/:id/practice/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
       <Route path="/teacher/assignments" element={<ProtectedRoute><TeacherAssignmentsHubPage /></ProtectedRoute>} />
       <Route path="/teacher/review-queue" element={<ProtectedRoute><PlaceholderPage feature="teacher-review-queue" /></ProtectedRoute>} />
       <Route path="/admin/submissions" element={<ProtectedRoute><PlaceholderPage feature="admin-submissions" /></ProtectedRoute>} />
@@ -142,6 +151,13 @@ export const App: React.FC = () => {
       <Route path="/student/classrooms/:id/quizzes/:quizId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizDetailPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/attempt" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizAttemptPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/result" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizResultPage /></ProtectedRoute>} />
+
+      {/* Classroom Practice Routes (FE 4.8 Teacher Practice) */}
+      <Route path="/teacher/classrooms/:id/practice" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeLibraryPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/:practiceId" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeDetailPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/:practiceId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
+
       <Route path="/teacher/classrooms" element={<ClassroomSourceRoute role="TEACHER" detail={false} />} />
       <Route path="/teacher/classrooms/:id" element={<ClassroomSourceRoute role="TEACHER" detail />} />
 
@@ -160,6 +176,7 @@ export const App: React.FC = () => {
 
       {/* Dev Loading Preview Route */}
       <Route path="/preview/loading" element={<LoadingPreviewPage />} />
+      {PatternLab && <Route path="/dev/pattern-lab" element={<Suspense fallback={<LoadingScreen variant="page" message="Loading Pattern Lab…" />}><PatternLab /></Suspense>} />}
 
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>

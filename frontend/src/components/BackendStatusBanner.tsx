@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { getApiSource, observeApiSource, resolveDemoFlags, subscribeApiSource } from '@/services/apiSource';
 import { SESSION_REFRESHED_EVENT, UNAUTHORIZED_EVENT } from '@/services/apiClient';
 
@@ -43,6 +43,7 @@ export const STATUS_POLL_INTERVAL_MS = 60_000;
 
 export function BackendStatusBanner() {
   const source = useApiSource();
+  const bannerRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     const check = async () => {
@@ -74,8 +75,27 @@ export function BackendStatusBanner() {
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, []);
+  useLayoutEffect(() => {
+    if (typeof document === 'undefined') return;
+    const setHeight = () => {
+      const h = source === 'mock' && bannerRef.current ? bannerRef.current.offsetHeight : 0;
+      document.documentElement.style.setProperty('--alg-banner-h', `${h}px`);
+    };
+    setHeight();
+    if (typeof ResizeObserver === 'undefined' || !bannerRef.current) {
+      return () => {
+        document.documentElement.style.setProperty('--alg-banner-h', '0px');
+      };
+    }
+    const observer = new ResizeObserver(setHeight);
+    observer.observe(bannerRef.current);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.setProperty('--alg-banner-h', '0px');
+    };
+  }, [source]);
   if (source !== 'mock') return null;
-  return <div role="status" className="sticky top-0 z-50 bg-amber-100 px-4 py-2 text-center text-sm text-amber-950">
+  return <div ref={bannerRef} role="status" className="relative z-40 bg-amber-100 px-4 py-2 text-center text-sm text-amber-950 border-b border-amber-200/80">
     Backend is not running — using demo data, changes will not be saved.
     {' '}Demo account: learner@example.test / DemoPass123!
   </div>;

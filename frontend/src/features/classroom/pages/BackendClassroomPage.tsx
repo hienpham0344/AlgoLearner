@@ -25,6 +25,8 @@ import { assignmentApi } from '../assignments/api/assignmentApi';
 import { assignmentKeys } from '../assignments/api/assignmentKeys';
 import { quizApi } from '../quizzes/api/quizApi';
 import { quizKeys } from '../quizzes/api/quizKeys';
+import { teacherPracticeApi } from '../practice/api/teacherPracticeApi';
+import { teacherPracticeKeys } from '../practice/api/teacherPracticeKeys';
 import { AvailabilityBadge } from '../components/AvailabilityBadge';
 import { ClassroomAnnouncementsList } from '../components/ClassroomAnnouncementsList';
 import { ClassroomAnnouncementPreview } from '../components/ClassroomAnnouncementPreview';
@@ -37,6 +39,7 @@ import {
   BookOpen,
   BookOpenText,
   ClipboardCheck,
+  Code2,
   FileCode2,
   Users,
   Settings,
@@ -65,6 +68,7 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
     if ((tabParam === 'ANNOUNCEMENTS' || announcementIdParam) && role !== 'ADMIN') return 'ANNOUNCEMENTS';
     if (role !== 'STUDENT' && tabParam === 'MEMBERS') return 'MEMBERS';
     if (role === 'TEACHER' && tabParam === 'CODE') return 'CODE';
+    if (role === 'TEACHER' && tabParam === 'PRACTICE') return 'PRACTICE';
     if (role === 'TEACHER' && tabParam === 'SETTINGS') return 'SETTINGS';
     if (role === 'ADMIN' && (tabParam === 'SECURITY' || tabParam === 'SETTINGS')) return 'SECURITY';
     if (role !== 'ADMIN' && (tabParam === 'LESSONS' || tabParam === 'ASSIGNMENTS' || tabParam === 'QUIZZES')) return tabParam;
@@ -150,6 +154,12 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
     queryKey: quizKeys.list(id || '', 0, 20),
     queryFn: ({ signal }) => quizApi.list(id!, 0, 20, signal),
     enabled: Boolean(id && user?.id) && role !== 'ADMIN',
+    retry: false,
+  });
+  const practicesQuery = useQuery({
+    queryKey: teacherPracticeKeys.classList(id || '', 0),
+    queryFn: ({ signal }) => teacherPracticeApi.list(id!, 0, 20, signal),
+    enabled: Boolean(id && user?.id) && role === 'TEACHER',
     retry: false,
   });
   const announcementsQuery = useAnnouncementsQuery(
@@ -397,6 +407,27 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                 {announcementsQuery.data && <span className="classroom-subnav-badge">{announcementsQuery.data.pagination.totalElements}</span>}
               </button>
             </>}
+            {role === 'TEACHER' && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'PRACTICE'}
+                className="classroom-subnav-link"
+                data-active={activeTab === 'PRACTICE'}
+                onClick={() => {
+                  setActiveTab('PRACTICE');
+                  setSearchParams({ tab: 'practice' });
+                }}
+              >
+                <Code2 size={16} aria-hidden="true" />
+                <span>Practice</span>
+                {typeof practicesQuery.data?.pagination?.totalElements === 'number' && (
+                  <span className="classroom-subnav-badge">
+                    {practicesQuery.data.pagination.totalElements}
+                  </span>
+                )}
+              </button>
+            )}
             {role !== 'STUDENT' && <button type="button" role="tab" aria-selected={activeTab === 'MEMBERS'}
               className="classroom-subnav-link" data-active={activeTab === 'MEMBERS'} onClick={() => openMembers()}>
               <Users size={16} aria-hidden="true" /><span>{role === 'ADMIN' ? 'Membership Audit' : 'Members & Access'}</span>
@@ -819,6 +850,63 @@ export function BackendClassroomPage({ role }: { role: DemoRole }) {
                       <Link
                         to={`${base}/${encodeURIComponent(id)}/quizzes/${encodeURIComponent(quiz.id)}`}
                         className="text-xs font-semibold text-indigo-600 hover:underline shrink-0"
+                      >
+                        Open →
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Tab: PRACTICE (Teacher SRS 4.8) */}
+          {activeTab === 'PRACTICE' && role === 'TEACHER' && (
+            <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Classroom Coding Practice</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Author ungraded coding exercises, configure sample/hidden judge testcases, and inspect student submissions.
+                  </p>
+                </div>
+                <Link
+                  to={`${base}/${encodeURIComponent(id)}/practice`}
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-slate-800 transition"
+                >
+                  <span>Open Practice Studio</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </div>
+
+              {practicesQuery.isPending ? (
+                <LoadingScreen variant="inline" message="Loading practice problems…" />
+              ) : practicesQuery.isError ? (
+                <p className="py-6 text-center text-sm text-rose-700" role="alert">
+                  Could not load coding practices for this classroom. Try opening Practice Studio directly.
+                </p>
+              ) : !practicesQuery.data || !Array.isArray(practicesQuery.data.items) || practicesQuery.data.items.length === 0 ? (
+                <p className="py-6 text-center text-sm text-slate-500">
+                  No coding practices created for this classroom yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {practicesQuery.data.items.slice(0, 6).map(practice => (
+                    <li key={practice.id} className="flex items-center justify-between gap-4 py-3 text-sm">
+                      <div className="min-w-0">
+                        <Link
+                          to={`${base}/${encodeURIComponent(id)}/practice/${encodeURIComponent(practice.id)}`}
+                          className="font-semibold text-slate-900 hover:underline truncate block"
+                        >
+                          {practice.title}
+                        </Link>
+                        <span className="text-xs text-slate-500">
+                          {practice.status} · {practice.problemType} · {practice.allowedLanguages.join(', ')}
+                        </span>
+                      </div>
+                      <Link
+                        to={`${base}/${encodeURIComponent(id)}/practice/${encodeURIComponent(practice.id)}`}
+                        className="text-xs font-semibold text-slate-900 hover:underline shrink-0"
                       >
                         Open →
                       </Link>
