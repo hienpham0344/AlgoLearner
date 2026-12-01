@@ -517,6 +517,43 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data?: TeacherDashboard
   );
 }
 
+const ADMIN_SHORTCUT_ROUTE_MAP: Readonly<Record<string, string>> = {
+  '/admin/accounts': '/admin/accounts',
+  '/admin/classrooms': '/admin/classrooms',
+  '/admin/submissions': '/admin/submissions',
+  '/admin/content': '/admin/submissions',
+  '/admin/reports': '/admin/reports',
+  '/admin/security-audit': '/admin/security-audit',
+  '/admin/system-logs': '/admin/system-logs',
+  '/admin/settings': '/admin/settings',
+};
+
+function resolveAdminShortcutPath(rawPath: string): string {
+  const normalized = rawPath.trim().replace(/\/+$/, '');
+  if (normalized in ADMIN_SHORTCUT_ROUTE_MAP) {
+    return ADMIN_SHORTCUT_ROUTE_MAP[normalized];
+  }
+  if (normalized.startsWith('/admin/classrooms/')) {
+    return normalized;
+  }
+  if (normalized.startsWith('/admin/accounts/')) {
+    return '/admin/accounts';
+  }
+  if (normalized.startsWith('/admin/submissions/') || normalized.startsWith('/admin/content/')) {
+    return '/admin/submissions';
+  }
+  if (normalized.startsWith('/admin/reports/')) {
+    return '/admin/reports';
+  }
+  if (normalized.startsWith('/admin/security-audit/')) {
+    return '/admin/security-audit';
+  }
+  if (normalized.startsWith('/admin/system-logs/')) {
+    return '/admin/system-logs';
+  }
+  return '/admin/settings';
+}
+
 function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
   const pending = !data;
   const charts = data?.charts.items ?? [];
@@ -832,20 +869,33 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
 
             {pending ? <PendingNotificationRow /> : configurationShortcuts.length ? (
               <div className="dashboard-notification-list" role="list">
-                {configurationShortcuts.map(item => (
-                  <div className="dashboard-notification-row" key={item.code} role="listitem">
-                    <span className="dashboard-notification-indicator" data-unread="true" aria-hidden="true" />
-                    <div className="dashboard-notification-body">
-                      <div className="dashboard-notification-head">
-                        <strong>{item.label}</strong>
-                        <time>{item.code}</time>
+                {configurationShortcuts.map(item => {
+                  const targetPath = resolveAdminShortcutPath(item.path);
+                  return (
+                    <Link
+                      to={targetPath}
+                      className="dashboard-notification-row"
+                      key={item.code}
+                      role="listitem"
+                    >
+                      <span className="dashboard-notification-indicator" data-unread="true" aria-hidden="true" />
+                      <div className="dashboard-notification-body">
+                        <div className="dashboard-notification-head">
+                          <strong>{item.label}</strong>
+                          <time>{item.code}</time>
+                        </div>
+                        <p className="dashboard-notification-sub">
+                          <span>{targetPath}</span>
+                        </p>
                       </div>
-                      <p className="dashboard-notification-sub">
-                        <span>{item.path}</span>
-                      </p>
-                    </div>
-                  </div>
-                ))}
+                      <ArrowRight
+                        size={14}
+                        aria-hidden="true"
+                        style={{ marginTop: 2, flexShrink: 0, color: 'var(--dash-muted)' }}
+                      />
+                    </Link>
+                  );
+                })}
               </div>
             ) : (
               <div className="dashboard-empty dashboard-empty-notifications">

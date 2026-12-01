@@ -43,3 +43,30 @@ test('legacy tabs resolve and normalize to canonical sections', () => {
   for (const tab of ['code', 'security']) assert.equal(resolveClassroomSection({ pathname: '/teacher/classrooms/c1', search: `?tab=${tab}`, role: 'TEACHER' }), 'settings');
   assert.equal(resolveClassroomSection({ pathname: '/student/classrooms/c1/lessons', search: '?tab=assignments', role: 'STUDENT' }), 'lessons');
 });
+
+test('analytics tab canonicalizes cleanly for ADMIN and falls back to overview for STUDENT and TEACHER', () => {
+  assert.equal(
+    resolveClassroomSection({ pathname: '/admin/classrooms/c1', search: '?tab=analytics', role: 'ADMIN' }),
+    'analytics',
+  );
+  const adminParams = normalizeClassroomSearch({ pathname: '/admin/classrooms/c1', search: '?tab=analytics', role: 'ADMIN' });
+  assert.equal(adminParams.get('tab'), 'analytics');
+  assert.equal(
+    classroomHref({ role: 'ADMIN', classId: 'c1', section: 'analytics' }),
+    '/admin/classrooms/c1?tab=analytics',
+  );
+
+  for (const role of ['STUDENT', 'TEACHER']) {
+    const pathname = `/${role.toLowerCase()}/classrooms/c1`;
+    assert.equal(
+      resolveClassroomSection({ pathname, search: '?tab=analytics', role }),
+      'overview',
+    );
+    const params = normalizeClassroomSearch({ pathname, search: '?tab=analytics', role });
+    assert.equal(params.has('tab'), false);
+    assert.equal(
+      classroomHref({ role, classId: 'c1', section: 'analytics' }),
+      pathname,
+    );
+  }
+});

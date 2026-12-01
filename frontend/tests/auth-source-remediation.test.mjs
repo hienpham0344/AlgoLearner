@@ -32,7 +32,7 @@ async function loadBundle({ mode = 'production', dev = false } = {}) {
     platform: 'node',
     format: 'cjs',
     write: false,
-    loader: { '.css': 'empty' },
+    loader: { '.css': 'empty', '.svg': 'empty' },
     jsx: 'automatic',
     define: {
       'import.meta.env.MODE': JSON.stringify(mode),
@@ -275,7 +275,7 @@ test('MEDIUM-3 & HIGH-3: AuthContext initAuth retains refreshed token and handle
   }
 });
 
-test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in production, and blocks in mock demo mode', async () => {
+test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in production, and renders interactive local prototype in mock demo mode', async () => {
   const { container, storage } = setupDom();
   const origAdapter = axios.defaults.adapter;
   const queryClient = makeQueryClient();
@@ -332,9 +332,14 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
     assert.match(container.textContent, /student1/);
     assert.doesNotMatch(container.textContent, /Backend connection is required/);
 
-    // Switch to mock source: must show backend-required message
+    // Switch to mock source: must render interactive local prototype workspace with prototype notice rather than blocking
     await act(async () => { mod.observeApiSource('mock'); });
-    assert.match(container.textContent, /Backend connection is required to manage accounts/);
+    await flush();
+    assert.match(container.textContent, /Frontend Prototype Mode/);
+    assert.match(container.textContent, /running interactive local prototype store/i);
+    assert.match(container.textContent, /Account Management/);
+    assert.match(container.textContent, /Reset Demo Data/);
+    assert.match(container.textContent, /alex_chen/);
   } finally {
     await act(async () => { root.unmount(); });
     queryClient.clear();
