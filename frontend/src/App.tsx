@@ -38,6 +38,7 @@ const TeacherQuizCreatePage = lazy(() => import('@/features/classroom/quizzes').
 const TeacherQuizDetailPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizDetailPage })));
 const TeacherQuizEditPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizEditPage })));
 const TeacherQuizResultsPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizResultsPage })));
+const TeacherGradebookPage = lazy(() => import('@/features/classroom/gradebook/pages/TeacherGradebookPage').then(m => ({ default: m.TeacherGradebookPage })));
 const StudentQuizzesPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizzesPage })));
 const StudentQuizDetailPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizDetailPage })));
 const StudentQuizAttemptPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizAttemptPage })));
@@ -144,6 +145,7 @@ export const App: React.FC = () => {
       <Route path="/teacher/classrooms/:id/quizzes/:quizId" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherQuizDetailPage /></ProtectedRoute>} />
       <Route path="/teacher/classrooms/:id/quizzes/:quizId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherQuizEditPage /></ProtectedRoute>} />
       <Route path="/teacher/classrooms/:id/quizzes/:quizId/results" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherQuizResultsPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherGradebookPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizzesPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizDetailPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/attempt" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizAttemptPage /></ProtectedRoute>} />
