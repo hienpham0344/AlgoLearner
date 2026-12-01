@@ -36,6 +36,7 @@ import {
 import { ClassroomAnnouncementsList } from '../components/ClassroomAnnouncementsList';
 import { ClassroomPolicyOverview } from '../components/ClassroomPolicyOverview';
 import { ClassroomTeacherOverview } from '../components/ClassroomTeacherOverview';
+import { AdminClassAnalyticsPanel } from '@/features/admin/components/AdminClassAnalyticsPanel';
 import type { DemoPersona, DemoRole } from '../types';
 
 function patchPaginatedFilter<T>(
@@ -102,7 +103,7 @@ function BackendClassroomDetail({ role, id, outletModel }: {
   const location = useLocation();
   const navigate = useNavigate();
   const requested = resolveClassroomSection({ ...location, role });
-  const allowed = role === 'ADMIN' ? ['overview', 'members']
+  const allowed = role === 'ADMIN' ? ['overview', 'members', 'analytics']
     : source.effectiveRole === 'STUDENT' ? ['overview', 'announcements', 'classmates', 'lessons', 'assignments', 'quizzes']
       : ['overview', 'announcements', 'members', 'lessons', 'assignments', 'quizzes'];
   const section = allowed.includes(requested) ? requested : 'overview';
@@ -124,8 +125,9 @@ function BackendClassroomDetail({ role, id, outletModel }: {
 function BackendSectionPendingSkeleton({ section }: { section: ClassroomSection }) {
   const label = section === 'announcements' ? 'Loading classroom announcements…'
     : section === 'members' ? 'Loading classroom members…'
-      : section === 'classmates' ? 'Loading classmates…'
-        : 'Loading classroom section…';
+      : section === 'analytics' ? 'Loading class analytics…'
+        : section === 'classmates' ? 'Loading classmates…'
+          : 'Loading classroom section…';
   return (
     <div className="classroom-section-skeleton" role="status" aria-busy="true" aria-label={label}>
       <span className="sr-only">{label}</span>
@@ -577,6 +579,24 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
                           : old,
                     ),
                   )
+                }
+              />
+            </div>
+          )}
+
+          {section === 'analytics' && role === 'ADMIN' && (
+            <div className="classroom-content-reveal">
+              <AdminClassAnalyticsPanel
+                classroomId={id}
+                classroomName={content.name}
+                classroomCode={content.classCode ?? undefined}
+                teacherName={'ownerName' in content ? content.ownerName : undefined}
+                studentCount={
+                  members.data?.pagination.totalElements ??
+                  (model?.counts.members.status === 'ready' ? model.counts.members.value : undefined) ??
+                  ('members' in content
+                    ? content.members.filter(member => member.status === 'ACTIVE').length
+                    : undefined)
                 }
               />
             </div>

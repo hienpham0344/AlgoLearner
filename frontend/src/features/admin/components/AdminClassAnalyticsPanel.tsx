@@ -13,6 +13,7 @@ import {
 import {
   AdminKpiStrip,
   AdminStatusPill,
+  type AdminKpiItem,
   type AdminStatusPillProps,
 } from './AdminEditorialPrimitives';
 import { useAdminMockStore } from '../store/adminMockStore';
@@ -87,32 +88,32 @@ export function AdminClassAnalyticsPanel({
       ? snapshot.scoreDistribution[activeBucketIndex]
       : null;
 
-  const kpiItems = useMemo(
+  const kpiItems = useMemo<readonly AdminKpiItem[]>(
     () => [
       {
         label: 'Completion Rate',
         value: `${snapshot.completionRate}%`,
-        meta: `${snapshot.studentCount} active ${snapshot.studentCount === 1 ? 'student' : 'students'}`,
+        detail: `${snapshot.studentCount} active ${snapshot.studentCount === 1 ? 'student' : 'students'}`,
         icon: <CheckCircle2 size={15} aria-hidden="true" />,
       },
       {
         label: 'Class Average',
-        value: `${snapshot.averageScore.toFixed(1)}`,
-        delta: `Median ${snapshot.medianScore.toFixed(1)}`,
-        meta: 'Composite score out of 100',
+        value: `${snapshot.averageScore.toFixed(1)} / 10`,
+        delta: `Median ${snapshot.medianScore.toFixed(1)} / 10`,
+        detail: 'Composite score on 0–10 scale',
         icon: <GraduationCap size={15} aria-hidden="true" />,
       },
       {
         label: 'Total Submissions',
         value: snapshot.totalSubmissions.toLocaleString('en-US'),
         delta: `${snapshot.onTimeRate}% on-time`,
-        meta: 'Assignments, quizzes, and practice',
+        detail: 'Assignments, quizzes, and practice',
         icon: <FileCheck2 size={15} aria-hidden="true" />,
       },
       {
         label: 'Late Submissions',
         value: snapshot.lateSubmissions.toLocaleString('en-US'),
-        meta: 'Late submissions do not automatically deduct grade (SRS)',
+        detail: 'Late submissions do not automatically deduct grade (SRS)',
         icon: <Clock size={15} aria-hidden="true" />,
       },
     ],
@@ -214,11 +215,11 @@ export function AdminClassAnalyticsPanel({
               onMouseLeave={() => setActiveBucketIndex(null)}
             >
               <div className="role-chart-header">
-                <span>SCORE BANDS (0–100)</span>
+                <span>SCORE BANDS (0–10)</span>
                 <strong aria-live="polite">
                   {activeBucket
                     ? `${activeBucket.range} (${activeBucket.label}) · ${activeBucket.count} students (${activeBucket.percentage}%)`
-                    : `Avg ${snapshot.averageScore.toFixed(1)} · Median ${snapshot.medianScore.toFixed(1)}`}
+                    : `Avg ${snapshot.averageScore.toFixed(1)} / 10 · Median ${snapshot.medianScore.toFixed(1)} / 10`}
                 </strong>
               </div>
 
@@ -355,7 +356,7 @@ export function AdminClassAnalyticsPanel({
                       </span>
                       <div className="flex flex-wrap items-center gap-2.5 font-mono">
                         {item.averageScore !== null && (
-                          <span>Avg {item.averageScore.toFixed(1)}</span>
+                          <span>Avg {item.averageScore.toFixed(1)} / 10</span>
                         )}
                         {item.dueAt && (
                           <span title={`ISO UTC: ${item.dueAt}`}>
@@ -424,7 +425,7 @@ export function AdminClassAnalyticsPanel({
               <tbody>
                 {snapshot.atRiskStudents.map((student) => {
                   const highSeverity =
-                    student.averageScore < 55 || student.missedCount >= 2;
+                    student.averageScore < 5.5 || student.missedCount >= 2;
                   return (
                     <tr key={student.studentId}>
                       <td>
@@ -437,7 +438,7 @@ export function AdminClassAnalyticsPanel({
                         {student.completionRate}%
                       </td>
                       <td className="admin-table-number font-mono font-semibold text-[#222427]">
-                        {student.averageScore.toFixed(1)}
+                        {student.averageScore.toFixed(1)} / 10
                       </td>
                       <td className="admin-table-number font-mono">
                         {student.lateSubmissions}

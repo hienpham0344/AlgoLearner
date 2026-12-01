@@ -16,78 +16,10 @@ import type {
 } from '../types/admin';
 import { formatUtcToVn } from '../utils/adminFormatters';
 
-export interface ProblemJudgeConstraintOverride {
-  timeLimitMs: number;
-  memoryLimitMb: number;
-  previousTimeLimitMs: number;
-  previousMemoryLimitMb: number;
-  reason: string;
-  updatedAt: string;
-}
-
-const JUDGE_OVERRIDES_STORAGE_KEY = 'algolearner_admin_problem_judge_overrides_v1';
-
-export function readProblemJudgeOverrides(): Record<string, ProblemJudgeConstraintOverride> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(JUDGE_OVERRIDES_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const entries = Object.entries(parsed as Record<string, unknown>).filter(
-      (entry): entry is [string, ProblemJudgeConstraintOverride] => {
-        const value = entry[1];
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-        const candidate = value as Record<string, unknown>;
-        return (
-          typeof candidate.timeLimitMs === 'number' &&
-          Number.isFinite(candidate.timeLimitMs) &&
-          typeof candidate.memoryLimitMb === 'number' &&
-          Number.isFinite(candidate.memoryLimitMb) &&
-          typeof candidate.reason === 'string' &&
-          typeof candidate.updatedAt === 'string'
-        );
-      },
-    );
-    return Object.fromEntries(entries);
-  } catch {
-    return {};
-  }
-}
-
-function saveProblemJudgeOverride(
-  problemId: string,
-  override: ProblemJudgeConstraintOverride,
-): Record<string, ProblemJudgeConstraintOverride> {
-  const next = { ...readProblemJudgeOverrides(), [problemId]: override };
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(JUDGE_OVERRIDES_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota / privacy-mode errors; caller keeps local state.
-    }
-  }
-  return next;
-}
-
-export function clearProblemJudgeOverrides(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(JUDGE_OVERRIDES_STORAGE_KEY);
-  } catch {
-    // Ignore storage removal errors.
-  }
-}
-
 export interface ProblemReviewDrawerProps {
   problem: AdminProblemItem | null;
   open: boolean;
   onClose: () => void;
-  judgeOverride?: ProblemJudgeConstraintOverride | null;
-  onConstraintsSaved?: (
-    problemId: string,
-    override: ProblemJudgeConstraintOverride,
-  ) => void;
   onDeleted?: (problemTitle: string) => void;
 }
 
@@ -159,15 +91,42 @@ export function ProblemReviewDrawer({
   problem,
   open,
   onClose,
-  judgeOverride,
-  onConstraintsSaved,
   onDeleted,
 }: ProblemReviewDrawerProps) {
-  const { reviewProblem, updateProblemPublication } = useAdminMockStore();
+  const {
+    auditLogs,
+    reviewProblem,
+    updateProblemPublication,
+    updateProblemJudgeConstraints,
+  } = useAdminMockStore();
   const baseId = useId();
 
-  const effectiveTimeLimitMs = judgeOverride?.timeLimitMs ?? problem?.timeLimitMs ?? 1500;
-  const effectiveMemoryLimitMb = judgeOverride?.memoryLimitMb ?? problem?.memoryLimitMb ?? 256;
+  const effectiveTimeLimitMs = problem?.timeLimitMs ?? 1500;
+  const effectiveMemoryLimitMb = problem?.memoryLimitMb ?? 256;
+
+  const latestConstraintAudit = problem
+    ? auditLogs.find(
+        (entry) =>
+          entry.action === 'PROBLEM_JUDGE_CONSTRAINTS_UPDATED' &&
+          entry.targetId === problem.id &&
+          entry.outcome === 'SUCCESS',
+      ) ?? null
+    : null;
+  const latestConstraintSummary =
+    latestConstraintAudit &&
+    typeof latestConstraintAudit.beforeState?.timeLimitMs === 'number' &&
+    typeof latestConstraintAudit.beforeState?.memoryLimitMb === 'number' &&
+    typeof latestConstraintAudit.afterState?.timeLimitMs === 'number' &&
+    typeof latestConstraintAudit.afterState?.memoryLimitMb === 'number'
+      ? {
+          previousTimeLimitMs: latestConstraintAudit.beforeState.timeLimitMs,
+          previousMemoryLimitMb: latestConstraintAudit.beforeState.memoryLimitMb,
+          timeLimitMs: latestConstraintAudit.afterState.timeLimitMs,
+          memoryLimitMb: latestConstraintAudit.afterState.memoryLimitMb,
+          reason: latestConstraintAudit.reason,
+          updatedAt: latestConstraintAudit.createdAt,
+        }
+      : null;
 
   const [timeLimitInput, setTimeLimitInput] = useState(String(effectiveTimeLimitMs));
   const [memoryLimitInput, setMemoryLimitInput] = useState(String(effectiveMemoryLimitMb));
@@ -227,20 +186,20 @@ export function ProblemReviewDrawer({
       return;
     }
 
-    const override: ProblemJudgeConstraintOverride = {
+    const result = updateProblemJudgeConstraints(problem.id, {
       timeLimitMs: parsedTime,
       memoryLimitMb: parsedMemory,
-      previousTimeLimitMs: effectiveTimeLimitMs,
-      previousMemoryLimitMb: effectiveMemoryLimitMb,
       reason: trimmedReason,
-      updatedAt: new Date().toISOString(),
-    };
-    saveProblemJudgeOverride(problem.id, override);
-    onConstraintsSaved?.(problem.id, override);
+    });
+    if (!result.ok) {
+      setConstraintError(result.error);
+      return;
+    }
+
     setConstraintError(null);
     setConstraintReason('');
     setConstraintFeedback(
-      `Saved Judge Constraints (${parsedTime} ms / ${parsedMemory} MB) with audit reason recorded.`,
+      `Saved Judge Constraints (${result.data.timeLimitMs} ms / ${result.data.memoryLimitMb} MB) and recorded in Security Audit Log.`,
     );
   }
 
@@ -271,7 +230,9 @@ export function ProblemReviewDrawer({
       decision === 'APPROVED'
         ? publish
           ? 'Approved and published'
-          : 'Approved (kept as Draft)'
+          : result.data.publicationStatus === 'PUBLISHED'
+            ? 'Approved (kept Published)'
+            : 'Approved (kept as Draft)'
         : decision === 'CHANGES_REQUESTED'
           ? 'Changes requested'
           : 'Rejected';
@@ -542,7 +503,7 @@ export function ProblemReviewDrawer({
               </div>
             )}
 
-            {judgeOverride && (
+            {latestConstraintSummary && (
               <p
                 style={{
                   margin: 0,
@@ -553,12 +514,12 @@ export function ProblemReviewDrawer({
                   lineHeight: 1.5,
                 }}
               >
-                Last override ({formatUtcToVn(judgeOverride.updatedAt)}):{' '}
+                Last constraint update ({formatUtcToVn(latestConstraintSummary.updatedAt)}):{' '}
                 <code>
-                  {judgeOverride.previousTimeLimitMs}ms/{judgeOverride.previousMemoryLimitMb}MB →{' '}
-                  {judgeOverride.timeLimitMs}ms/{judgeOverride.memoryLimitMb}MB
+                  {latestConstraintSummary.previousTimeLimitMs}ms/{latestConstraintSummary.previousMemoryLimitMb}MB →{' '}
+                  {latestConstraintSummary.timeLimitMs}ms/{latestConstraintSummary.memoryLimitMb}MB
                 </code>{' '}
-                — {judgeOverride.reason}
+                — {latestConstraintSummary.reason}
               </p>
             )}
           </section>
@@ -649,7 +610,9 @@ export function ProblemReviewDrawer({
                 className="admin-btn admin-btn-secondary"
                 onClick={() => handleReviewDecision('APPROVED', false)}
               >
-                Approve (Keep Draft)
+                {problem.publicationStatus === 'PUBLISHED'
+                  ? 'Approve (Keep Published)'
+                  : 'Approve (Keep Draft)'}
               </button>
               <button
                 type="button"

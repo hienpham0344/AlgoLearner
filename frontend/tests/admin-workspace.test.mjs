@@ -26,6 +26,7 @@ const mod = { exports: {} };
 new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(mod, mod.exports, require);
 
 const {
+  ADMIN_MOCK_STORAGE_KEY,
   createAdminMockStore,
   formatUtcToVn,
   formatVnDateOnly,
@@ -335,4 +336,152 @@ test('UTC to UTC+7 (Asia/Ho_Chi_Minh) formatters and vnDateToUtcRange convert ac
     fromUtc: null,
     toUtc: null,
   });
+});
+
+test('updateProblemJudgeConstraints persists to store, emits FR-AUD-001 audit log, and resets cleanly', () => {
+  const backing = new Map();
+  const mockStorage = {
+    getItem: (key) => (backing.has(key) ? backing.get(key) : null),
+    setItem: (key, value) => {
+      backing.set(key, String(value));
+    },
+    removeItem: (key) => {
+      backing.delete(key);
+    },
+  };
+
+  let tick = 0;
+  const baseMs = Date.parse('2026-11-20T10:00:00.000Z');
+  const nextNow = () => new Date(baseMs + tick++ * 1000);
+  const store = createAdminMockStore({ storage: mockStorage, now: nextNow });
+
+  const initialProblem = store.getAdminMockSnapshot().problems.find((p) => p.id === 'problem-flow');
+  assert.ok(initialProblem);
+  const initialTime = initialProblem.timeLimitMs;
+  const initialMemory = initialProblem.memoryLimitMb;
+  const initialAuditCount = store.getAdminMockSnapshot().auditLogs.length;
+
+  // Rejects invalid bounds and blank reason without mutating state or audit logs
+  assert.equal(
+    store.updateProblemJudgeConstraints('problem-flow', {
+      timeLimitMs: 50,
+      memoryLimitMb: 256,
+      reason: 'Too low time limit',
+    }).ok,
+    false,
+  );
+  assert.equal(
+    store.updateProblemJudgeConstraints('problem-flow', {
+      timeLimitMs: 2000,
+      memoryLimitMb: 4096,
+      reason: 'Too high memory limit',
+    }).ok,
+    false,
+  );
+  assert.equal(
+    store.updateProblemJudgeConstraints('problem-flow', {
+      timeLimitMs: 2000,
+      memoryLimitMb: 512,
+      reason: '   ',
+    }).ok,
+    false,
+  );
+  assert.equal(store.getAdminMockSnapshot().auditLogs.length, initialAuditCount);
+
+  // Valid update mutates store, persists to algolearner_admin_mock_v1, and appends structured audit entry
+  const updated = store.updateProblemJudgeConstraints('problem-flow', {
+    timeLimitMs: 3000,
+    memoryLimitMb: 512,
+    reason: 'Allow Java Dinic max-flow worst-case runtime',
+  });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.data.timeLimitMs, 3000);
+  assert.equal(updated.data.memoryLimitMb, 512);
+  assert.match(updated.data.updatedAt, UTC_ISO_RE);
+  assert.ok(backing.has(ADMIN_MOCK_STORAGE_KEY));
+
+  const log = store.getAdminMockSnapshot().auditLogs[0];
+  assert.equal(store.getAdminMockSnapshot().auditLogs.length, initialAuditCount + 1);
+  assert.equal(log.action, 'PROBLEM_JUDGE_CONSTRAINTS_UPDATED');
+  assert.equal(log.category, 'PUBLICATION');
+  assert.equal(log.targetType, 'PROBLEM');
+  assert.equal(log.targetId, 'problem-flow');
+  assert.equal(log.outcome, 'SUCCESS');
+  assert.deepEqual(log.beforeState, { timeLimitMs: initialTime, memoryLimitMb: initialMemory });
+  assert.deepEqual(log.afterState, { timeLimitMs: 3000, memoryLimitMb: 512 });
+  assert.equal(log.reason, 'Allow Java Dinic max-flow worst-case runtime');
+  assert.match(log.createdAt, UTC_ISO_RE);
+
+  // Reloading from persisted storage retains updated judge constraints
+  const reloaded = createAdminMockStore({ storage: mockStorage, now: nextNow });
+  const reloadedProblem = reloaded.getAdminMockSnapshot().problems.find((p) => p.id === 'problem-flow');
+  assert.equal(reloadedProblem.timeLimitMs, 3000);
+  assert.equal(reloadedProblem.memoryLimitMb, 512);
+
+  // Reset Demo Data cleanly resets judge constraints and clears persisted key
+  reloaded.resetAdminMockStore();
+  assert.equal(backing.has(ADMIN_MOCK_STORAGE_KEY), false);
+  const resetProblem = reloaded.getAdminMockSnapshot().problems.find((p) => p.id === 'problem-flow');
+  assert.equal(resetProblem.timeLimitMs, initialTime);
+  assert.equal(resetProblem.memoryLimitMb, initialMemory);
+});
+
+test('reviewCourse and reviewProblem with publish=false preserve PUBLISHED status on already-published items', () => {
+  const store = makeStore();
+
+  const publishedCourseBefore = store.getAdminMockSnapshot().courses.find((c) => c.id === 'course-python');
+  assert.ok(publishedCourseBefore);
+  assert.equal(publishedCourseBefore.publicationStatus, 'PUBLISHED');
+  assert.ok(publishedCourseBefore.enrolledCount > 0);
+
+  const courseReview = store.reviewCourse('course-python', {
+    decision: 'APPROVED',
+    publish: false,
+    reason: 'Re-approved curriculum metadata update without unpublishing',
+  });
+  assert.equal(courseReview.ok, true);
+  assert.equal(courseReview.data.reviewStatus, 'APPROVED');
+  assert.equal(courseReview.data.publicationStatus, 'PUBLISHED');
+  const courseLog = store.getAdminMockSnapshot().auditLogs[0];
+  assert.equal(courseLog.beforeState.publicationStatus, 'PUBLISHED');
+  assert.equal(courseLog.afterState.publicationStatus, 'PUBLISHED');
+
+  const publishedProblemBefore = store.getAdminMockSnapshot().problems.find((p) => p.id === 'problem-pair-sum');
+  assert.ok(publishedProblemBefore);
+  assert.equal(publishedProblemBefore.publicationStatus, 'PUBLISHED');
+
+  const problemReview = store.reviewProblem('problem-pair-sum', {
+    decision: 'APPROVED',
+    publish: false,
+    reason: 'Re-approved statement wording fix while keeping problem live',
+  });
+  assert.equal(problemReview.ok, true);
+  assert.equal(problemReview.data.reviewStatus, 'APPROVED');
+  assert.equal(problemReview.data.publicationStatus, 'PUBLISHED');
+});
+
+test('confirmViolation rejects cross-account requestId collision', () => {
+  const store = makeStore();
+  const initialStudent2Violations = store
+    .getAdminMockSnapshot()
+    .accounts.find((a) => a.id === 'student-2').violations.length;
+
+  const first = store.confirmViolation('student-1', {
+    requestId: 'REQ-CROSS-ACCOUNT-001',
+    reason: 'Confirmed plagiarism on lab submission',
+  });
+  assert.equal(first.ok, true);
+  const auditCountAfterFirst = store.getAdminMockSnapshot().auditLogs.length;
+
+  const collision = store.confirmViolation('student-2', {
+    requestId: 'REQ-CROSS-ACCOUNT-001',
+    reason: 'Reused request ID on a different account',
+  });
+  assert.equal(collision.ok, false);
+  assert.equal(collision.error, 'Violation requestId already belongs to another account.');
+  assert.equal(
+    store.getAdminMockSnapshot().accounts.find((a) => a.id === 'student-2').violations.length,
+    initialStudent2Violations,
+  );
+  assert.equal(store.getAdminMockSnapshot().auditLogs.length, auditCountAfterFirst);
 });

@@ -20,12 +20,7 @@ import {
   type AdminKpiItem,
 } from '../components/AdminEditorialPrimitives';
 import { CourseReviewDrawer } from '../components/CourseReviewDrawer';
-import {
-  ProblemReviewDrawer,
-  clearProblemJudgeOverrides,
-  readProblemJudgeOverrides,
-  type ProblemJudgeConstraintOverride,
-} from '../components/ProblemReviewDrawer';
+import { ProblemReviewDrawer } from '../components/ProblemReviewDrawer';
 import { ProblemReportDrawer } from '../components/ProblemReportDrawer';
 import { resetAdminMockStore, useAdminMockStore } from '../store/adminMockStore';
 import type {
@@ -174,9 +169,6 @@ export function AdminContentModerationPage() {
   const [selectedProblemId, setSelectedProblemId] = useState<string | null>(null);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
 
-  const [judgeOverrides, setJudgeOverrides] = useState<Record<string, ProblemJudgeConstraintOverride>>(
-    () => readProblemJudgeOverrides(),
-  );
   const [pageNotice, setPageNotice] = useState<string | null>(null);
 
   const handleSelectTab = useCallback(
@@ -209,20 +201,11 @@ export function AdminContentModerationPage() {
 
   const handleResetDemo = useCallback(() => {
     resetAdminMockStore();
-    clearProblemJudgeOverrides();
-    setJudgeOverrides({});
     setSelectedCourseId(null);
     setSelectedProblemId(null);
     setSelectedReportId(null);
-    setPageNotice('Demo moderation data and judge constraint overrides reset to initial seed.');
+    setPageNotice('Demo moderation data and judge constraints reset to initial seed.');
   }, []);
-
-  const handleConstraintsSaved = useCallback(
-    (problemId: string, override: ProblemJudgeConstraintOverride) => {
-      setJudgeOverrides((prev) => ({ ...prev, [problemId]: override }));
-    },
-    [],
-  );
 
   const metrics = useMemo(() => {
     const pendingCourses = courses.filter((item) => item.reviewStatus === 'PENDING_REVIEW').length;
@@ -678,12 +661,7 @@ export function AdminContentModerationPage() {
               </div>
             ) : (
               <ul className="role-ledger-list" style={ledgerListStyle}>
-                {filteredProblems.map((problem) => {
-                  const override = judgeOverrides[problem.id];
-                  const effectiveTimeMs = override?.timeLimitMs ?? problem.timeLimitMs;
-                  const effectiveMemMb = override?.memoryLimitMb ?? problem.memoryLimitMb;
-
-                  return (
+                {filteredProblems.map((problem) => (
                     <li key={problem.id}>
                       <button
                         type="button"
@@ -708,7 +686,7 @@ export function AdminContentModerationPage() {
                             <span>@{problem.authorUsername}</span>
                             <span>{problem.tags.join(', ')}</span>
                             <span>
-                              {effectiveTimeMs} ms / {effectiveMemMb} MB
+                              {problem.timeLimitMs} ms / {problem.memoryLimitMb} MB
                             </span>
                             <span>
                               {problem.sampleCaseCount} sample · {problem.hiddenCaseCount} hidden
@@ -727,8 +705,7 @@ export function AdminContentModerationPage() {
                         </div>
                       </button>
                     </li>
-                  );
-                })}
+                ))}
               </ul>
             )}
           </div>
@@ -870,8 +847,6 @@ export function AdminContentModerationPage() {
         problem={selectedProblem}
         open={selectedProblem !== null}
         onClose={() => setSelectedProblemId(null)}
-        judgeOverride={selectedProblem ? judgeOverrides[selectedProblem.id] ?? null : null}
-        onConstraintsSaved={handleConstraintsSaved}
         onDeleted={(problemTitle) => {
           setSelectedProblemId(null);
           setPageNotice(`Problem "${problemTitle}" deleted and logged in Security Audit Log.`);

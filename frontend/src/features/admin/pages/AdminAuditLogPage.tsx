@@ -50,7 +50,7 @@ const AUDIT_CATEGORIES: readonly AuditCategory[] = [
   'REPORT',
 ];
 
-const ACTOR_ROLES = ['ALL', 'ADMIN', 'TEACHER', 'SYSTEM'] as const;
+const ACTOR_ROLES = ['ALL', 'ADMIN', 'TEACHER', 'STUDENT', 'SYSTEM'] as const;
 const OUTCOME_OPTIONS: readonly ('ALL' | AuditOutcome)[] = ['ALL', 'SUCCESS', 'FAILURE'];
 const TECH_LEVELS: readonly ('ALL' | TechnicalLogLevel)[] = ['ALL', 'INFO', 'WARN', 'ERROR'];
 const SECURITY_QUERY_KEYS = ['from', 'to', 'category', 'actorRole', 'outcome', 'action', 'q'] as const;

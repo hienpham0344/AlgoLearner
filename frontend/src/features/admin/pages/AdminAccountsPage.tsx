@@ -123,11 +123,14 @@ function LiveAccountRow({
     if (!account) return;
     const trimmed = reason.trim();
     if (!trimmed) return;
+    const trimmedEndsAt = endsAt.trim();
+    const endsAtUtc = trimmedEndsAt ? convertVnDateTimeLocalToUtcIso(trimmedEndsAt) : null;
+    if (trimmedEndsAt && !endsAtUtc) return;
     onAction({
       kind: 'suspend',
       id: account.id,
       reason: trimmed,
-      endsAt: endsAt ? new Date(`${endsAt}:00+07:00`).toISOString() : null,
+      endsAt: endsAtUtc,
     });
   };
 

@@ -32,6 +32,17 @@ import type {
 
 export const ADMIN_MOCK_STORAGE_KEY = 'algolearner_admin_mock_v1';
 
+export interface UpdateProblemJudgeConstraintsInput {
+  timeLimitMs: number;
+  memoryLimitMb: number;
+  reason: string;
+}
+
+const MIN_PROBLEM_TIME_LIMIT_MS = 100;
+const MAX_PROBLEM_TIME_LIMIT_MS = 30000;
+const MIN_PROBLEM_MEMORY_LIMIT_MB = 16;
+const MAX_PROBLEM_MEMORY_LIMIT_MB = 2048;
+
 type AdminMockStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 interface AdminMockStoreOptions {
@@ -714,7 +725,12 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
 
     for (const account of state.accounts) {
       const existing = account.violations.find((violation) => violation.requestId === requestId);
-      if (existing) return succeed({ violation: existing, account, deduplicated: true });
+      if (existing) {
+        if (existing.accountId !== accountId) {
+          return fail('Violation requestId already belongs to another account.');
+        }
+        return succeed({ violation: existing, account, deduplicated: true });
+      }
     }
 
     const reason = input.reason.trim();
@@ -778,7 +794,7 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
     if (!item) return fail('Content not found.');
 
     const updatedAt = now().toISOString();
-    const approvedStatus = publish ? 'PUBLISHED' : 'DRAFT';
+    const approvedStatus = publish || item.publicationStatus === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT';
     const updated: T = {
       ...item, reviewStatus: decision, reviewReason: reason, updatedAt,
       publicationStatus: decision === 'APPROVED' ? approvedStatus : item.publicationStatus,
@@ -855,6 +871,64 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
 
   function updateProblemPublication(id: string, input: PublicationUpdateInput) {
     return updatePublication(problemCollection(), id, input);
+  }
+
+  function updateProblemJudgeConstraints(
+    problemId: string,
+    input: UpdateProblemJudgeConstraintsInput,
+  ): AdminMutationResult<AdminProblemItem> {
+    if (
+      !Number.isInteger(input.timeLimitMs) ||
+      input.timeLimitMs < MIN_PROBLEM_TIME_LIMIT_MS ||
+      input.timeLimitMs > MAX_PROBLEM_TIME_LIMIT_MS
+    ) {
+      return fail('Time limit must be a whole number between 100 ms and 30,000 ms.');
+    }
+    if (
+      !Number.isInteger(input.memoryLimitMb) ||
+      input.memoryLimitMb < MIN_PROBLEM_MEMORY_LIMIT_MB ||
+      input.memoryLimitMb > MAX_PROBLEM_MEMORY_LIMIT_MB
+    ) {
+      return fail('Memory limit must be a whole number between 16 MB and 2,048 MB.');
+    }
+    const reason = input.reason.trim();
+    if (!reason) return fail(REASON_REQUIRED);
+    const problem = state.problems.find(({ id }) => id === problemId);
+    if (!problem) return fail('Content not found.');
+
+    const updatedAt = now().toISOString();
+    const updated: AdminProblemItem = {
+      ...problem,
+      timeLimitMs: input.timeLimitMs,
+      memoryLimitMb: input.memoryLimitMb,
+      updatedAt,
+    };
+    appendAuditLog(
+      { problems: replaceById(state.problems, updated) },
+      {
+        action: 'PROBLEM_JUDGE_CONSTRAINTS_UPDATED',
+        category: 'PUBLICATION',
+        targetType: 'PROBLEM',
+        targetId: problemId,
+        beforeState: {
+          timeLimitMs: problem.timeLimitMs,
+          memoryLimitMb: problem.memoryLimitMb,
+        },
+        afterState: {
+          timeLimitMs: updated.timeLimitMs,
+          memoryLimitMb: updated.memoryLimitMb,
+        },
+        reason,
+        metadata: {
+          previousTimeLimitMs: problem.timeLimitMs,
+          previousMemoryLimitMb: problem.memoryLimitMb,
+          timeLimitMs: updated.timeLimitMs,
+          memoryLimitMb: updated.memoryLimitMb,
+        },
+      },
+      updatedAt,
+    );
+    return succeed(updated);
   }
 
   function updateProblemReportStatus(id: string, input: UpdateProblemReportInput): AdminMutationResult<ProblemReportItem> {
@@ -962,7 +1036,7 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
     getAdminMockSnapshot, subscribeAdminMockStore, resetAdminMockStore,
     suspendAccount, unsuspendAccount, unlockAccount, deactivateAccount, reactivateAccount,
     confirmViolation, revokeViolation, reviewCourse, reviewProblem,
-    updateCoursePublication, updateProblemPublication, updateProblemReportStatus,
+    updateCoursePublication, updateProblemPublication, updateProblemJudgeConstraints, updateProblemReportStatus,
     toggleCodeLanguage, updateFileUploadPolicy, recordReportExport, getClassAnalyticsSnapshot,
   };
 }
@@ -973,7 +1047,7 @@ export const {
   getAdminMockSnapshot, subscribeAdminMockStore, resetAdminMockStore,
   suspendAccount, unsuspendAccount, unlockAccount, deactivateAccount, reactivateAccount,
   confirmViolation, revokeViolation, reviewCourse, reviewProblem,
-  updateCoursePublication, updateProblemPublication, updateProblemReportStatus,
+  updateCoursePublication, updateProblemPublication, updateProblemJudgeConstraints, updateProblemReportStatus,
   toggleCodeLanguage, updateFileUploadPolicy, recordReportExport, getClassAnalyticsSnapshot,
 } = defaultAdminMockStore;
 
