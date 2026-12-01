@@ -8,6 +8,8 @@ import com.algolearner.platform.notification.NotificationRepository;
 import jakarta.persistence.EntityManager;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -33,6 +35,78 @@ class ClassroomServiceTest {
     private final GradebookRepository gradebooks = mock(GradebookRepository.class);
     private final GradeSchemeRevisionRepository revisions = mock(GradeSchemeRevisionRepository.class);
     private final ClassroomService service = new ClassroomService(classrooms, memberships, requests, invitations, notifications, accounts, clock, pairLock, entityManager, mock(com.algolearner.platform.audit.AuditService.class), new AccountIdentityResolver(accounts), practices, gradebooks, revisions);
+
+    @Test
+    void ownerCanUnarchiveWithoutChangingClassroomDataOrJoinConfiguration() {
+        var owner = account(AccountRole.TEACHER);
+        var classroom = classroom(owner);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        classroom.setDescription("Retained classroom history");
+        classroom.setCodeExpiresAt(clock.instant().minusSeconds(60));
+        classroom.setCodeLocked(true);
+        classroom.setJoiningOpen(false);
+        classroom.setJoinMode(JoinMode.REQUIRE_APPROVAL);
+        when(accounts.findById(owner.getId())).thenReturn(Optional.of(owner));
+
+        service.unarchive(owner.getId(), classroom.getId());
+
+        assertThat(classroom.getStatus()).isEqualTo(ClassroomStatus.ACTIVE);
+        assertThat(classroom.getOwner()).isSameAs(owner);
+        assertThat(classroom.getName()).isEqualTo("A");
+        assertThat(classroom.getDescription()).isEqualTo("Retained classroom history");
+        assertThat(classroom.getClassCode()).isEqualTo("ABCDEFGH");
+        assertThat(classroom.getCodeExpiresAt()).isEqualTo(clock.instant().minusSeconds(60));
+        assertThat(classroom.isCodeLocked()).isTrue();
+        assertThat(classroom.isJoiningOpen()).isFalse();
+        assertThat(classroom.getJoinMode()).isEqualTo(JoinMode.REQUIRE_APPROVAL);
+        verify(entityManager).refresh(classroom, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        verifyNoInteractions(memberships, requests, invitations, notifications, practices, gradebooks, revisions);
+    }
+
+    @Test
+    void adminCanUnarchiveAndRepeatedRequestsRemainActive() {
+        var owner = account(AccountRole.TEACHER);
+        var admin = account(AccountRole.ADMIN);
+        var classroom = classroom(owner);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
+
+        service.unarchive(admin.getId(), classroom.getId());
+        service.unarchive(admin.getId(), classroom.getId());
+
+        assertThat(classroom.getStatus()).isEqualTo(ClassroomStatus.ACTIVE);
+        assertThat(classroom.getOwner()).isSameAs(owner);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountRole.class, names = {"STUDENT", "TEACHER"})
+    void nonOwnerCannotUnarchive(AccountRole role) {
+        var classroom = classroom(account(AccountRole.TEACHER));
+        var actor = account(role);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        when(accounts.findById(actor.getId())).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(() -> service.unarchive(actor.getId(), classroom.getId()))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo("FORBIDDEN_OPERATION");
+        assertThat(classroom.getStatus()).isEqualTo(ClassroomStatus.ARCHIVED);
+        verifyNoInteractions(memberships, requests, invitations, notifications);
+    }
+
+    @Test
+    void inactiveOwnerCannotUnarchive() {
+        var owner = account(AccountRole.TEACHER);
+        var classroom = classroom(owner);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        owner.setStatus(AccountStatus.SUSPENDED);
+        when(accounts.findById(owner.getId())).thenReturn(Optional.of(owner));
+
+        assertThatThrownBy(() -> service.unarchive(owner.getId(), classroom.getId()))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo("FORBIDDEN_OPERATION");
+        assertThat(classroom.getStatus()).isEqualTo(ClassroomStatus.ARCHIVED);
+        verifyNoInteractions(entityManager);
+    }
 
     @Test
     void invitationCreatesNotificationForInvitedStudent() {

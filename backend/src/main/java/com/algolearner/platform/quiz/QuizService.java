@@ -59,7 +59,7 @@ public class QuizService {
     }
     public QuizView publish(UUID actor,UUID classroom,UUID quizId) {
         owner(actor,classroom); var quiz=quiz(classroom,quizId,true);
-        if(!quiz.status.equals("DRAFT")) throw conflict("INVALID_QUIZ_TRANSITION");
+        if(!quiz.status.equals("DRAFT") && !quiz.status.equals("CLOSED")) throw conflict("INVALID_QUIZ_TRANSITION");
         jdbc.update("update tbl_quiz set status='PUBLISHED',updated_at=? where id=?",ts(now()),quizId);
         return view(quiz(classroom,quizId,false));
     }
