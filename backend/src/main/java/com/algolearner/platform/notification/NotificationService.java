@@ -40,7 +40,7 @@ public class NotificationService {
     }
 
     public PageResponse<NotificationDtos.InvitationNotificationView> myInvitations(UUID accountId, Pageable pageable) {
-        requireStudent(accountId);
+        requireActiveRecipient(accountId);
         var page = notifications.findByRecipientId(accountId, PageRequest.of(pageable.getPageNumber(),
                 Math.min(pageable.getPageSize(), 100), Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"))));
         var contexts = page.isEmpty() ? java.util.Map.<UUID, NotificationRepository.ClassroomContext>of()
@@ -59,7 +59,7 @@ public class NotificationService {
             UUID targetId = invitation != null ? invitation.getId()
                     : notification.getAnnouncementId() != null ? notification.getAnnouncementId()
                     : notification.getAssignmentId() != null ? notification.getAssignmentId() : notification.getGradebookResultId();
-            String actionUrl = classroomId == null ? null : "/classrooms/" + classroomId
+            String actionUrl = classroomId == null ? safeInternalActionUrl(notification.getLinkUrl()) : "/classrooms/" + classroomId
                     + ("ANNOUNCEMENT".equals(targetType) ? "/announcements/" + targetId
                     : "ASSIGNMENT".equals(targetType) ? "/assignments/" + targetId
                     : "GRADEBOOK".equals(targetType) ? "/gradebook" : "");
@@ -140,18 +140,53 @@ public class NotificationService {
 
     @Transactional
     public void markRead(UUID accountId, UUID notificationId) {
-        requireStudent(accountId);
+        requireActiveRecipient(accountId);
         var notification = notifications.findById(notificationId)
                 .filter(item -> item.getRecipient().getId().equals(accountId))
                 .orElseThrow(() -> new NotificationAccessException(HttpStatus.NOT_FOUND, "Notification not found"));
         if (notification.getReadAt() == null) notification.setReadAt(clock.instant());
     }
 
-    private void requireStudent(UUID accountId) {
+    @Transactional
+    public NotificationDtos.MarkAllReadResponse markAllRead(UUID accountId) {
+        requireActiveRecipient(accountId);
+        int updated = notifications.markAllReadByRecipientId(accountId, clock.instant());
+        return new NotificationDtos.MarkAllReadResponse(updated);
+    }
+
+    public NotificationDtos.UnreadCountResponse unreadCount(UUID accountId) {
+        requireActiveRecipient(accountId);
+        return new NotificationDtos.UnreadCountResponse(notifications.countByRecipientIdAndReadAtIsNull(accountId));
+    }
+
+    @Transactional
+    public boolean insertReminderIfAbsent(UUID recipientId, String type, String title, String message,
+                                          String linkUrl, @Nullable UUID assignmentId, String dedupeKey) {
+        return notifications.insertReminderIfAbsent(
+                UUID.randomUUID(),
+                recipientId,
+                type,
+                title,
+                message,
+                linkUrl,
+                assignmentId == null ? null : assignmentId.toString(),
+                dedupeKey,
+                clock.instant()) > 0;
+    }
+
+    private void requireActiveRecipient(UUID accountId) {
         var account = accounts.findById(accountId)
                 .orElseThrow(() -> new NotificationAccessException(HttpStatus.UNAUTHORIZED, "Account not found"));
-        if (account.getStatus() != AccountStatus.ACTIVE || account.getRole() != AccountRole.STUDENT)
-            throw new NotificationAccessException(HttpStatus.FORBIDDEN, "Only active Students may view invitations");
+        boolean allowedRole = account.getRole() == AccountRole.STUDENT || account.getRole() == AccountRole.TEACHER;
+        if (account.getStatus() != AccountStatus.ACTIVE || !allowedRole)
+            throw new NotificationAccessException(HttpStatus.FORBIDDEN, "Only active Students and Teachers may access notifications");
+    }
+
+    private static String safeInternalActionUrl(@Nullable String linkUrl) {
+        if (linkUrl == null) return null;
+        String trimmed = linkUrl.trim();
+        if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null;
+        return trimmed;
     }
 
     private static final class NotificationAccessException extends AppException {

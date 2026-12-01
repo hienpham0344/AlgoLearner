@@ -32,6 +32,8 @@ public class NotificationEntity extends BaseAuditableEntity {
     private String message;
     @Column(name = "link_url")
     private String linkUrl;
+    @Column(name = "dedupe_key", length = 128)
+    private String dedupeKey;
     @Column(nullable = false, length = 40) private String type;
     @Column(name = "read_at") private Instant readAt;
 }
