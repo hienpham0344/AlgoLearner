@@ -105,6 +105,40 @@ class QuizServiceUnitTest {
         verify(jdbc, never()).update(contains("delete from tbl_quiz"), any(), any());
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void ownerCanReopenClosedQuiz() throws Exception {
+        var owner = teacher();
+        var classroom = classroom(owner);
+        var quizId = UUID.randomUUID();
+        when(accounts.findById(owner.getId())).thenReturn(Optional.of(owner));
+        when(classrooms.lockReadable(classroom.getId())).thenReturn(classroom);
+        when(jdbc.query(contains("from tbl_quiz where id=?"), any(RowMapper.class), eq(quizId), eq(classroom.getId())))
+                .thenAnswer(inv -> {
+                    RowMapper<Object> rm = inv.getArgument(1);
+                    boolean locked = inv.<String>getArgument(0).endsWith(" for update");
+                    return List.of(rm.mapRow(quizResultSet(quizId, classroom.getId(), locked ? "CLOSED" : "PUBLISHED"), 0));
+                });
+
+        assertThat(service.publish(owner.getId(), classroom.getId(), quizId).status()).isEqualTo("PUBLISHED");
+        verify(jdbc).update(eq("update tbl_quiz set status='PUBLISHED',updated_at=? where id=?"),
+                eq(Timestamp.from(clock.instant())), eq(quizId));
+        verify(jdbc, never()).update(contains("tbl_quiz_attempt"), any(), any());
+    }
+
+    @Test
+    void cannotReopenQuizInArchivedClassroom() {
+        var owner = teacher();
+        var classroom = classroom(owner);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        when(accounts.findById(owner.getId())).thenReturn(Optional.of(owner));
+        when(classrooms.lockReadable(classroom.getId())).thenReturn(classroom);
+
+        assertThatThrownBy(() -> service.publish(owner.getId(), classroom.getId(), UUID.randomUUID()))
+                .isInstanceOf(AppException.class);
+        verifyNoInteractions(jdbc);
+    }
+
     private AccountEntity teacher() {
         var a = new AccountEntity();
         a.setId(UUID.randomUUID());

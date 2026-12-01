@@ -3,11 +3,14 @@ import { ClassroomInvitation } from '../types';
 import { Mail, Clock, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge, BadgeProps } from '@/components/ui/Badge';
+import { ClassroomLedgerSkeleton } from './ClassroomContentSkeletons';
 
 interface ClassroomInvitationsPanelProps {
   invitations: ClassroomInvitation[];
   isOwnerOrAdmin: boolean;
   isArchived: boolean;
+  pending?: boolean;
+  loading?: boolean;
   onRevokeInvitation: (invitationId: string) => void;
   onOpenInviteModal: () => void;
 }
@@ -16,6 +19,8 @@ export const ClassroomInvitationsPanel: React.FC<ClassroomInvitationsPanelProps>
   invitations,
   isOwnerOrAdmin,
   isArchived,
+  pending = false,
+  loading = false,
   onRevokeInvitation,
   onOpenInviteModal,
 }) => {
@@ -25,6 +30,7 @@ export const ClassroomInvitationsPanel: React.FC<ClassroomInvitationsPanelProps>
         month: 'short',
         day: 'numeric',
         year: 'numeric',
+        timeZone: 'Asia/Ho_Chi_Minh',
       }).format(new Date(iso));
     } catch {
       return iso;
@@ -61,6 +67,7 @@ export const ClassroomInvitationsPanel: React.FC<ClassroomInvitationsPanelProps>
           <Button
             size="sm"
             onClick={onOpenInviteModal}
+            disabled={pending || loading}
             className="text-xs bg-slate-900 text-white"
           >
             <Plus size={14} className="mr-1" aria-hidden="true" />
@@ -69,7 +76,7 @@ export const ClassroomInvitationsPanel: React.FC<ClassroomInvitationsPanelProps>
         )}
       </div>
 
-      {invitations.length === 0 ? (
+      {loading ? <ClassroomLedgerSkeleton message="Loading invitations…" /> : invitations.length === 0 ? (
         <div className="classroom-empty-state">
           <div className="classroom-empty-icon text-slate-500 bg-slate-100">
             <Mail size={22} />
@@ -119,6 +126,7 @@ export const ClassroomInvitationsPanel: React.FC<ClassroomInvitationsPanelProps>
                     variant="ghost"
                     size="sm"
                     onClick={() => onRevokeInvitation(invite.id)}
+                    disabled={pending}
                     className="text-xs text-rose-600 hover:bg-rose-50 h-8"
                     title="Revoke invitation"
                     aria-label={`Revoke invitation for ${invite.studentEmail}`}

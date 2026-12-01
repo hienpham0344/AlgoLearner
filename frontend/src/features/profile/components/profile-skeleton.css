@@ -1,0 +1,41 @@
+/* The pending state uses the real folder, field and preview layout classes. */
+.profile-pending-viewport { height: auto; }
+.profile-pending-panel.folder-panel { position: relative; }
+.profile-pending-avatar.folder-avatar-circle { cursor: default; }
+.profile-pending-input {
+  --profile-field-border-width: 1px;
+  --profile-field-padding-inline: 13px;
+  --profile-field-padding-block: 11px;
+  position: relative;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.profile-pending-input :is(input, textarea) {
+  display: block;
+  border-width: var(--profile-field-border-width);
+  padding-inline: var(--profile-field-padding-inline);
+}
+.profile-pending-input textarea { padding-block: var(--profile-field-padding-block); }
+.profile-pending-input .profile-pending-input-value {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--profile-field-border-width) + var(--profile-field-padding-inline));
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.profile-pending-input .profile-pending-input-value--bio {
+  top: calc(var(--profile-field-border-width) + var(--profile-field-padding-block));
+  transform: none;
+  line-height: 1.55;
+}
+/* Keep the following statistics in place for ordinary one- and two-line bios. */
+.identity-bio-area {
+  font-size: 13.5px;
+  line-height: 1.5;
+  min-block-size: 2lh;
+}
+.profile-pending-count { display: inline-block; width: 1ch; }
+.profile-pending-switch { position: absolute; inset: 0; display: grid; align-items: center; background: #e6e7e1; border-radius: inherit; }
+.profile-skeleton .profile-value-skeleton--avatar { display: block; width: 100%; height: 100%; border-radius: inherit; }
+/* Keep existing copy legible on the shared paper surface. */
+.profile-skeleton :is(.folder-editorial-description, .folder-pane-subtitle, .folder-avatar-hint, .folder-char-count, .identity-stat-label) { color: #62665f; }

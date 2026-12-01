@@ -13,8 +13,8 @@ export const AuthField = ({ id, label, type = 'text', message, hint, labelAction
   const [visible, setVisible] = useState(false);
   const isPassword = type === 'password';
   return (
-    <div className="auth-field">
-      <div className="auth-field-heading"><label htmlFor={id}>{label}</label>{labelAction}</div>
+    <div className={`auth-field${labelAction ? ' auth-field--with-action' : ''}`}>
+      <label className="auth-field-label" htmlFor={id}>{label}</label>
       <div className="auth-input-wrap">
         <input {...props} id={id} type={isPassword && visible && !props.disabled ? 'text' : type} aria-invalid={Boolean(message) || props['aria-invalid']} aria-describedby={message ? `${id}-message` : hint ? `${id}-hint` : props['aria-describedby']} className={`auth-input${isPassword ? ' auth-input-password' : ''}`} />
         {isPassword && (
@@ -23,6 +23,7 @@ export const AuthField = ({ id, label, type = 'text', message, hint, labelAction
           </button>
         )}
       </div>
+      {labelAction && <div className="auth-field-action">{labelAction}</div>}
       {message && <p className="auth-field-message" id={`${id}-message`}>{message}</p>}
       {!message && hint && <p className="auth-field-hint" id={`${id}-hint`}>{hint}</p>}
     </div>

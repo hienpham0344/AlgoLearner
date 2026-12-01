@@ -6,13 +6,17 @@ import { Button } from '@/components/ui/Button';
 interface DirectAddStudentModalProps {
   isOpen: boolean;
   students: DemoPersona[];
+  pending?: boolean;
+  errorMessage?: string;
   onClose: () => void;
-  onDirectAdd: (usernameOrEmail: string) => void;
+  onDirectAdd: (usernameOrEmail: string) => void | boolean | Promise<void | boolean>;
 }
 
 export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
   isOpen,
   students,
+  pending = false,
+  errorMessage,
   onClose,
   onDirectAdd,
 }) => {
@@ -21,11 +25,14 @@ export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
   );
   const [customInput, setCustomInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const busy = pending || saving;
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     const identifier = customInput.trim() || selectedIdentifier;
     if (!identifier) {
@@ -34,10 +41,13 @@ export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
     }
 
     try {
-      onDirectAdd(identifier);
-      onClose();
+      setSaving(true);
+      const result = await onDirectAdd(identifier);
+      if (result !== false) onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to add student.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -65,6 +75,7 @@ export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
           </div>
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
             className="classroom-modal-close"
             aria-label="Close dialog"
@@ -73,20 +84,21 @@ export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
           </button>
         </div>
 
-        {error && (
-          <div className="p-3 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
+        {(error || errorMessage) && (
+          <div role="alert" className="p-3 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
             <ShieldAlert size={15} className="shrink-0" />
-            <span>{error}</span>
+            <span>{error || errorMessage}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
+          {students.length > 0 && <><div className="space-y-1.5">
             <label htmlFor="quick-student-select" className="text-xs font-bold text-slate-800 uppercase tracking-wide">
               Select Registered Student
             </label>
             <select
               id="quick-student-select"
+              disabled={busy}
               value={selectedIdentifier}
               onChange={e => {
                 setSelectedIdentifier(e.target.value);
@@ -106,7 +118,7 @@ export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
             <div className="flex-grow border-t border-slate-200" />
             <span className="flex-shrink mx-3 text-slate-400 text-[11px] font-mono">OR TYPE MANUALLY</span>
             <div className="flex-grow border-t border-slate-200" />
-          </div>
+          </div></>}
 
           <div className="space-y-1.5">
             <label htmlFor="manual-student-input" className="text-xs font-bold text-slate-800 uppercase tracking-wide">
@@ -115,6 +127,7 @@ export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
             <input
               id="manual-student-input"
               type="text"
+              disabled={busy}
               placeholder="e.g. maria_garcia or alex.chen@student.algolearn.edu"
               value={customInput}
               onChange={e => setCustomInput(e.target.value)}
@@ -123,10 +136,10 @@ export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
           </div>
 
           <div className="classroom-modal-footer">
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" className="bg-slate-900 text-white">
+            <Button type="submit" size="sm" disabled={busy} isLoading={busy} className="bg-slate-900 text-white">
               Enroll Student
             </Button>
           </div>

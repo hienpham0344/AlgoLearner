@@ -32,7 +32,7 @@ export function getWorkspaceNavItems(
     return [
       { label: 'Dashboard', href: '/dashboard', iconKey: 'dashboard', isCurrent: isOnDashboard },
       { label: 'My classes', href: '/teacher/classrooms', iconKey: 'classes', isCurrent: isClassroomsRoute },
-      { label: 'Assignments', href: '/teacher/assignments', iconKey: 'assignments', isCurrent: pathname === '/teacher/assignments' },
+      { label: 'Assessments', href: '/teacher/assessments', iconKey: 'assignments', isCurrent: pathname === '/teacher/assessments' || pathname === '/teacher/assignments' },
       { label: 'Review queue', href: '/teacher/review-queue', iconKey: 'review', isCurrent: pathname === '/teacher/review-queue' },
     ];
   }

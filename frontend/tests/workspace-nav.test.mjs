@@ -40,3 +40,15 @@ test('teacher and admin taskbars exclude Notifications, Profile, Class lessons a
   const adminMap = Object.fromEntries(adminClassrooms.map((item) => [item.label, item]));
   assert.equal(adminMap['Classrooms'].isCurrent, true);
 });
+
+
+test('teacher Assessments navigation is canonical and active for both hub routes', () => {
+  for (const path of ['/teacher/assessments', '/teacher/assignments', '/dashboard']) {
+    const items = getWorkspaceNavItems('TEACHER', path);
+    const assessments = items.find(item => item.label === 'Assessments');
+    assert.ok(assessments);
+    assert.equal(assessments.href, '/teacher/assessments');
+    assert.equal(assessments.isCurrent, path !== '/dashboard');
+    assert.equal(items.some(item => item.label === 'Assignments'), false);
+  }
+});

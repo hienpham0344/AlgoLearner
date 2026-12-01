@@ -7,7 +7,7 @@ import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { DashboardSkeleton } from '../components/DashboardSkeleton';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 import {
   dashboardApi,
   dashboardKeys,
@@ -16,9 +16,10 @@ import {
 } from '../api/dashboardApi';
 import { InteractiveCourseBackground } from '../components/InteractiveCourseBackground';
 import { readStoredClassrooms, readStoredPersona } from '@/features/classroom/mock/useClassroomStore';
-import { getClassroomLessonSummary, getLessonCountForClassroom } from '@/features/classroom/lessons/mock/lessonMockStore';
+import { getClassroomLessonSummary } from '@/features/classroom/lessons/mock/lessonMockStore';
 import '../styles/dashboard.css';
 import '../styles/role-dashboard.css';
+import '../styles/dashboard-loading.css';
 
 const DISPLAY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -91,33 +92,78 @@ const formatNumber = (value: number): string => {
   return String(value);
 };
 
-function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardResponse; firstName: string; isDemo: boolean }) {
-  const statsByClassId = new Map(data.classroomStatistics.items.map(stat => [stat.classroomId, stat]));
-  const classNameById = new Map(data.classrooms.items.map(cls => [cls.classroomId, cls.name]));
+function PendingAssignmentRow() {
+  return <div className="dashboard-timeline" aria-hidden="true">
+    <div className="dashboard-timeline-item">
+      <span className="dashboard-timeline-date"><strong><LoadingValue width="2ch" /></strong><span><LoadingValue width="3ch" /></span></span>
+      <div className="dashboard-timeline-axis"><span className="dashboard-timeline-node" /></div>
+      <div className="dashboard-timeline-body">
+        <div className="dashboard-timeline-head"><strong className="dashboard-timeline-title"><LoadingValue width="20ch" /></strong></div>
+        <p className="dashboard-timeline-meta"><span><LoadingValue width="18ch" /></span><span><LoadingValue width="10ch" /></span></p>
+      </div>
+    </div>
+  </div>;
+}
 
-  const totalActiveStudents = data.classroomStatistics.items.reduce(
+function PendingClassRow() {
+  return <div className="dashboard-class-list" aria-hidden="true"><div className="dashboard-class-row">
+    <div className="dashboard-class-main">
+      <div className="dashboard-class-header"><strong><LoadingValue width="18ch" /></strong><span className="dashboard-class-code"><LoadingValue width="10ch" /></span></div>
+      <span className="dashboard-class-next"><LoadingValue width="24ch" /></span>
+    </div>
+  </div></div>;
+}
+
+function PendingLedgerRow() {
+  return <div className="role-ledger-list" aria-hidden="true"><div className="role-ledger-row">
+    <div className="role-ledger-main">
+      <div className="role-ledger-head"><strong><LoadingValue width="20ch" /></strong></div>
+      <p className="role-ledger-meta"><span><LoadingValue width="16ch" /></span><span><LoadingValue width="10ch" /></span></p>
+    </div>
+  </div></div>;
+}
+
+function PendingNotificationRow() {
+  return <div className="dashboard-notification-list" aria-hidden="true"><div className="dashboard-notification-row">
+    <span className="dashboard-notification-indicator" />
+    <div className="dashboard-notification-body"><div className="dashboard-notification-head"><strong><LoadingValue width="20ch" /></strong></div></div>
+  </div></div>;
+}
+
+function TeacherWorkspace({ data, firstName, isDemo }: { data?: TeacherDashboardResponse; firstName: string; isDemo: boolean }) {
+  const pending = !data;
+  const classrooms = data?.classrooms.items ?? [];
+  const classroomStatistics = data?.classroomStatistics.items ?? [];
+  const assignments = data?.openOrUpcomingAssignments.items ?? [];
+  const ungradedSubmissions = data?.ungradedSubmissions.items ?? [];
+  const recentSubmissions = data?.recentSubmissions.items ?? [];
+  const notifications = data?.recentNotifications.items ?? [];
+  const statsByClassId = new Map(classroomStatistics.map(stat => [stat.classroomId, stat]));
+  const classNameById = new Map(classrooms.map(cls => [cls.classroomId, cls.name]));
+
+  const totalActiveStudents = classroomStatistics.reduce(
     (sum, item) => sum + item.activeStudentCount,
     0,
   );
-  const totalUngraded = data.classroomStatistics.items.reduce(
+  const totalUngraded = classroomStatistics.reduce(
     (sum, item) => sum + item.ungradedWorkCount,
     0,
   );
-  const totalPublishedAssignments = data.classroomStatistics.items.reduce(
+  const totalPublishedAssignments = classroomStatistics.reduce(
     (sum, item) => sum + item.publishedAssignmentCount,
     0,
   );
-  const totalPublishedQuizzes = data.classroomStatistics.items.reduce(
+  const totalPublishedQuizzes = classroomStatistics.reduce(
     (sum, item) => sum + item.publishedQuizCount,
     0,
   );
 
-  const sortedAssignments = [...data.openOrUpcomingAssignments.items].sort(
+  const sortedAssignments = [...assignments].sort(
     (a, b) => Date.parse(a.effectiveDueAt) - Date.parse(b.effectiveDueAt),
   );
 
   return (
-    <>
+    <div className={pending ? "dashboard-loading" : undefined} role={pending ? "status" : undefined} aria-busy={pending || undefined} aria-label={pending ? "Loading teacher dashboard" : undefined}>
       <div className="dashboard-intro">
         <div>
           <span className="dashboard-eyebrow">YOUR TEACHING SPACE</span>
@@ -143,13 +189,13 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
                   INSTRUCTOR WORKSPACE · ACTIVE TERM
                 </span>
                 <h3>
-                  {data.classrooms.totalElements}{' '}
-                  {data.classrooms.totalElements === 1 ? 'active class' : 'active classes'}
+                  {pending ? <LoadingValue width="1ch" /> : data.classrooms.totalElements}{' '}
+                  {data?.classrooms.totalElements === 1 ? 'active class' : 'active classes'}
                 </h3>
                 <p>
-                  {totalActiveStudents}{' '}
+                  {pending ? <LoadingValue width="1ch" /> : totalActiveStudents}{' '}
                   {totalActiveStudents === 1 ? 'enrolled student' : 'enrolled students'} ·{' '}
-                  {totalUngraded} awaiting review
+                  {pending ? <LoadingValue width="1ch" /> : totalUngraded} awaiting review
                 </p>
                 <div className="dashboard-learning-actions">
                   <Link className="dashboard-learning-action" to="/teacher/classrooms">
@@ -170,12 +216,12 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
                 <span className="dashboard-eyebrow">02 / PLANNING</span>
                 <h2 id="teacher-assignments-title">Open & upcoming assignments</h2>
               </div>
-              <Link to="/teacher/assignments" className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-4">
-                Manage assignments →
+              <Link to="/teacher/assessments" className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-4">
+                Manage assessments →
               </Link>
             </div>
 
-            {sortedAssignments.length ? (
+            {pending ? <PendingAssignmentRow /> : sortedAssignments.length ? (
               <div className="dashboard-timeline" role="list">
                 {sortedAssignments.map(assignment => {
                   const urgency = getDeadlineUrgency(assignment.effectiveDueAt);
@@ -215,7 +261,7 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
               <div className="dashboard-empty dashboard-empty-line">
                 <div>
                   <strong>No open or upcoming assignments.</strong>
-                  <p>Published assignments for your active classrooms will appear here once connected.</p>
+                  <p>Published assignments for your active classrooms will appear here.</p>
                 </div>
               </div>
             )}
@@ -233,9 +279,9 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
               </Link>
             </div>
 
-            {data.classrooms.items.length ? (
+            {pending ? <PendingClassRow /> : classrooms.length ? (
               <div className="dashboard-class-list">
-                {data.classrooms.items.map(classroom => {
+                {classrooms.map(classroom => {
                   const stat = statsByClassId.get(classroom.classroomId);
                   const totalPublished = stat
                     ? stat.publishedAssignmentCount + stat.publishedQuizCount
@@ -317,9 +363,9 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
               </Link>
             </div>
 
-            {data.ungradedSubmissions.items.length || data.recentSubmissions.items.length ? (
+            {pending ? <PendingLedgerRow /> : ungradedSubmissions.length || recentSubmissions.length ? (
               <div className="role-ledger-list" role="list">
-                {data.ungradedSubmissions.items.map(item => (
+                {ungradedSubmissions.map(item => (
                   <div className="role-ledger-row" key={`ungraded-${item.submissionId}`} role="listitem">
                     <div className="role-ledger-main">
                       <div className="role-ledger-head">
@@ -339,10 +385,10 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
                   </div>
                 ))}
 
-                {data.recentSubmissions.items
+                {recentSubmissions
                   .filter(
                     recent =>
-                      !data.ungradedSubmissions.items.some(
+                      !ungradedSubmissions.some(
                         ungraded => ungraded.submissionId === recent.submissionId,
                       ),
                   )
@@ -385,23 +431,23 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
 
             <div className="dashboard-practice-studio">
               <div className="dashboard-streak-block">
-                <strong className="dashboard-streak-number">{formatNumber(totalUngraded)}</strong>
+                <strong className="dashboard-streak-number">{pending ? <LoadingValue width="2ch" /> : formatNumber(totalUngraded)}</strong>
                 <span className="dashboard-streak-label">to review</span>
               </div>
 
               <div className="dashboard-solved-row">
                 <span className="dashboard-solved-label">Students</span>
-                <strong className="dashboard-solved-value">{totalActiveStudents}</strong>
+                <strong className="dashboard-solved-value">{pending ? <LoadingValue width="2ch" /> : totalActiveStudents}</strong>
               </div>
 
               <div className="dashboard-solved-row">
                 <span className="dashboard-solved-label">Assignments</span>
-                <strong className="dashboard-solved-value">{totalPublishedAssignments}</strong>
+                <strong className="dashboard-solved-value">{pending ? <LoadingValue width="2ch" /> : totalPublishedAssignments}</strong>
               </div>
 
               <div className="dashboard-solved-row">
                 <span className="dashboard-solved-label">Quizzes</span>
-                <strong className="dashboard-solved-value">{totalPublishedQuizzes}</strong>
+                <strong className="dashboard-solved-value">{pending ? <LoadingValue width="2ch" /> : totalPublishedQuizzes}</strong>
               </div>
 
               <div className="dashboard-difficulty-block">
@@ -412,11 +458,11 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
                 <div className="role-kv-list">
                   <div className="role-kv-row">
                     <span>Courses</span>
-                    <strong>{data.pendingContributions.courseCount}</strong>
+                    <strong>{pending ? <LoadingValue width="2ch" /> : data.pendingContributions.courseCount}</strong>
                   </div>
                   <div className="role-kv-row">
                     <span>Problems</span>
-                    <strong>{data.pendingContributions.problemCount}</strong>
+                    <strong>{pending ? <LoadingValue width="2ch" /> : data.pendingContributions.problemCount}</strong>
                   </div>
                 </div>
                 <p>Public courses, coding practice, and content moderation data are not connected yet.</p>
@@ -430,9 +476,9 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
               <h2 id="teacher-notifications-title">Recent updates</h2>
             </div>
 
-            {data.recentNotifications.items.length ? (
+            {pending ? <PendingNotificationRow /> : notifications.length ? (
               <div className="dashboard-notification-list" role="list">
-                {data.recentNotifications.items.map(notification => {
+                {notifications.map(notification => {
                   const isUnread = notification.readAt === null;
                   return (
                     <div
@@ -467,39 +513,46 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data: TeacherDashboardR
           </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 }
 
-function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
+function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
+  const pending = !data;
+  const charts = data?.charts.items ?? [];
+  const recentActivities = data?.recentActivities.items ?? [];
+  const importantAuditEvents = data?.importantAuditEvents.items ?? [];
+  const configurationShortcuts = data?.configurationShortcuts ?? [];
   const [activeBarIndex, setActiveBarIndex] = useState<number | null>(null);
 
   const maxSubmissions = Math.max(
     1,
-    ...data.charts.items.map(item => item.officialSubmissionCount),
+    ...charts.map(item => item.officialSubmissionCount),
   );
 
   const activeBar =
-    activeBarIndex !== null ? (data.charts.items[activeBarIndex] ?? null) : null;
+    activeBarIndex !== null ? (charts[activeBarIndex] ?? null) : null;
 
   const totalFlaggedAccounts =
-    data.accountModeration.lockedAccountCount
+    data ? data.accountModeration.lockedAccountCount
     + data.accountModeration.suspendedAccountCount
-    + data.accountModeration.confirmedViolationAccountCount;
+    + data.accountModeration.confirmedViolationAccountCount : undefined;
 
   const activeAccountPercent =
-    data.totals.studentCount > 0
-      ? Math.max(
+    data && totalFlaggedAccounts !== undefined
+      ? data.totals.studentCount > 0
+        ? Math.max(
           0,
           Math.min(
             100,
             Math.round(((data.totals.studentCount - totalFlaggedAccounts) / data.totals.studentCount) * 100),
           ),
         )
-      : 100;
+        : 100
+      : undefined;
 
   return (
-    <>
+    <div className={pending ? "dashboard-loading" : undefined} role={pending ? "status" : undefined} aria-busy={pending || undefined} aria-label={pending ? "Loading admin dashboard" : undefined}>
       <div className="dashboard-intro">
         <div>
           <span className="dashboard-eyebrow">SYSTEM OVERVIEW</span>
@@ -524,24 +577,24 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
                 <span className="dashboard-learning-label">
                   SYSTEM OVERVIEW · PLATFORM STATUS
                 </span>
-                <h3>{data.totals.officialSubmissionCount.toLocaleString('en-US')} submissions</h3>
+                <h3>{pending ? <LoadingValue width="3ch" /> : data.totals.officialSubmissionCount.toLocaleString('en-US')} submissions</h3>
                 <p>
-                  {data.totals.studentCount} students · {data.totals.teacherCount} teachers ·{' '}
-                  {data.totals.classroomCount} classes
+                  {pending ? <LoadingValue width="2ch" /> : data.totals.studentCount} students · {pending ? <LoadingValue width="2ch" /> : data.totals.teacherCount} teachers ·{' '}
+                  {pending ? <LoadingValue width="2ch" /> : data.totals.classroomCount} classes
                 </p>
                 <div className="dashboard-progress-info">
                   <span>Account health</span>
-                  <strong>{activeAccountPercent}%</strong>
+                  <strong>{pending ? <LoadingValue width="3ch" /> : `${activeAccountPercent}%`}</strong>
                 </div>
                 <div
                   className="dashboard-progress-track"
-                  role="progressbar"
+                  role={pending ? undefined : "progressbar"}
                   aria-label="Account health ratio"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
+                  aria-valuemin={pending ? undefined : 0}
+                  aria-valuemax={pending ? undefined : 100}
                   aria-valuenow={activeAccountPercent}
                 >
-                  <span style={{ width: `${activeAccountPercent}%` }} />
+                  <span style={{ width: activeAccountPercent === undefined ? undefined : `${activeAccountPercent}%` }} />
                 </div>
                 <Link className="dashboard-learning-action" to="/admin/submissions">
                   Inspect activity <ArrowRight size={15} aria-hidden="true" />
@@ -570,23 +623,23 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
             <div className="role-chart-studio">
               <div className="role-chart-header">
                 <span>
-                  {formatShortDate(data.charts.from)} – {formatShortDate(data.charts.to)} · UTC+7
+                  {pending ? <LoadingValue width="22ch" /> : <>{formatShortDate(data.charts.from)} – {formatShortDate(data.charts.to)}</>} · UTC+7
                 </span>
                 <strong aria-live="polite">
-                  {activeBar
+                  {pending ? <LoadingValue width="18ch" /> : activeBar
                     ? `${formatShortDate(activeBar.startsAt)} · ${activeBar.officialSubmissionCount} submissions`
-                    : `Peak: ${maxSubmissions} / ${data.charts.interval}`}
+                    : `Peak: ${maxSubmissions} / ${data?.charts.interval}`}
                 </strong>
               </div>
 
-              {data.charts.items.length ? (
+              {pending ? <div className="role-chart-bars" aria-hidden="true"><LoadingValue width="100%" /></div> : charts.length ? (
                 <div
                   className="role-chart-bars"
                   role="group"
                   aria-label="Official submissions by period"
                   data-has-active={activeBarIndex !== null}
                 >
-                  {data.charts.items.map((item, idx) => {
+                  {charts.map((item, idx) => {
                     const heightPct = Math.max(
                       6,
                       Math.round((item.officialSubmissionCount / maxSubmissions) * 100),
@@ -629,9 +682,9 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
               </Link>
             </div>
 
-            {data.recentActivities.items.length ? (
+            {pending ? <PendingLedgerRow /> : recentActivities.length ? (
               <div className="role-ledger-list" role="list">
-                {data.recentActivities.items.map(item => (
+                {recentActivities.map(item => (
                   <div className="role-ledger-row" key={item.eventId} role="listitem">
                     <div className="role-ledger-main">
                       <div className="role-ledger-head">
@@ -670,9 +723,9 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
               </Link>
             </div>
 
-            {data.importantAuditEvents.items.length ? (
+            {pending ? <PendingLedgerRow /> : importantAuditEvents.length ? (
               <div className="role-ledger-list" role="list">
-                {data.importantAuditEvents.items.map(item => (
+                {importantAuditEvents.map(item => (
                   <div className="role-ledger-row" key={item.auditId} role="listitem">
                     <div className="role-ledger-main">
                       <div className="role-ledger-head">
@@ -718,7 +771,7 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
             <div className="dashboard-practice-studio">
               <div className="dashboard-streak-block">
                 <strong className="dashboard-streak-number">
-                  {formatNumber(totalFlaggedAccounts)}
+                  {totalFlaggedAccounts === undefined ? <LoadingValue width="2ch" /> : formatNumber(totalFlaggedAccounts)}
                 </strong>
                 <span className="dashboard-streak-label">flagged</span>
               </div>
@@ -726,21 +779,21 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
               <div className="dashboard-solved-row">
                 <span className="dashboard-solved-label">Locked</span>
                 <strong className="dashboard-solved-value">
-                  {data.accountModeration.lockedAccountCount}
+                  {pending ? <LoadingValue width="2ch" /> : data.accountModeration.lockedAccountCount}
                 </strong>
               </div>
 
               <div className="dashboard-solved-row">
                 <span className="dashboard-solved-label">Suspended</span>
                 <strong className="dashboard-solved-value">
-                  {data.accountModeration.suspendedAccountCount}
+                  {pending ? <LoadingValue width="2ch" /> : data.accountModeration.suspendedAccountCount}
                 </strong>
               </div>
 
               <div className="dashboard-solved-row">
                 <span className="dashboard-solved-label">Violations</span>
                 <strong className="dashboard-solved-value">
-                  {data.accountModeration.confirmedViolationAccountCount}
+                  {pending ? <LoadingValue width="2ch" /> : data.accountModeration.confirmedViolationAccountCount}
                 </strong>
               </div>
 
@@ -752,16 +805,16 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
                 <div className="role-kv-list">
                   <div className="role-kv-row">
                     <span>Public courses</span>
-                    <strong>{data.totals.publicCourseCount}</strong>
+                    <strong>{pending ? <LoadingValue width="2ch" /> : data.totals.publicCourseCount}</strong>
                   </div>
                   <div className="role-kv-row">
                     <span>Practice problems</span>
-                    <strong>{data.totals.publicProblemCount}</strong>
+                    <strong>{pending ? <LoadingValue width="2ch" /> : data.totals.publicProblemCount}</strong>
                   </div>
                   <div className="role-kv-row">
                     <span>Pending review</span>
                     <strong>
-                      {data.pendingTeacherContributions.courseCount
+                      {pending ? <LoadingValue width="2ch" /> : data.pendingTeacherContributions.courseCount
                         + data.pendingTeacherContributions.problemCount}
                     </strong>
                   </div>
@@ -777,9 +830,9 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
               <h2 id="admin-config-title">System settings</h2>
             </div>
 
-            {data.configurationShortcuts.length ? (
+            {pending ? <PendingNotificationRow /> : configurationShortcuts.length ? (
               <div className="dashboard-notification-list" role="list">
-                {data.configurationShortcuts.map(item => (
+                {configurationShortcuts.map(item => (
                   <div className="dashboard-notification-row" key={item.code} role="listitem">
                     <span className="dashboard-notification-indicator" data-unread="true" aria-hidden="true" />
                     <div className="dashboard-notification-body">
@@ -803,7 +856,7 @@ function AdminWorkspace({ data }: { data: AdminDashboardResponse }) {
           </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -868,7 +921,7 @@ export function RoleDashboardPage({ role }: { role: 'TEACHER' | 'ADMIN' }) {
                   classroomId: c.id,
                   name: c.name,
                   activeStudentCount: c.members.filter(m => m.status === 'ACTIVE').length,
-                  publishedAssignmentCount: getLessonCountForClassroom(c.id, 'TEACHER'),
+                  publishedAssignmentCount: c.stats?.assignmentsCount ?? 0,
                   publishedQuizCount: c.stats?.quizzesCount ?? 0,
                   ungradedWorkCount: teacherQuery.data.classroomStatistics.items.find(
                     s => s.classroomId === c.id,
@@ -885,7 +938,7 @@ export function RoleDashboardPage({ role }: { role: 'TEACHER' | 'ADMIN' }) {
   return (
     <WorkspaceLayout role={role} unreadCount={unreadCount} displayNameOverride={displayName}>
       {query.isPending ? (
-        <DashboardSkeleton role={role} />
+        role === 'TEACHER' ? <TeacherWorkspace firstName={firstName} isDemo={isDemo} /> : <AdminWorkspace />
       ) : query.isError ? (
         <div className="dashboard-fetch-state" role="alert">
           <span className="dashboard-eyebrow">{role} WORKSPACE</span>

@@ -37,3 +37,7 @@ Nguồn: SRS ver 1.1 mục 4.5, [LessonController](../../backend/src/main/java/c
 - Archive giữ lịch sử và chặn truy cập mới qua item liên kết; restore trở về trạng thái trước archive. Xóa vật lý chỉ dành cho bài chưa phát sinh tiến độ/bài nộp cần giữ. `GET /progress` trả trực tiếp `PageResponse<StudentProgressView>` theo đúng quy ước chung (`{ success, data: { items, pagination }, timestamp }`).
 
 Lỗi thường gặp: `400` body/rule/fileId sai hoặc không thể xóa vì lịch sử cần giữ (`CANNOT_HARD_DELETE_LESSON`), `401` chưa xác thực, `403` không đúng chủ lớp/thành viên hoặc trạng thái không cho phép, `404` lesson/item/file không thuộc phạm vi, `409` khi Quiz đã gắn với Lesson khác hoặc file đang được tham chiếu, `503` storage/scanner không sẵn sàng.
+
+### Quick status actions
+
+Danh sách lesson của Teacher trong lớp đang hoạt động có nút Publish (`DRAFT`), Archive (`PUBLISHED`) hoặc Restore (`ARCHIVED`), kèm popup xác nhận trước mỗi request. Restore khôi phục trạng thái trước khi lưu trữ; lesson từng published sẽ trở lại `PUBLISHED`. Hủy popup không đổi trạng thái; lỗi được hiển thị trong popup để thử lại.

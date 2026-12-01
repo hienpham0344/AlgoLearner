@@ -5,6 +5,7 @@ import com.algolearner.platform.auth.AccountRepository;
 import com.algolearner.platform.auth.AccountStatus;
 import com.algolearner.platform.classroom.ClassroomEntity;
 import com.algolearner.platform.classroom.ClassroomMembershipRepository;
+import com.algolearner.platform.classroom.ClassroomMembershipEntity;
 import com.algolearner.platform.classroom.ClassroomRepository;
 import com.algolearner.platform.classroom.ClassroomStatus;
 import com.algolearner.platform.classroom.MembershipStatus;
@@ -25,6 +26,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @Profile("!mock")
@@ -45,6 +47,8 @@ public class AssignmentService {
     private final Clock clock;
 
     private final AssignmentRevisionRepository revisions;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AssignmentParticipationPolicy participation;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -100,7 +104,24 @@ public class AssignmentService {
             );
         }
 
-        return list.stream().map(a -> toSummaryView(a, accountId, isOwner)).toList();
+        var now = clock.instant();
+        Map<UUID, List<AssignmentAttemptEntity>> historyByAssignment = new HashMap<>();
+        Map<UUID, AssignmentParticipationPolicy.Allowance> allowances = new HashMap<>();
+        Map<UUID, AssignmentEvaluationHistory.Evaluation> publishedById = new HashMap<>();
+        if (!isOwner) {
+            var startedIds = list.stream().filter(a -> a.getStartTime() == null || !now.isBefore(a.getStartTime()))
+                    .map(AssignmentEntity::getId).toList();
+            if (!startedIds.isEmpty()) {
+                var history = attempts.findByAssignmentIdInAndStudentIdOrderByAttemptNumberDesc(startedIds, accountId);
+                historyByAssignment.putAll(history.stream().collect(Collectors.groupingBy(attempt -> attempt.getAssignment().getId())));
+                if (participation != null) allowances.putAll(participation.allowances(startedIds, accountId));
+                publishedById.putAll(publishedEvaluations(history));
+            }
+        }
+        return list.stream().map(a -> toSummaryView(a, isOwner, now,
+                historyByAssignment.getOrDefault(a.getId(), List.of()),
+                allowances.getOrDefault(a.getId(), new AssignmentParticipationPolicy.Allowance(0, 0, Instant.EPOCH)),
+                publishedById)).toList();
     }
 
     @Transactional
@@ -250,7 +271,7 @@ public class AssignmentService {
         }
         assignment.setStatus(assignment.getStartTime() != null && clock.instant().isBefore(assignment.getStartTime())
                 ? AssignmentStatus.SCHEDULED : AssignmentStatus.PUBLISHED);
-        var saved = assignments.save(assignment);
+        var saved = assignments.saveAndFlush(assignment);
         if (saved.getStatus() == AssignmentStatus.PUBLISHED) notifyPublished(saved);
         return toDetailView(saved, accountId, true);
     }
@@ -258,18 +279,10 @@ public class AssignmentService {
     private void notifyPublished(AssignmentEntity saved) {
         UUID classroomId = saved.getClassroom().getId();
         var activeMembers = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE);
-        for (var member : activeMembers) {
-            notifications.notifyStudent(
-                    member.getStudent(),
-                    "ASSIGNMENT_PUBLISHED",
-                    "New assignment: " + saved.getTitle(),
-                    saved.getTitle(),
-                    "/classrooms/" + classroomId + "/assignments/" + saved.getId(),
-                    null,
-                    saved.getId()
-            );
-        }
-
+        notifications.notifyStudents(activeMembers.stream()
+                        .map(ClassroomMembershipEntity::getStudent).toList(),
+                "ASSIGNMENT_PUBLISHED", "New assignment: " + saved.getTitle(), saved.getTitle(),
+                "/classrooms/" + classroomId + "/assignments/" + saved.getId(), null, saved.getId());
     }
 
     @Transactional
@@ -362,6 +375,9 @@ public class AssignmentService {
 
         // Clone questions & options
         var srcQuestions = questions.findByAssignmentIdOrderByDisplayOrderAsc(src.getId());
+        var optionsByQuestion = batchOptionsByQuestion(srcQuestions);
+        var qCopies = new ArrayList<AssignmentQuestionEntity>();
+        var optCopies = new ArrayList<AssignmentQuestionOptionEntity>();
         for (var sq : srcQuestions) {
             var qCopy = AssignmentQuestionEntity.builder()
                     .id(UUID.randomUUID())
@@ -379,21 +395,23 @@ public class AssignmentService {
                     .codeContentSnapshot(sq.getCodeContentSnapshot()).questionWeight(sq.getQuestionWeight())
                     .codeCaseWeights(sq.getCodeCaseWeights()==null?null:List.copyOf(sq.getCodeCaseWeights()))
                     .build();
-            var savedQCopy = questions.save(qCopy);
+            qCopies.add(qCopy);
 
-            var srcOptions = options.findByQuestionIdOrderByDisplayOrderAsc(sq.getId());
+            var srcOptions = optionsByQuestion.getOrDefault(sq.getId(), List.of());
             for (var opt : srcOptions) {
                 var optCopy = AssignmentQuestionOptionEntity.builder()
                         .id(UUID.randomUUID())
-                        .question(savedQCopy)
+                        .question(qCopy)
                         .content(opt.getContent())
                         .isCorrect(opt.isCorrect())
                         .displayOrder(opt.getDisplayOrder())
                         .build();
-                options.save(optCopy);
+                optCopies.add(optCopy);
             }
         }
 
+        if (!qCopies.isEmpty()) questions.saveAll(qCopies);
+        if (!optCopies.isEmpty()) options.saveAll(optCopies);
         return toDetailView(savedCopy, accountId, true);
     }
 
@@ -1068,8 +1086,10 @@ public class AssignmentService {
 
     private AssignmentEntity lockedAssignment(UUID assignmentId, UUID classroomId) {
         if (classroomService != null) classroomService.lockReadable(classroomId);
-        return assignments.findForUpdate(assignmentId, classroomId)
+        var assignment = assignments.findForUpdate(assignmentId, classroomId)
                 .orElseThrow(() -> new ApiException(ErrorCode.ASSIGNMENT_NOT_FOUND));
+        if (entityManager != null) entityManager.refresh(assignment, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        return assignment;
     }
 
     private void requireStarted(AssignmentEntity assignment) {
@@ -1133,8 +1153,10 @@ public class AssignmentService {
     }
 
     private String captureSnapshot(AssignmentEntity assignment) {
-        var frozen = questions.findByAssignmentIdOrderByDisplayOrderAsc(assignment.getId()).stream().map(q -> {
-            var frozenOptions = options.findByQuestionIdOrderByDisplayOrderAsc(q.getId()).stream()
+        var questionEntities = questions.findByAssignmentIdOrderByDisplayOrderAsc(assignment.getId());
+        var optionsByQuestion = batchOptionsByQuestion(questionEntities);
+        var frozen = questionEntities.stream().map(q -> {
+            var frozenOptions = optionsByQuestion.getOrDefault(q.getId(), List.of()).stream()
                     .map(o -> new AssignmentSnapshotPolicy.Option(o.getId(), o.getContent(), o.isCorrect(), o.getDisplayOrder())).toList();
             return new AssignmentSnapshotPolicy.Question(q.getId(), q.getQuestionType(), q.getTitle(), q.getPrompt(),
                     q.getPoints(), q.getGradingPolicy(), q.getEssayFormat(), q.getExplanation(), q.getCodeTemplate(),
@@ -1188,12 +1210,20 @@ public class AssignmentService {
         }
     }
 
-    private BigDecimal publishedBestScore(AssignmentEntity assignment, List<AssignmentAttemptEntity> history) {
+    private Map<UUID, AssignmentEvaluationHistory.Evaluation> publishedEvaluations(List<AssignmentAttemptEntity> history) {
+        if (evaluations == null) return Map.of();
+        var evaluationIds = history.stream().map(AssignmentAttemptEntity::getPublishedEvaluationId)
+                .filter(Objects::nonNull).distinct().toList();
+        return evaluationIds.isEmpty() ? Map.of() : evaluations.publishedBatch(evaluationIds);
+    }
+
+    private BigDecimal publishedBestScore(AssignmentEntity assignment, List<AssignmentAttemptEntity> history,
+                                         Map<UUID, AssignmentEvaluationHistory.Evaluation> publishedById) {
         BigDecimal best=null, bestMaximum=null;
         for(var attempt:history) {
             BigDecimal score;
             if(attempt.getPublishedEvaluationId()!=null && evaluations!=null) {
-                var evaluation=evaluations.published(attempt.getId(),attempt.getPublishedEvaluationId());
+                var evaluation=publishedById.get(attempt.getPublishedEvaluationId());
                 score=evaluation!=null && evaluation.complete()?evaluation.finalScore():null;
             } else score=attempt.getCurrentEvaluationId()==null && assignment.isGradePublished()?attempt.getFinalScore():null;
             if(score==null || attempt.getStatus()==AttemptStatus.IN_PROGRESS || attempt.getStatus()==AttemptStatus.TIMED_OUT)continue;
@@ -1208,19 +1238,19 @@ public class AssignmentService {
         return best;
     }
 
-    private AssignmentDtos.AssignmentSummaryView toSummaryView(AssignmentEntity a, UUID accountId, boolean isOwner) {
-        if (!isOwner && a.getStartTime() != null && clock.instant().isBefore(a.getStartTime())) {
+    private AssignmentDtos.AssignmentSummaryView toSummaryView(AssignmentEntity a, boolean isOwner, Instant now,
+            List<AssignmentAttemptEntity> history, AssignmentParticipationPolicy.Allowance allowance,
+            Map<UUID, AssignmentEvaluationHistory.Evaluation> publishedById) {
+        if (!isOwner && a.getStartTime() != null && now.isBefore(a.getStartTime())) {
             return new AssignmentDtos.AssignmentSummaryView(a.getId(), a.getClassroom().getId(), a.getTitle(), null,
                     a.getStatus(), a.getStartTime(), null, null, null, null, null, null, null);
         }
         Integer myRemaining = null;
         BigDecimal myBest = null;
         if (!isOwner) {
-            var history = attempts.findByAssignmentIdAndStudentIdOrderByAttemptNumberDesc(a.getId(), accountId);
             long used = history.stream().filter(t -> t.getSubmittedAt() != null).count();
-            var allowance = participation == null ? new AssignmentParticipationPolicy.Allowance(0,0,Instant.EPOCH) : participation.allowance(a.getId(),accountId);
             myRemaining = a.getMaxAttempts() > 0 ? (int)Math.max(0,(long)a.getMaxAttempts()+allowance.extra()+allowance.baseline()-used) : 999;
-            myBest = publishedBestScore(a,history);
+            myBest = publishedBestScore(a, history, publishedById);
         }
 
         return new AssignmentDtos.AssignmentSummaryView(
@@ -1233,24 +1263,27 @@ public class AssignmentService {
     private AssignmentDtos.AssignmentDetailView toDetailView(AssignmentEntity a, UUID accountId, boolean isOwner) {
         Integer myRemaining = null;
         BigDecimal myBest = null;
+        var history = isOwner ? List.<AssignmentAttemptEntity>of()
+                : attempts.findByAssignmentIdAndStudentIdOrderByAttemptNumberDesc(a.getId(), accountId);
         if (!isOwner) {
-            var history = attempts.findByAssignmentIdAndStudentIdOrderByAttemptNumberDesc(a.getId(), accountId);
             long used = history.stream().filter(t -> t.getSubmittedAt() != null).count();
             var allowance = participation == null ? new AssignmentParticipationPolicy.Allowance(0,0,Instant.EPOCH) : participation.allowance(a.getId(),accountId);
             myRemaining = a.getMaxAttempts() > 0 ? (int)Math.max(0,(long)a.getMaxAttempts()+allowance.extra()+allowance.baseline()-used) : 999;
-            myBest = publishedBestScore(a,history);
+            myBest = publishedBestScore(a, history, publishedEvaluations(history));
         }
 
         boolean canSeeAnswers = isOwner || (a.getViewAnswersMode() == ViewAnswersMode.ALWAYS);
-        var qViews = questions.findByAssignmentIdOrderByDisplayOrderAsc(a.getId()).stream()
-                .map(q -> toQuestionView(q, canSeeAnswers, isOwner))
-                .toList();
-
+        List<AssignmentDtos.QuestionView> qViews;
         if(!isOwner && revisions!=null && a.getPublishedRevisionId()!=null) {
             var revision=revisions.findById(a.getPublishedRevisionId()).orElseThrow(()->new IllegalStateException("Published revision is missing"));
-            var submitted=attempts.findByAssignmentIdAndStudentIdOrderByAttemptNumberDesc(a.getId(),accountId).stream()
+            var submitted=history.stream()
                     .map(AssignmentAttemptEntity::getSubmittedAt).filter(Objects::nonNull).findFirst().orElse(null);
             qViews=snapshotQuestionViews(AssignmentAttemptEntity.builder().revisionSnapshot(revision.getContent()).submittedAt(submitted).build(),a,false);
+        } else {
+            var questionEntities = questions.findByAssignmentIdOrderByDisplayOrderAsc(a.getId());
+            var optionsByQuestion = batchOptionsByQuestion(questionEntities);
+            qViews = questionEntities.stream().map(q -> toQuestionView(q, canSeeAnswers, isOwner,
+                    optionsByQuestion.getOrDefault(q.getId(), List.of()))).toList();
         }
         return new AssignmentDtos.AssignmentDetailView(
                 a.getId(), a.getClassroom().getId(), a.getTitle(), a.getDescription(), a.getType(), a.getStatus(),
@@ -1262,8 +1295,19 @@ public class AssignmentService {
         );
     }
 
+    private Map<UUID, List<AssignmentQuestionOptionEntity>> batchOptionsByQuestion(List<AssignmentQuestionEntity> questionEntities) {
+        if (questionEntities.isEmpty()) return Map.of();
+        return options.findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(
+                        questionEntities.stream().map(AssignmentQuestionEntity::getId).toList()).stream()
+                .collect(Collectors.groupingBy(option -> option.getQuestion().getId()));
+    }
+
     private AssignmentDtos.QuestionView toQuestionView(AssignmentQuestionEntity q, boolean canSeeAnswers, boolean isOwner) {
-        var qOpts = options.findByQuestionIdOrderByDisplayOrderAsc(q.getId());
+        return toQuestionView(q, canSeeAnswers, isOwner, options.findByQuestionIdOrderByDisplayOrderAsc(q.getId()));
+    }
+
+    private AssignmentDtos.QuestionView toQuestionView(AssignmentQuestionEntity q, boolean canSeeAnswers, boolean isOwner,
+                                                    List<AssignmentQuestionOptionEntity> qOpts) {
         var optViews = qOpts.stream().map(o ->
                 new AssignmentDtos.OptionView(o.getId(), o.getContent(), canSeeAnswers ? o.isCorrect() : null)
         ).toList();

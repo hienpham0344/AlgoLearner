@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { installBackendFixture } from './backendFixture';
 
 const base = process.env.E2E_BASE_URL || 'http://127.0.0.1:3100';
 const screenshotDir =
@@ -234,17 +235,6 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     await expect(historyDialog.getByText('Partial credit for logic').first()).toBeVisible();
     await historyDialog.getByRole('button', { name: 'Close gradebook history drawer' }).click();
 
-    // 6. Verify TeacherSubmissionsPage & TeacherQuizResultsPage both mount the unified slide-over cleanly
-    await page.goto(`${base}/teacher/classrooms/demo-class-1/assignments/asgn-1/submissions`);
-    await page.getByRole('button', { name: 'Override' }).first().click();
-    await expect(page.getByRole('dialog').getByText('Assignment Override Studio (Raw Pts)')).toBeVisible();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
-
-    await page.goto(`${base}/teacher/classrooms/demo-class-1/quizzes/quiz-1/results`);
-    await page.getByRole('button', { name: 'Grade' }).first().click();
-    await expect(page.getByRole('dialog').getByText('Quiz Override Studio (0–100%)')).toBeVisible();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
-
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/teacher/classrooms/demo-class-1/gradebook`);
     await expect(page.getByRole('heading', { name: 'Gradebook' })).toBeVisible();
@@ -254,6 +244,322 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     });
     await assertNoHorizontalOverflow(page);
     await assertWcagClean(page);
+  });
+
+  test('post-merge classroom overview navigation + TeacherSubmissionsPage & TeacherQuizResultsPage unified override drawers', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installBackendFixture(page);
+
+    const headers = { 'x-algolearner-source': 'backend' };
+    const nowIso = new Date().toISOString();
+    const env = (data: unknown) => ({ success: true, data, timestamp: nowIso });
+    const pageOf = (items: unknown[]) => ({
+      items,
+      pagination: {
+        page: 0,
+        size: 20,
+        totalElements: items.length,
+        totalPages: items.length ? 1 : 0,
+        isFirst: true,
+        isLast: true,
+      },
+    });
+
+    const evalHistory: Array<Record<string, unknown>> = [
+      {
+        id: 'ev-1',
+        kind: 'AUTO',
+        autoScore: 84,
+        manualScore: null,
+        overriddenScore: null,
+        finalScore: 84,
+        complete: true,
+        reason: 'Auto judge suite',
+        parts: null,
+        actorId: null,
+        createdAt: nowIso,
+      },
+    ];
+    let currentAssignmentScore = 84;
+    let currentQuizScore = 85;
+    const quizOverrides: Array<Record<string, unknown>> = [];
+
+    await page.route('**/api/v1/classrooms/**', async route => {
+      const url = new URL(route.request().url());
+      const path = url.pathname;
+      const method = route.request().method();
+
+      if (path === '/api/v1/classrooms/demo-class-1') {
+        return route.fulfill({
+          headers,
+          json: env({
+            id: 'demo-class-1',
+            name: 'Algorithms & Data Structures',
+            description: 'Unified classroom shell',
+            status: 'ACTIVE',
+            classCode: 'ALGO42',
+            codeExpiresAt: null,
+            codeLocked: false,
+            joiningOpen: true,
+            joinMode: 'OPEN',
+            ownerId: 'test-teacher',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          }),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/lessons') {
+        return route.fulfill({ headers, json: env(pageOf([])) });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/announcements') {
+        return route.fulfill({ headers, json: env(pageOf([])) });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/members') {
+        return route.fulfill({ headers, json: env(pageOf([])) });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/join-requests') {
+        return route.fulfill({ headers, json: env(pageOf([])) });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/assignments') {
+        return route.fulfill({
+          headers,
+          json: env([
+            {
+              id: 'asgn-1',
+              classroomId: 'demo-class-1',
+              title: 'Sorting Lab — Merge & Quick',
+              type: 'CODING',
+              status: 'PUBLISHED',
+              maxAttempts: 3,
+              createdAt: nowIso,
+            },
+          ]),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/assignments/asgn-1') {
+        return route.fulfill({
+          headers,
+          json: env({
+            id: 'asgn-1',
+            classroomId: 'demo-class-1',
+            title: 'Sorting Lab — Merge & Quick',
+            description: 'Sorting lab',
+            type: 'CODING',
+            status: 'PUBLISHED',
+            allowLateSubmission: true,
+            timeExpiredAction: 'AUTO_SUBMIT',
+            maxAttempts: 3,
+            scoringPolicy: 'BEST',
+            shuffleQuestions: false,
+            shuffleAnswers: false,
+            gradePublishMode: 'IMMEDIATE',
+            isGradePublished: true,
+            viewAnswersMode: 'AFTER_SUBMIT',
+            codeFeedbackLevel: 'FULL',
+            questions: [{ id: 'q-1', type: 'CODING', prompt: 'Sort array', points: 100 }],
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          }),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/assignments/asgn-1/submissions') {
+        return route.fulfill({
+          headers,
+          json: env([
+            {
+              id: 'att-asgn-1',
+              assignmentId: 'asgn-1',
+              studentId: 'test-student',
+              studentName: 'learner',
+              attemptNumber: 1,
+              status: 'GRADED',
+              submittedAt: nowIso,
+              isLate: false,
+              autoScore: 84,
+              manualScore: null,
+              overriddenScore: currentAssignmentScore === 84 ? null : currentAssignmentScore,
+              finalScore: currentAssignmentScore,
+              answers: [],
+            },
+          ]),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/assignments/asgn-1/submissions/att-asgn-1/evaluations') {
+        return route.fulfill({ headers, json: env(evalHistory) });
+      }
+      if (
+        path === '/api/v1/classrooms/demo-class-1/assignments/asgn-1/submissions/att-asgn-1/override-grade' &&
+        method === 'POST'
+      ) {
+        const body = route.request().postDataJSON() as { overriddenScore: number; reason: string };
+        currentAssignmentScore = body.overriddenScore;
+        evalHistory.push({
+          id: `ev-${evalHistory.length + 1}`,
+          kind: 'OVERRIDE',
+          autoScore: 84,
+          manualScore: null,
+          overriddenScore: body.overriddenScore,
+          finalScore: body.overriddenScore,
+          complete: true,
+          reason: body.reason,
+          parts: null,
+          actorId: 'test-teacher',
+          createdAt: new Date().toISOString(),
+        });
+        return route.fulfill({
+          headers,
+          json: env({ attemptId: 'att-asgn-1', finalScore: currentAssignmentScore }),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/quizzes') {
+        return route.fulfill({
+          headers,
+          json: env([
+            {
+              id: 'quiz-1',
+              classroomId: 'demo-class-1',
+              title: 'Complexity & Recurrences Quiz',
+              status: 'PUBLISHED',
+              graded: true,
+              opensAt: nowIso,
+              closesAt: null,
+              durationSeconds: 1800,
+              maxAttempts: 2,
+              allowLate: false,
+              releasePolicy: 'MANUAL',
+            },
+          ]),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/quizzes/quiz-1') {
+        return route.fulfill({
+          headers,
+          json: env({
+            id: 'quiz-1',
+            classroomId: 'demo-class-1',
+            title: 'Complexity & Recurrences Quiz',
+            status: 'PUBLISHED',
+            graded: true,
+            opensAt: nowIso,
+            closesAt: null,
+            durationSeconds: 1800,
+            maxAttempts: 2,
+            allowLate: false,
+            releasePolicy: 'MANUAL',
+          }),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/quizzes/quiz-1/authoring') {
+        return route.fulfill({
+          headers,
+          json: env({
+            title: 'Complexity & Recurrences Quiz',
+            graded: true,
+            opensAt: nowIso,
+            closesAt: null,
+            durationSeconds: 1800,
+            maxAttempts: 2,
+            allowLate: false,
+            shuffleQuestions: false,
+            shuffleAnswers: false,
+            releasePolicy: 'MANUAL',
+            timeoutMode: 'AUTO_SUBMIT',
+            questions: [],
+            showCorrectAnswers: true,
+            showExplanations: true,
+            passingScore: 50,
+          }),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/quizzes/quiz-1/attempts') {
+        return route.fulfill({
+          headers,
+          json: env(
+            pageOf([
+              {
+                id: 'att-quiz-1',
+                studentId: 'test-student',
+                status: 'SUBMITTED',
+                serverTime: nowIso,
+                startedAt: nowIso,
+                cutoffAt: null,
+                submittedAt: nowIso,
+                late: false,
+                score: currentQuizScore,
+                questions: [],
+                answers: [],
+              },
+            ]),
+          ),
+        });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/quizzes/quiz-1/students/test-student/grade-overrides') {
+        if (method === 'GET') {
+          return route.fulfill({ headers, json: env(quizOverrides) });
+        }
+        const body = route.request().postDataJSON() as { score: number; reason: string };
+        const entry = {
+          id: String(quizOverrides.length + 1),
+          actorId: 'test-teacher',
+          originalScore: currentQuizScore,
+          finalScore: body.score,
+          reason: body.reason,
+          createdAt: new Date().toISOString(),
+        };
+        currentQuizScore = body.score;
+        quizOverrides.unshift(entry);
+        return route.fulfill({ headers, json: env(entry) });
+      }
+      if (path === '/api/v1/classrooms/demo-class-1/gradebook/me') {
+        return route.fulfill({
+          headers,
+          json: env({ items: [], overall: null, overallStatus: null }),
+        });
+      }
+      return route.fulfill({ status: 404, headers, json: { success: false, message: 'Not mocked' } });
+    });
+
+    // Verify ClassroomTeacherOverview exposes Gradebook & Overrides link cleanly
+    await page.goto(`${base}/login`);
+    await page.evaluate(() => localStorage.setItem('algolearner_token', 'fixture-teacher'));
+    await page.goto(`${base}/teacher/classrooms/demo-class-1`);
+    await expect(page.getByRole('link', { name: /Gradebook & Overrides/i })).toHaveAttribute(
+      'href',
+      '/teacher/classrooms/demo-class-1/gradebook',
+    );
+
+    // Verify TeacherSubmissionsPage mounts unified Assignment Override Drawer
+    await page.goto(`${base}/teacher/classrooms/demo-class-1/assignments/asgn-1/submissions`);
+    await page.getByRole('button', { name: 'Override' }).first().click();
+    const drawer = page.getByRole('dialog');
+    await expect(drawer.getByText('Assignment Override Studio (Raw Pts)')).toBeVisible();
+    await drawer.getByLabel(/Override raw score/i).fill('95');
+    await drawer.getByRole('button', { name: 'Partial credit for logic' }).click();
+    await drawer.getByRole('button', { name: 'Save override' }).click();
+    await expect(drawer.getByText(/Assignment score updated to 95 pts/)).toBeVisible();
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+    await assertWcagClean(page);
+
+    // Verify TeacherQuizResultsPage mounts unified Quiz Override Drawer
+    await page.goto(`${base}/teacher/classrooms/demo-class-1/quizzes/quiz-1/results`);
+    await page.getByRole('button', { name: 'Grade' }).first().click();
+    await expect(drawer.getByText('Quiz Override Studio (0–100%)')).toBeVisible();
+    await drawer.getByLabel(/Override percentage/i).fill('91.5');
+    await drawer.getByRole('button', { name: 'Clarified rubric tolerance' }).click();
+    await drawer.getByRole('button', { name: 'Save override' }).click();
+    await expect(drawer.getByText(/Quiz score updated to 91\.5%/)).toBeVisible();
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+    await assertWcagClean(page);
+
+    // Verify ClassroomStudentOverview exposes My grades link cleanly
+    await page.evaluate(() => localStorage.setItem('algolearner_token', 'fixture-student'));
+    await page.goto(`${base}/student/classrooms/demo-class-1`);
+    await expect(page.getByRole('link', { name: 'My grades' })).toHaveAttribute(
+      'href',
+      '/student/classrooms/demo-class-1/gradebook',
+    );
   });
 });
 

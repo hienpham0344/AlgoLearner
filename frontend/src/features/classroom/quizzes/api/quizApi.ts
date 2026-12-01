@@ -379,6 +379,12 @@ export const quizApi = {
     return paginateArray(mapped, page, size);
   },
 
+  // The backend returns the entire classroom list; the hub filters across all items.
+  listAll: async (classroomId: string, signal?: AbortSignal): Promise<QuizView[]> => {
+    const res = await apiClient.get<ApiResponse<BackendQuizView[]>>(base(classroomId), { signal });
+    return (unwrap(res.data) || []).map(item => toQuizView(item, null));
+  },
+
   // Teacher & Student: Read quiz details (+ authoring config for Teacher owner)
   get: async (classroomId: string, quizId: string, signal?: AbortSignal): Promise<QuizView> => {
     const res = await apiClient.get<ApiResponse<BackendQuizView>>(

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { classroomHref, normalizeClassroomSearch, resolveClassroomSection } from '../navigation/classroomNavigation';
 
 /**
  * Smart router for generic /classrooms, /classrooms/:id, and /classrooms/:id/announcements/:announcementId entrypoints.
@@ -9,7 +10,7 @@ import { useAuth } from '@/hooks/useAuth';
  * 2. Authenticated user's role (user.role from AuthContext)
  * 3. Default fallback: 'teacher'
  */
-export const ClassroomRouterPage: React.FC<{ section?: 'gradebook' }> = ({ section }) => {
+export const ClassroomRouterPage: React.FC<{ section?: 'gradebook' }> = ({ section: routeSection }) => {
   const { id, announcementId } = useParams<{ id?: string; announcementId?: string }>();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
@@ -20,30 +21,28 @@ export const ClassroomRouterPage: React.FC<{ section?: 'gradebook' }> = ({ secti
       ? queryRole
       : user?.role || 'TEACHER';
 
-  let rolePrefix = 'teacher';
-  if (effectiveRole === 'ADMIN') {
-    rolePrefix = 'admin';
-  } else if (effectiveRole === 'STUDENT') {
-    rolePrefix = 'student';
-  }
-
   const nextParams = new URLSearchParams(searchParams);
   nextParams.delete('role');
   if (announcementId) {
     nextParams.set('tab', 'announcements');
     nextParams.set('announcementId', announcementId);
   }
-  const queryString = nextParams.toString();
-
-  let baseDestination = id
-    ? `/${rolePrefix}/classrooms/${encodeURIComponent(id)}`
-    : `/${rolePrefix}/classrooms`;
-
-  if (id && section === 'gradebook' && rolePrefix !== 'admin') {
-    baseDestination = `${baseDestination}/gradebook`;
+  const pathname = `/${effectiveRole.toLowerCase()}/classrooms`;
+  if (id && routeSection === 'gradebook') {
+    const query = nextParams.toString();
+    const baseGradebook =
+      effectiveRole === 'ADMIN'
+        ? `${pathname}/${encodeURIComponent(id)}`
+        : `${pathname}/${encodeURIComponent(id)}/gradebook`;
+    return <Navigate to={`${baseGradebook}${query ? `?${query}` : ''}`} replace />;
   }
 
-  const destination = queryString ? `${baseDestination}?${queryString}` : baseDestination;
+  const section = resolveClassroomSection({ pathname, search: nextParams, role: effectiveRole });
+  const params = normalizeClassroomSearch({ pathname, search: nextParams, role: effectiveRole, section });
+  const query = params.toString();
+  const destination = id
+    ? classroomHref({ role: effectiveRole, classId: id, section, search: params })
+    : `${pathname}${query ? `?${query}` : ''}`;
 
   return <Navigate to={destination} replace />;
 };

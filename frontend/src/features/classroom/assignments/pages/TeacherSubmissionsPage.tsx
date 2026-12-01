@@ -1,21 +1,25 @@
-import React, { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { assignmentApi } from '../api/assignmentApi';
+import { assignmentKeys } from '../api/assignmentKeys';
+import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
+import React, { useEffect, useState } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   RefreshCw,
   AlertTriangle,
   CheckCircle2,
   Search,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
+import { classroomHref } from '@/features/classroom/navigation/classroomNavigation';
 import { GradeOverrideSheet } from '@/features/classroom/gradebook/components/GradeOverrideSheet';
 import '@/features/classroom/gradebook/styles/gradebook-student-override.css';
 import type { UnifiedOverrideTarget } from '@/features/classroom/gradebook/types';
-import { useAuth } from '@/hooks/useAuth';
 import { useAssignmentDetail } from '../hooks/useAssignments';
 import {
-  useTeacherSubmissions,
   useGradeEssay,
   useRejudgeAssignment,
   useGrantAttempts,
@@ -34,10 +38,30 @@ import { assignmentError } from '../api/assignmentApi';
 
 export const TeacherSubmissionsPage: React.FC = () => {
   const { id: classId = '', assignmentId = '' } = useParams<{ id: string; assignmentId: string }>();
-  const { user } = useAuth();
+  const { data: assignment } = useAssignmentDetail(classId, assignmentId, { enabled: false });
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const preview = searchParams.get('preview') === 'student';
+  const href = classroomHref({ role: 'TEACHER', classId, section: 'assignments' });
+  useEffect(() => {
+    if (preview) navigate(`${href}/${encodeURIComponent(assignmentId)}?preview=student`, { replace: true });
+  }, [preview, href, assignmentId, navigate]);
+  // Do not mount submission queries or management mutations while redirecting preview.
+  return preview ? null : <ClassroomShell classId={classId} role="TEACHER" level="detail" section="assignments" breadcrumbChild={assignment ? `${assignment.title} — Submissions` : 'Submissions'}>
+    {model => <TeacherSubmissionsContent classId={classId} assignmentId={assignmentId} model={model} />}
+  </ClassroomShell>;
+};
 
-  const { data: assignment } = useAssignmentDetail(classId, assignmentId);
-  const { data: submissions = [], isLoading } = useTeacherSubmissions(classId, assignmentId);
+function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: string; assignmentId: string; model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const enabled = model.canAccess && source.assessmentSupported;
+  const { data: assignment } = useAssignmentDetail(classId, assignmentId, { enabled });
+  const { data: submissions = [], isLoading: submissionsLoading } = useQuery({
+    queryKey: assignmentKeys.submissions(classId, assignmentId),
+    queryFn: ({ signal }) => assignmentApi.getSubmissions(classId, assignmentId, signal),
+    enabled: Boolean(classId && assignmentId) && enabled,
+    staleTime: 15_000,
+  });
 
   const gradeEssayMutation = useGradeEssay(classId, assignmentId);
   const rejudgeMutation = useRejudgeAssignment(classId, assignmentId);
@@ -122,30 +146,15 @@ export const TeacherSubmissionsPage: React.FC = () => {
     }
   };
 
-  const layoutPersona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    email: user?.email || '',
-    role: 'TEACHER' as const,
-  };
+  const isLoading = model.isLoading || submissionsLoading;
+  if (!source.assessmentSupported && !model.isLoading) return <p role="status" className="text-sm text-slate-600">Assignments are unavailable in demo mode.</p>;
 
   return (
-    <ClassroomLayout
-      role="TEACHER"
-      persona={layoutPersona}
-      breadcrumbChild={assignment ? `${assignment.title} — Submissions` : 'Submissions'}
-    >
+    <>
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Navigation & Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <Link
-              to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignmentId)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 mb-2"
-            >
-              <ArrowLeft size={14} /> Back to Assignment
-            </Link>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               Submissions & Gradebook
             </h1>
@@ -198,21 +207,16 @@ export const TeacherSubmissionsPage: React.FC = () => {
           </div>
 
           <span className="text-xs font-bold text-slate-500">
-            Total submissions: {submissions.length}
+            Total submissions: {isLoading ? <AssignmentPendingValue className="w-8" /> : submissions.length}
           </span>
         </div>
 
         {/* Submissions Table */}
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-          {isLoading ? (
-            <div className="p-12 text-center text-xs text-slate-500">Loading student submissions...</div>
-          ) : filteredSubmissions.length === 0 ? (
-            <div className="p-12 text-center text-xs text-slate-500">
-              No submissions found for this assignment.
-            </div>
-          ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
+              <table className="w-full min-w-[960px] table-fixed text-left text-xs border-collapse" aria-busy={isLoading}>
+                <caption className="sr-only">{isLoading ? 'Loading student submissions…' : 'Student submissions'}</caption>
+                <colgroup><col className="w-[16%]" /><col className="w-[8%]" /><col className="w-[16%]" /><col className="w-[12%]" /><col className="w-[9%]" /><col className="w-[9%]" /><col className="w-[9%]" /><col className="w-[21%]" /></colgroup>
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
                     <th className="py-3.5 px-4">Student</th>
@@ -226,7 +230,11 @@ export const TeacherSubmissionsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredSubmissions.map((sub) => {
+                  {isLoading ? [0, 1, 2].map(row => (
+                    <tr key={row} aria-hidden="true">
+                      {[0, 1, 2, 3, 4, 5, 6, 7].map(cell => <td key={cell} className="py-3.5 px-4"><AssignmentPendingValue className="w-full" /></td>)}
+                    </tr>
+                  )) : filteredSubmissions.length === 0 ? <tr><td colSpan={8} className="p-12 text-center text-slate-500">No submissions found for this assignment.</td></tr> : filteredSubmissions.map((sub) => {
                     const studentDisplay = sub.studentName || 'Student';
 
                     return (
@@ -341,7 +349,6 @@ export const TeacherSubmissionsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          )}
         </div>
 
         {/* Grade Essay Modal */}
@@ -391,6 +398,6 @@ export const TeacherSubmissionsPage: React.FC = () => {
           isLoading={rejudgeMutation.isPending}
         />
       </div>
-    </ClassroomLayout>
+    </>
   );
-};
+}

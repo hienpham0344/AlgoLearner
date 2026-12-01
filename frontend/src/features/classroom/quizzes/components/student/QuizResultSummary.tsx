@@ -1,10 +1,12 @@
 import React from 'react';
 import { Award, CheckCircle2, XCircle, AlertCircle, HelpCircle } from 'lucide-react';
 import type { AttemptView, QuizResult, QuizKind } from '../../types';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 
 interface QuizResultSummaryProps {
-  quizTitle: string;
-  quizKind: QuizKind;
+  quizTitle?: string;
+  quizKind?: QuizKind;
+  loading?: boolean;
   attempt?: AttemptView | null;
   result?: QuizResult | null;
   className?: string;
@@ -16,6 +18,7 @@ export const QuizResultSummary: React.FC<QuizResultSummaryProps> = ({
   attempt,
   result,
   className = '',
+  loading = false,
 }) => {
   // Check if scores are available (released by teacher or auto-published)
   const scoreAvailable =
@@ -32,9 +35,16 @@ export const QuizResultSummary: React.FC<QuizResultSummaryProps> = ({
     <div className={`space-y-6 ${className}`}>
       {/* Top Banner Card */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs text-center sm:p-8">
-        <h2 className="text-xl font-bold text-slate-900">{quizTitle}</h2>
+        <h2 className="text-xl font-bold text-slate-900" aria-hidden={loading || undefined}>{quizTitle ?? <LoadingValue width="65%" />}</h2>
 
-        {quizKind === 'GRADED' ? (
+        {loading ? (
+          <div className="mt-6 flex flex-col items-center" role="status">
+            <span className="sr-only">Loading quiz results…</span>
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-100 mb-3"><LoadingValue width="4ch" /></div>
+            <p className="text-4xl font-extrabold text-slate-900 tracking-tight"><LoadingValue width="5ch" /></p>
+            <div className="mt-3 text-xs"><LoadingValue width="16ch" /></div>
+          </div>
+        ) : quizKind === 'GRADED' ? (
           scoreAvailable ? (
             <div className="mt-6 flex flex-col items-center">
               <div className="flex h-20 w-20 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 mb-3">

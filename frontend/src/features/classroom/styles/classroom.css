@@ -11,6 +11,7 @@
   --dash-accent: #111215;
   --dash-tag-bg: #ecece9;
   min-height: 100svh;
+  overflow-x: clip;
   background: #f6f6f4;
   color: var(--dash-ink);
   font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -279,6 +280,7 @@
   border-radius: 7px;
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   border: none;
   background: transparent;
   color: #65696f;
@@ -425,39 +427,72 @@
   border-top: 1px solid rgba(226, 232, 240, 0.6);
 }
 
-/* Detail Workspace Tabs & Panels */
+/* Detail Workspace Tabs & Panels (Style 3: Elastic Ink + Progress) */
+.classroom-subnav-wrap {
+  position: relative;
+  max-width: 100%;
+  min-width: 0;
+  margin-bottom: 28px;
+}
+
 .classroom-subnav {
+  position: relative;
   display: flex;
   border-bottom: 1px solid var(--dash-line);
   margin-bottom: 28px;
-  gap: 8px;
+  gap: 4px;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.classroom-subnav-wrap > .classroom-subnav {
+  margin-bottom: 0;
+}
+
+.classroom-subnav::-webkit-scrollbar {
+  display: none;
 }
 
 .classroom-subnav-link {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 18px;
-  font-size: 13px;
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 11px 12px;
+  font-size: 12.5px;
   font-weight: 650;
-  color: #6e7278;
+  color: #62666c;
   border: none;
   background: transparent;
   cursor: pointer;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
-  transition: all 160ms ease;
+  transition: color 160ms ease, border-color 160ms ease;
   white-space: nowrap;
+  text-decoration: none;
 }
 
 .classroom-subnav-link:hover {
   color: var(--dash-ink);
 }
 
+.classroom-subnav-link:focus-visible {
+  outline: 2px solid var(--dash-ink);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
 .classroom-subnav-link[data-active='true'] {
   color: var(--dash-ink);
   border-bottom-color: var(--dash-ink);
+}
+
+.classroom-subnav[data-elastic-ink='true'] .classroom-subnav-link[data-active='true'] {
+  border-bottom-color: transparent;
 }
 
 .classroom-subnav-badge {
@@ -466,6 +501,268 @@
   padding: 2px 6px;
   border-radius: 10px;
   color: #4b4f55;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.classroom-subnav-link[data-active='true'] .classroom-subnav-badge {
+  background: var(--dash-ink);
+  color: #ffffff;
+}
+
+.classroom-subnav-ink {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--dash-accent, #111215);
+  pointer-events: none;
+  will-change: transform, width, opacity;
+  z-index: 2;
+  opacity: 0;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 140ms ease;
+}
+
+.classroom-subnav[data-elastic-ink='true'] .classroom-subnav-ink {
+  opacity: 1;
+}
+
+.classroom-subnav-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+  z-index: 3;
+}
+
+.classroom-subnav-progress[data-loading='true'] {
+  opacity: 1;
+}
+
+.classroom-subnav-progress-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(17, 18, 21, 0.3),
+    #111215,
+    rgba(17, 18, 21, 0.3),
+    transparent
+  );
+  animation: classroomNavSweep 850ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.classroom-subnav-progress[data-loading='false'] .classroom-subnav-progress-bar {
+  animation-play-state: paused;
+}
+
+@keyframes classroomNavSweep {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+  }
+  100% {
+    transform: translate3d(340%, 0, 0);
+  }
+}
+
+/* Directional Tab Pane Transitions & Opacity-Only Content Reveal */
+.classroom-section-stage {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.classroom-pane-enter-right {
+  animation: classroomPaneRight 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.classroom-pane-enter-left {
+  animation: classroomPaneLeft 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes classroomPaneRight {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes classroomPaneLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.classroom-content-reveal {
+  animation: classroomContentReveal 200ms ease-out backwards;
+}
+
+@keyframes classroomContentReveal {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Calm In-Shell Editorial Skeleton */
+.classroom-section-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--dash-line);
+  border-radius: 14px;
+  padding: 20px;
+}
+
+@layer components {
+  .classroom-section-skeleton-header,
+  .classroom-section-skeleton-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .classroom-section-skeleton-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .classroom-section-skeleton-list,
+  .classroom-section-skeleton-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .classroom-section-skeleton-card,
+  .classroom-section-skeleton-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--dash-line);
+    border-radius: 12px;
+    background: #fbfbfa;
+  }
+
+  .classroom-section-skeleton-card:nth-child(2),
+  .classroom-section-skeleton-row:nth-child(2) {
+    opacity: 0.86;
+  }
+
+  .classroom-section-skeleton-card:nth-child(3),
+  .classroom-section-skeleton-row:nth-child(3) {
+    opacity: 0.72;
+  }
+
+  .classroom-section-skeleton-bar,
+  .classroom-section-skeleton-line,
+  .classroom-section-skeleton-title,
+  .classroom-section-skeleton-subtitle,
+  .classroom-section-skeleton-action,
+  .classroom-section-skeleton-pill,
+  .classroom-section-skeleton-bone,
+  .classroom-skeleton-bar,
+  .classroom-skeleton-shimmer {
+    display: block;
+    max-width: 100%;
+    height: 12px;
+    border-radius: 6px;
+    background-color: #ecece8;
+    background-image: linear-gradient(
+      90deg,
+      #ecece8 0%,
+      #f6f6f3 50%,
+      #ecece8 100%
+    );
+    background-size: 220% 100%;
+    background-position: 100% 0;
+    animation: classroomShimmer 1.4s ease-in-out infinite;
+  }
+
+  .classroom-section-skeleton-title {
+    height: 18px;
+    width: min(220px, 60%);
+  }
+
+  .classroom-section-skeleton-subtitle {
+    height: 12px;
+    width: min(320px, 85%);
+  }
+
+  .classroom-section-skeleton-action {
+    height: 32px;
+    width: 112px;
+    border-radius: 8px;
+    flex-shrink: 0;
+  }
+
+  .classroom-section-skeleton-pill {
+    height: 24px;
+    width: 76px;
+    border-radius: 8px;
+    flex-shrink: 0;
+  }
+
+  .classroom-section-skeleton-line--short {
+    width: min(160px, 45%);
+  }
+
+  .classroom-section-skeleton-line--medium {
+    width: min(260px, 70%);
+  }
+
+  .classroom-section-skeleton-line--long {
+    width: min(420px, 92%);
+  }
+
+  @media (max-width: 640px) {
+    .classroom-section-skeleton-card,
+    .classroom-section-skeleton-row {
+      padding: 12px;
+    }
+  }
+}
+
+@keyframes classroomShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
 }
 
 /* Visible Frosted Glassmorphism Design System (FE 4.3 Visual Refinement V2) */
@@ -487,6 +784,10 @@
   box-shadow: 0 14px 36px -4px rgba(0, 0, 0, 0.07),
               0 6px 16px -2px rgba(0, 0, 0, 0.04),
               inset 0 1px 0 #ffffff;
+}
+
+.classroom-glass-card.classroom-danger-zone {
+  border-color: var(--color-rose-500);
 }
 
 .classroom-ledger {
@@ -713,13 +1014,13 @@
 .classroom-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(17, 18, 21, 0.65);
+  background: rgba(17, 18, 21, 0.56);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  z-index: 100;
+  z-index: 1200;
 }
 
 .classroom-modal-content {
@@ -939,6 +1240,10 @@
   .classroom-search-box {
     width: 100%;
   }
+
+  .classroom-section-skeleton {
+    padding: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -947,7 +1252,35 @@
   .classroom-workspace *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .classroom-card:hover,
+  .classroom-stat-card:hover,
+  .announcement-card:hover {
     transform: none !important;
+  }
+
+  .classroom-subnav-ink,
+  .classroom-subnav-progress,
+  .classroom-subnav-progress-bar,
+  .classroom-pane-enter-right,
+  .classroom-pane-enter-left,
+  .classroom-section-skeleton,
+  .classroom-section-skeleton *,
+  .classroom-content-reveal {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .classroom-subnav-progress-bar {
+    width: 100%;
+    transform: none !important;
+    background: rgba(17, 18, 21, 0.35);
+    will-change: auto;
+  }
+
+  .classroom-subnav-ink {
+    will-change: auto;
   }
 }
 

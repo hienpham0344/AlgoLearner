@@ -1,6 +1,8 @@
+import { Select } from '@/components/ui/Select';
 import React, { useState } from 'react';
 import { X, Calendar, Settings, Shield, Award } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useElasticInk, useTabSlideDirection } from '@/hooks/useElasticInk';
 import type {
   AssignmentDetailView,
   AssignmentType,
@@ -20,7 +22,29 @@ interface AssignmentFormModalProps {
   onSubmit: (data: CreateAssignmentRequest) => Promise<void>;
   initialData?: AssignmentDetailView | null;
   isLoading?: boolean;
+  classroomName?: string;
+  errorMessage?: string;
 }
+
+type AssignmentFormTab = 'BASIC' | 'SCHEDULE' | 'ATTEMPTS' | 'POLICIES';
+
+const ASSIGNMENT_FORM_TAB_KEYS: readonly AssignmentFormTab[] = [
+  'BASIC',
+  'SCHEDULE',
+  'ATTEMPTS',
+  'POLICIES',
+];
+
+const ASSIGNMENT_FORM_TABS: ReadonlyArray<{
+  id: AssignmentFormTab;
+  label: string;
+  Icon: typeof Settings;
+}> = [
+  { id: 'BASIC', label: 'Basic Information', Icon: Settings },
+  { id: 'SCHEDULE', label: 'Schedule & Time', Icon: Calendar },
+  { id: 'ATTEMPTS', label: 'Attempts & Rules', Icon: Award },
+  { id: 'POLICIES', label: 'Feedback Policies', Icon: Shield },
+];
 
 export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
   isOpen,
@@ -28,10 +52,12 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
   onSubmit,
   initialData,
   isLoading = false,
+  classroomName,
+  errorMessage,
 }) => {
   const isEditing = Boolean(initialData);
 
-  const [activeTab, setActiveTab] = useState<'BASIC' | 'SCHEDULE' | 'ATTEMPTS' | 'POLICIES'>('BASIC');
+  const [activeTab, setActiveTab] = useState<AssignmentFormTab>('BASIC');
 
   const [title, setTitle] = useState(initialData?.title || '');
   const [description, setDescription] = useState(initialData?.description || '');
@@ -66,6 +92,13 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
   );
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+
+  const modalStateKey = isOpen ? 'open' : 'closed';
+  const tabInk = useElasticInk<HTMLDivElement>({
+    activeKey: activeTab,
+    layoutKey: modalStateKey,
+  });
+  const tabDirection = useTabSlideDirection(activeTab, ASSIGNMENT_FORM_TAB_KEYS, modalStateKey);
 
   if (!isOpen) return null;
 
@@ -108,6 +141,26 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
     }
   };
 
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % ASSIGNMENT_FORM_TABS.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + ASSIGNMENT_FORM_TABS.length) % ASSIGNMENT_FORM_TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = ASSIGNMENT_FORM_TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = ASSIGNMENT_FORM_TABS[nextIndex].id;
+    setActiveTab(nextTab);
+    tabInk.containerRef.current
+      ?.querySelector<HTMLButtonElement>(`#assignment-form-tab-${nextTab.toLowerCase()}`)
+      ?.focus();
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
@@ -116,6 +169,7 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
       aria-labelledby="assignment-form-modal-title"
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        {errorMessage && <div role="alert" className="mx-6 mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{errorMessage}</div>}
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
@@ -123,7 +177,7 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
               {isEditing ? 'Edit Assignment Settings' : 'Create New Assignment'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Configure assignment scope, scheduling, attempts, and evaluation policies.
+              {classroomName && <>{classroomName} · </>}Configure assignment scope, scheduling, attempts, and evaluation policies.
             </p>
           </div>
           <button
@@ -137,55 +191,57 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
         </div>
 
         {/* Tab Navigation */}
-        <div className="px-6 border-b border-slate-200 flex gap-4 bg-slate-50/50">
-          <button
-            type="button"
-            onClick={() => setActiveTab('BASIC')}
-            className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'BASIC'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Settings size={14} /> Basic Information
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('SCHEDULE')}
-            className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'SCHEDULE'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Calendar size={14} /> Schedule & Time
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('ATTEMPTS')}
-            className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'ATTEMPTS'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Award size={14} /> Attempts & Rules
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('POLICIES')}
-            className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'POLICIES'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Shield size={14} /> Feedback Policies
-          </button>
+        <div
+          ref={tabInk.containerRef}
+          role="tablist"
+          aria-label="Assignment settings sections"
+          data-elastic-ink={tabInk.ready ? 'true' : undefined}
+          className="elastic-tab-track px-6 border-b border-slate-200 flex gap-4 bg-slate-50/50 overflow-x-auto"
+        >
+          {ASSIGNMENT_FORM_TABS.map((tab, index) => {
+            const isActive = activeTab === tab.id;
+            const tabKey = tab.id.toLowerCase();
+            return (
+              <button
+                key={tab.id}
+                id={`assignment-form-tab-${tabKey}`}
+                ref={tabInk.registerItem(tab.id)}
+                type="button"
+                role="tab"
+                tabIndex={isActive ? 0 : -1}
+                aria-selected={isActive}
+                aria-controls={`assignment-form-panel-${tabKey}`}
+                data-active={isActive ? 'true' : undefined}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                className={`elastic-tab-item elastic-tab-underline-item py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                  isActive
+                    ? 'border-slate-900 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <tab.Icon size={14} aria-hidden="true" /> {tab.label}
+              </button>
+            );
+          })}
+          <span className="elastic-ink-underline" aria-hidden="true" style={tabInk.style} />
         </div>
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
+          <div
+            key={tabDirection === 'none' ? 'initial' : activeTab}
+            id={`assignment-form-panel-${activeTab.toLowerCase()}`}
+            role="tabpanel"
+            aria-labelledby={`assignment-form-tab-${activeTab.toLowerCase()}`}
+            className={
+              tabDirection === 'right'
+                ? 'elastic-pane-enter-right'
+                : tabDirection === 'left'
+                  ? 'elastic-pane-enter-left'
+                  : undefined
+            }
+          >
           {activeTab === 'BASIC' && (
             <div className="space-y-4">
               <div>
@@ -220,15 +276,14 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
                 <label htmlFor="assignment-type" className="block text-xs font-bold text-slate-700 mb-1">
                   Assignment Type
                 </label>
-                <select
+                <Select
                   id="assignment-type"
                   value={type}
-                  onChange={(e) => setType(e.target.value as AssignmentType)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                  onValueChange={(value) => setType(value as AssignmentType)}
                 >
                   <option value="GRADED">Graded (Includes scoring, points, and gradebook publication)</option>
                   <option value="UNGRADED">Ungraded (Practice assessment, tracks completion status)</option>
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -327,15 +382,14 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
                   <label htmlFor="time-expired-action" className="block text-xs font-bold text-slate-700 mb-1">
                     Action When Time Expires
                   </label>
-                  <select
+                  <Select
                     id="time-expired-action"
                     value={timeExpiredAction}
-                    onChange={(e) => setTimeExpiredAction(e.target.value as TimeExpiredAction)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                    onValueChange={(value) => setTimeExpiredAction(value as TimeExpiredAction)}
                   >
                     <option value="AUTO_SUBMIT">Auto-submit latest saved draft</option>
                     <option value="LOCK_WITHOUT_SUBMIT">Lock workspace without creating official submission</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
             </div>
@@ -364,15 +418,14 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
                   <label htmlFor="assignment-scoring-policy" className="block text-xs font-bold text-slate-700 mb-1">
                     Scoring Policy
                   </label>
-                  <select
+                  <Select
                     id="assignment-scoring-policy"
                     value={scoringPolicy}
-                    onChange={(e) => setScoringPolicy(e.target.value as ScoringPolicy)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                    onValueChange={(value) => setScoringPolicy(value as ScoringPolicy)}
                   >
                     <option value="HIGHEST">Highest score across all attempts</option>
                     <option value="LATEST">Latest submitted attempt score</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -406,54 +459,52 @@ export const AssignmentFormModal: React.FC<AssignmentFormModalProps> = ({
                 <label htmlFor="grade-publish-mode" className="block text-xs font-bold text-slate-700 mb-1">
                   Grade Release Policy
                 </label>
-                <select
+                <Select
                   id="grade-publish-mode"
                   value={gradePublishMode}
-                  onChange={(e) => setGradePublishMode(e.target.value as GradePublishMode)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                  onValueChange={(value) => setGradePublishMode(value as GradePublishMode)}
                 >
                   <option value="IMMEDIATE">Immediate (Students see grades right after submission)</option>
                   <option value="AFTER_DEADLINE">After Deadline (Grades hidden until assignment deadline)</option>
                   <option value="MANUAL">Manual (Grades hidden until Teacher clicks Publish Grades)</option>
-                </select>
+                </Select>
               </div>
 
               <div>
                 <label htmlFor="view-answers-mode" className="block text-xs font-bold text-slate-700 mb-1">
                   Answer Key & Solution Visibility
                 </label>
-                <select
+                <Select
                   id="view-answers-mode"
                   value={viewAnswersMode}
-                  onChange={(e) => setViewAnswersMode(e.target.value as ViewAnswersMode)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                  onValueChange={(value) => setViewAnswersMode(value as ViewAnswersMode)}
                 >
                   <option value="AFTER_SUBMIT">After Submission (Show answers once student submits)</option>
                   <option value="AFTER_DEADLINE">After Deadline (Show answers only after deadline passes)</option>
                   <option value="ALWAYS">Always visible</option>
                   <option value="NEVER">Never (Keep answer key hidden from students)</option>
-                </select>
+                </Select>
               </div>
 
               <div>
                 <label htmlFor="code-feedback-level" className="block text-xs font-bold text-slate-700 mb-1">
                   Code Judge Feedback Level
                 </label>
-                <select
+                <Select
                   id="code-feedback-level"
                   value={codeFeedbackLevel}
-                  onChange={(e) => setCodeFeedbackLevel(e.target.value as CodeFeedbackLevel)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                  onValueChange={(value) => setCodeFeedbackLevel(value as CodeFeedbackLevel)}
                 >
                   <option value="TESTCASE_STATUS">
                     Testcase Status (Shows verdict and pass/fail per sample case)
                   </option>
                   <option value="PASS_FAIL">Pass / Fail only (Overall verdict only)</option>
                   <option value="FULL_DETAILS">Full Details (Execution time, memory used, compiler output)</option>
-                </select>
+                </Select>
               </div>
             </div>
           )}
+          </div>
 
           {/* Footer Actions */}
           <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">

@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -188,15 +189,14 @@ export const QuizFormModal: React.FC<QuizFormModalProps> = ({
                 <label htmlFor="quiz-kind" className="block text-xs font-bold text-slate-700 mb-1">
                   Quiz Kind
                 </label>
-                <select
+                <Select
                   id="quiz-kind"
                   value={kind}
-                  onChange={(e) => setKind(e.target.value as QuizKind)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                  onValueChange={(value) => setKind(value as QuizKind)}
                 >
                   <option value="GRADED">Graded (Official score contributing to class)</option>
                   <option value="UNGRADED">Ungraded (Practice only)</option>
-                </select>
+                </Select>
               </div>
 
               <div>
@@ -302,15 +302,14 @@ export const QuizFormModal: React.FC<QuizFormModalProps> = ({
                     <label htmlFor="quiz-timeout-mode" className="block text-xs font-semibold text-slate-700 mb-1">
                       Timeout Action
                     </label>
-                    <select
+                    <Select
                       id="quiz-timeout-mode"
                       value={timeout}
-                      onChange={(e) => setTimeout(e.target.value as TimeoutMode)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                      onValueChange={(value) => setTimeout(value as TimeoutMode)}
                     >
                       <option value="AUTO_SUBMIT">Auto-submit saved answers</option>
                       <option value="LOCK_WITHOUT_SUBMIT">Lock attempt without submitting</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
               )}
@@ -351,30 +350,28 @@ export const QuizFormModal: React.FC<QuizFormModalProps> = ({
                 <label htmlFor="quiz-scoring-mode" className="block text-xs font-bold text-slate-700 mb-1">
                   Scoring Mode
                 </label>
-                <select
+                <Select
                   id="quiz-scoring-mode"
                   value={scoring}
-                  onChange={(e) => setScoring(e.target.value as ScoringMode)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                  onValueChange={(value) => setScoring(value as ScoringMode)}
                 >
                   <option value="ALL_OR_NOTHING">All or Nothing</option>
                   <option value="PARTIAL_CREDIT">Partial Credit (Weighted options)</option>
-                </select>
+                </Select>
               </div>
 
               <div>
                 <label htmlFor="quiz-completion-mode" className="block text-xs font-bold text-slate-700 mb-1">
                   Completion Rule
                 </label>
-                <select
+                <Select
                   id="quiz-completion-mode"
                   value={completion}
-                  onChange={(e) => setCompletion(e.target.value as CompletionMode)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                  onValueChange={(value) => setCompletion(value as CompletionMode)}
                 >
                   <option value="SUBMIT_IS_ENOUGH">Submit is enough</option>
                   <option value="PASSING_SCORE">Must achieve Passing Score</option>
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -409,15 +406,14 @@ export const QuizFormModal: React.FC<QuizFormModalProps> = ({
                 <label htmlFor="quiz-pub-mode" className="block text-xs font-semibold text-slate-700 mb-1">
                   Grade Publication Mode
                 </label>
-                <select
+                <Select
                   id="quiz-pub-mode"
                   value={publication}
-                  onChange={(e) => setPublication(e.target.value as PublicationMode)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  onValueChange={(value) => setPublication(value as PublicationMode)}
                 >
                   <option value="AUTO">Auto Publish (Immediately upon submission)</option>
                   <option value="MANUAL">Manual Publish (Only when Teacher publishes)</option>
-                </select>
+                </Select>
               </div>
             </div>
 

@@ -113,7 +113,7 @@ class AnnouncementServiceTest {
     @Test
     void createAnnouncement_Success_DispatchesNotificationToActiveStudents() {
         when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
-        when(announcements.save(any(AnnouncementEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(announcements.saveAndFlush(any(AnnouncementEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         var membership = new ClassroomMembershipEntity();
         membership.setId(UUID.randomUUID());
@@ -121,8 +121,11 @@ class AnnouncementServiceTest {
         membership.setStudent(student);
         membership.setStatus(MembershipStatus.ACTIVE);
 
+        var secondStudent = new AccountEntity(); secondStudent.setId(UUID.randomUUID());
+        var secondMember = new ClassroomMembershipEntity(); secondMember.setStudent(secondStudent);
+        secondMember.setStatus(MembershipStatus.ACTIVE);
         when(memberships.findByClassroomIdAndStatus(classroom.getId(), MembershipStatus.ACTIVE))
-                .thenReturn(List.of(membership));
+                .thenReturn(List.of(membership, secondMember));
 
         var request = new AnnouncementDtos.CreateRequest("Final Exam Info", "The exam starts next Monday.");
         var response = service.create(teacher.getId(), classroom.getId(), request);
@@ -132,16 +135,18 @@ class AnnouncementServiceTest {
         assertThat(response.content()).isEqualTo("The exam starts next Monday.");
         assertThat(response.isPinned()).isFalse();
 
-        verify(announcements).save(any(AnnouncementEntity.class));
-        verify(notifications).notifyStudent(
-                eq(student),
+        var order = inOrder(announcements, notifications);
+        order.verify(announcements).saveAndFlush(any(AnnouncementEntity.class));
+        order.verify(notifications).notifyStudents(
+                eq(List.of(student, secondStudent)),
                 eq("ANNOUNCEMENT"),
                 eq("Final Exam Info"),
                 eq("Final Exam Info"),
                 contains("/classrooms/" + classroom.getId() + "/announcements/"),
-                any(UUID.class),
+                eq(response.id()),
                 isNull()
         );
+        verifyNoMoreInteractions(notifications);
     }
 
     @Test
@@ -154,7 +159,8 @@ class AnnouncementServiceTest {
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN_OPERATION.getCode());
 
         verify(announcements, never()).save(any());
-        verify(notifications, never()).notifyStudent(any(), any(), any(), any(), any(), any(), any());
+        verify(announcements, never()).saveAndFlush(any());
+        verify(notifications, never()).notifyStudents(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -256,6 +262,7 @@ class AnnouncementServiceTest {
                 .isPinned(false)
                 .build();
         when(announcements.save(any(AnnouncementEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(announcements.saveAndFlush(any(AnnouncementEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(announcements.findByIdAndClassroomId(announcement.getId(), classroom.getId())).thenReturn(Optional.of(announcement));
         when(memberships.findByClassroomIdAndStatus(classroom.getId(), MembershipStatus.ACTIVE)).thenReturn(List.of());
 

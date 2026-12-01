@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { DailyPracticeActivity, PracticeStats } from '../types';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 
 const DISPLAY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -145,7 +146,7 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
   const [activeTier, setActiveTier] = useState<DifficultyTier | null>(null);
 
   const hasActivityHistory = Boolean(practice.activityHistory && practice.activityHistory.length > 0);
-  const showActivityGrid = hasActivityHistory || practice.currentStreak !== null || practice.totalSolved !== null;
+  const showActivityGrid = loading || hasActivityHistory || practice.currentStreak !== null || practice.totalSolved !== null;
 
   useEffect(() => {
     const element = gridContainerRef.current;
@@ -237,35 +238,25 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
 
   const activeDifficultyItem = difficultyTiers?.items.find(item => item.id === activeTier) ?? null;
 
-  if (loading) {
-    return (
-      <div className="dashboard-practice-loading" aria-label="Loading practice statistics">
-        <span />
-        <span />
-        <span />
-      </div>
-    );
-  }
-
-  if (practice.currentStreak === null && practice.totalSolved === null && !hasActivityHistory) {
+  if (!loading && practice.currentStreak === null && practice.totalSolved === null && !hasActivityHistory) {
     return <div className="dashboard-empty dashboard-empty-notifications">
       <p>Practice statistics will appear once the practice module is connected.</p>
     </div>;
   }
 
   const streakLabel =
-    practice.currentStreak === null
+    !loading && practice.currentStreak === null
       ? 'streak unavailable'
       : practice.currentStreak === 1
         ? 'day streak'
         : 'day streak';
 
   return (
-    <div className="dashboard-practice-studio">
+    <div className="dashboard-practice-studio" aria-busy={loading}>
       {/* 1. Current Streak */}
       <div className="dashboard-streak-block">
         <strong className="dashboard-streak-number">
-          {formatStreakNumber(practice.currentStreak)}
+          {loading ? <LoadingValue width="2ch" /> : formatStreakNumber(practice.currentStreak)}
         </strong>
         <span className="dashboard-streak-label">{streakLabel}</span>
       </div>
@@ -274,13 +265,14 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
       {gridData && (
         <div
           className="dashboard-activity-block"
+          aria-hidden={loading || undefined}
           ref={gridContainerRef}
           onMouseLeave={() => setActiveCellIndex(null)}
         >
           <div className="dashboard-activity-header">
             <span className="dashboard-activity-title">CODING ACTIVITY</span>
             <span className="dashboard-activity-window" aria-live="polite">
-              {activeCell
+              {loading ? <LoadingValue width="10ch" /> : activeCell
                 ? `${activeCell.dateLabel} · ${activeCell.solvedCount} ${activeCell.solvedCount === 1 ? 'problem' : 'problems'}`
                 : `Last ${weekCount} weeks`}
             </span>
@@ -328,11 +320,13 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                             cellRefs.current[cell.flatIndex] = el;
                           }}
                           type="button"
-                          role="gridcell"
+                          disabled={loading}
+                          aria-hidden={loading || undefined}
+                          role={loading ? undefined : 'gridcell'}
                           className="dashboard-activity-cell"
-                          data-level={cell.level}
+                          data-level={loading ? undefined : cell.level}
                           data-active={isSelected}
-                          aria-label={`${cell.dateLabel}: ${solvedText}`}
+                          aria-label={loading ? undefined : `${cell.dateLabel}: ${solvedText}`}
                           onMouseEnter={() => setActiveCellIndex(cell.flatIndex)}
                           onFocus={() => setActiveCellIndex(cell.flatIndex)}
                           onBlur={() => setActiveCellIndex(current => (current === cell.flatIndex ? null : current))}
@@ -391,7 +385,7 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
       <div className="dashboard-solved-row">
         <span className="dashboard-solved-label">Total solved</span>
         <strong className="dashboard-solved-value">
-          {practice.totalSolved !== null ? practice.totalSolved : '—'}
+          {loading ? <LoadingValue width="3ch" /> : practice.totalSolved !== null ? practice.totalSolved : '—'}
         </strong>
       </div>
 
@@ -403,7 +397,7 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
         <div className="dashboard-difficulty-header">
           <span className="dashboard-difficulty-title">DIFFICULTY</span>
           <span className="dashboard-difficulty-readout" aria-live="polite">
-            {activeDifficultyItem
+            {loading ? <LoadingValue width="9ch" /> : activeDifficultyItem
               ? `${activeDifficultyItem.label} · ${activeDifficultyItem.count} (${activeDifficultyItem.percentLabel})`
               : hasDifficultyData
                 ? 'By tier'

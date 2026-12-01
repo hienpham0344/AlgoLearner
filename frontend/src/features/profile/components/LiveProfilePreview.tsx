@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Flame } from 'lucide-react';
+import { LoadingValue, Skeleton } from '@/components/ui/LoadingScreen';
 
 interface LiveProfilePreviewProps {
   avatarSrc: string | null;
@@ -17,15 +18,20 @@ const formatStatNumber = (value: number | null | undefined): string => {
   return String(value);
 };
 
-export function LiveProfilePreview({
-  avatarSrc,
-  displayName,
-  username,
-  bio,
-  isPublic,
-  solvedCount = 0,
-  streakDays = 0,
-}: LiveProfilePreviewProps) {
+const EMPTY_BIO = 'Learning to build, one small step at a time.';
+
+export function LiveProfilePreview(props: LiveProfilePreviewProps | { loading: true }) {
+  const preview = 'loading' in props ? undefined : props;
+  const loading = !preview;
+  const {
+    avatarSrc = null,
+    displayName = '',
+    username = '',
+    bio = '',
+    isPublic = false,
+    solvedCount = 0,
+    streakDays = 0,
+  } = preview ?? {};
   const initial = username.slice(0, 1).toUpperCase();
   const effectiveName = displayName.trim() || username;
   const [imageError, setImageError] = useState(false);
@@ -39,9 +45,9 @@ export function LiveProfilePreview({
       {/* Header Eyebrow */}
       <div className="identity-preview-header">
         <span className="identity-preview-eyebrow">LIVE PREVIEW</span>
-        <span className="identity-visibility-pill" data-public={isPublic}>
+        <span className="identity-visibility-pill" data-public={loading ? undefined : isPublic}>
           <span className="identity-visibility-dot" aria-hidden="true" />
-          {isPublic ? 'Public' : 'Private'}
+          {loading ? <LoadingValue width="7ch" className="profile-value-skeleton--visibility" /> : isPublic ? 'Public' : 'Private'}
         </span>
       </div>
 
@@ -63,7 +69,7 @@ export function LiveProfilePreview({
 
         {/* Squircle Profile Photo */}
         <div className="identity-avatar-squircle">
-          {avatarSrc && !imageError ? (
+          {loading ? <Skeleton className="profile-value-skeleton profile-value-skeleton--avatar" /> : avatarSrc && !imageError ? (
             <img
               src={avatarSrc}
               alt={effectiveName}
@@ -77,19 +83,25 @@ export function LiveProfilePreview({
 
         {/* Display Name and Username */}
         <div className="identity-meta">
-          <h3 className="identity-name" data-username={!displayName.trim()} title={effectiveName}>
-            {effectiveName}
+          <h3 className="identity-name" data-username={!displayName.trim()} title={loading ? undefined : effectiveName} aria-hidden={loading || undefined}>
+            {loading ? <LoadingValue width="70%" className="profile-value-skeleton--name" /> : effectiveName}
           </h3>
-          <span className="identity-handle" title={`@${username}`}>@{username}</span>
+          <span className="identity-handle" title={loading ? undefined : `@${username}`}>
+            {loading ? <LoadingValue width="50%" className="profile-value-skeleton--handle" /> : `@${username}`}
+          </span>
         </div>
 
         {/* Bio Text */}
         <div className="identity-bio-area">
-          {bio.trim() ? (
+          {loading ? (
+            <p className="identity-bio-text">
+              <LoadingValue width="90%" className="profile-value-skeleton--bio" />
+            </p>
+          ) : bio.trim() ? (
             <p className="identity-bio-text">{bio.trim()}</p>
           ) : (
             <p className="identity-bio-placeholder">
-              Learning to build, one small step at a time.
+              {EMPTY_BIO}
             </p>
           )}
         </div>
@@ -100,13 +112,13 @@ export function LiveProfilePreview({
         {/* Coding Statistics Specimen */}
         <div className="identity-stats-row">
           <div className="identity-stat-cell">
-            <strong className="identity-stat-num">{solvedCount}</strong>
+            <strong className="identity-stat-num">{loading ? <LoadingValue width="1.5ch" className="profile-value-skeleton--stat" /> : solvedCount}</strong>
             <span className="identity-stat-label">Solved</span>
           </div>
           <div className="identity-stats-separator" aria-hidden="true" />
           <div className="identity-stat-cell">
             <div className="identity-stat-value-row">
-              <strong className="identity-stat-num">{formatStatNumber(streakDays)}</strong>
+              <strong className="identity-stat-num">{loading ? <LoadingValue width="1.5ch" className="profile-value-skeleton--stat" /> : formatStatNumber(streakDays)}</strong>
               <Flame size={16} className="identity-streak-icon" aria-hidden="true" />
             </div>
             <span className="identity-stat-label">Day streak</span>

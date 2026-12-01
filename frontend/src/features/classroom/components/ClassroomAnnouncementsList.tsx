@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { PaginatedData } from '@/types/api';
-import { LoadingScreen } from '@/components/ui/LoadingScreen';
+
 import { Button } from '@/components/ui/Button';
 import { announcementError } from '../api/announcementApi';
 import {
@@ -8,7 +8,7 @@ import {
   CreateAnnouncementInput,
   UpdateAnnouncementInput,
 } from '../types';
-import { AnnouncementCard } from './AnnouncementCard';
+import { AnnouncementCard, AnnouncementCardSkeleton } from './AnnouncementCard';
 import { AnnouncementFormModal } from './AnnouncementFormModal';
 import { ConfirmationModal } from './ConfirmationModal';
 import {
@@ -287,7 +287,7 @@ export const ClassroomAnnouncementsList: React.FC<ClassroomAnnouncementsListProp
                 type="button"
                 aria-pressed={filterMode === 'ALL'}
                 onClick={() => setFilterMode('ALL')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums transition-colors ${
                   filterMode === 'ALL'
                     ? 'bg-slate-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -299,7 +299,7 @@ export const ClassroomAnnouncementsList: React.FC<ClassroomAnnouncementsListProp
                 type="button"
                 aria-pressed={filterMode === 'PINNED'}
                 onClick={() => setFilterMode('PINNED')}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums transition-colors ${
                   filterMode === 'PINNED'
                     ? 'bg-amber-500 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -362,8 +362,9 @@ export const ClassroomAnnouncementsList: React.FC<ClassroomAnnouncementsListProp
 
       {/* Loading State */}
       {isLoading ? (
-        <div className="classroom-glass-card p-10">
-          <LoadingScreen variant="inline" message="Loading classroom announcements…" />
+        <div role="status">
+          <span className="sr-only">Loading classroom announcements…</span>
+          <div className="space-y-4" aria-busy="true">{[0, 1].map(row => <AnnouncementCardSkeleton key={row} />)}</div>
         </div>
       ) : error ? (
         /* Error State with Retry */

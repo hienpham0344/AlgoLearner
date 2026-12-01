@@ -6,6 +6,9 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.sql.Timestamp;
+import java.util.Collection;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
@@ -77,6 +80,22 @@ public class AssignmentEvaluationHistory {
     }
     Evaluation published(UUID attemptId, UUID evaluationId) {
         return history(attemptId).stream().filter(e -> e.id().equals(evaluationId)).findFirst().orElse(null);
+    }
+    public Map<UUID, Evaluation> publishedBatch(Collection<UUID> evaluationIds) {
+        if (evaluationIds == null || evaluationIds.isEmpty()) return Map.of();
+        return jdbc.query("""
+                SELECT id, kind, auto_score, manual_score, overridden_score, final_score, complete, reason, parts::text
+                FROM tbl_assignment_evaluation WHERE id = ANY(?)
+                """, ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", evaluationIds.toArray(UUID[]::new))),
+                rs -> {
+                    Map<UUID, Evaluation> result = new HashMap<>();
+                    while (rs.next()) {
+                        var evaluation = new Evaluation(rs.getObject(1, UUID.class), rs.getString(2), rs.getBigDecimal(3),
+                                rs.getBigDecimal(4), rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBoolean(7), rs.getString(8), rs.getString(9));
+                        result.put(evaluation.id(), evaluation);
+                    }
+                    return result;
+                });
     }
     List<Part> parts(Evaluation evaluation) {
         try { return json.readValue(evaluation.parts(), json.getTypeFactory().constructCollectionType(List.class, Part.class)); }

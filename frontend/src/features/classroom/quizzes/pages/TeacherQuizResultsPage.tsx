@@ -1,15 +1,17 @@
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 import React, { useState } from 'react';
-import { useParams, Link, Navigate } from 'react-router-dom';
-import { User, ShieldAlert, History, Edit3, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { useParams, Navigate, useSearchParams } from 'react-router-dom';
+import { User, ShieldAlert, History, Edit3, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
 import { GradeOverrideSheet } from '@/features/classroom/gradebook/components/GradeOverrideSheet';
 import '@/features/classroom/gradebook/styles/gradebook-student-override.css';
 import type { UnifiedOverrideTarget } from '@/features/classroom/gradebook/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuizDetail } from '../hooks/useQuizDetail';
-import { useAttemptList } from '../hooks/useQuizAttempt';
-import { useAccessOverride } from '../hooks/useQuizResult';
+import { useQuizAttemptList, useAccessOverride } from '../hooks/useQuizResult';
 import type { AttemptView, AccessOverrideRequest } from '../types';
 import { AccessOverrideModal } from '../components/teacher/AccessOverrideModal';
 import { formatVietnamDateTime } from '../utils/timeUtils';
@@ -18,6 +20,31 @@ import { quizError } from '../api/quizApi';
 export const TeacherQuizResultsPage: React.FC = () => {
   const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  if (searchParams.get('preview') === 'student') {
+    return <Navigate to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}?preview=student`} replace />;
+  }
+  if (user && user.role !== 'TEACHER') {
+    return (
+      <Navigate
+        to={
+          user.role === 'STUDENT' && classId
+            ? `/student/classrooms/${encodeURIComponent(classId)}/quizzes`
+            : '/dashboard'
+        }
+        replace
+      />
+    );
+  }
+  return <ClassroomShell classId={classId} role="TEACHER" level="detail" section="quizzes" breadcrumbChild="Quiz Results">
+    {model => <TeacherQuizResultsContent model={model} />}
+  </ClassroomShell>;
+};
+
+function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const enabled = model.canAccess && source.assessmentSupported;
+  const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
 
   const [page, setPage] = useState(0);
   const [activeModal, setActiveModal] = useState<{
@@ -33,29 +60,16 @@ export const TeacherQuizResultsPage: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const { data: quiz, isLoading: isQuizLoading } = useQuizDetail(classId, quizId);
+  const { data: quiz, isLoading: detailLoading } = useQuizDetail(classId, quizId, { enabled });
   const {
     data: attemptsPage,
-    isLoading: isAttemptsLoading,
+    isLoading: attemptsLoading,
     isError,
     error,
     refetch,
-  } = useAttemptList(classId, quizId, page, 50);
+  } = useQuizAttemptList(classId, quizId, page, 50, { enabled });
 
   const accessOverrideMutation = useAccessOverride(classId, quizId, activeModal?.studentId || '');
-
-  if (user && user.role !== 'TEACHER') {
-    return (
-      <Navigate
-        to={
-          user.role === 'STUDENT' && classId
-            ? `/student/classrooms/${encodeURIComponent(classId)}/quizzes`
-            : '/dashboard'
-        }
-        replace
-      />
-    );
-  }
 
   const attempts = attemptsPage?.items || [];
 
@@ -72,32 +86,22 @@ export const TeacherQuizResultsPage: React.FC = () => {
     }
   };
 
-  const persona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    email: user?.email || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    role: 'TEACHER' as const,
-  };
+  const isQuizLoading = model.isLoading || detailLoading;
+  const isAttemptsLoading = model.isLoading || attemptsLoading;
+  if (!source.assessmentSupported && !model.isLoading) return <p role="status" className="text-sm text-slate-600">Quizzes are unavailable in demo mode.</p>;
 
   return (
-    <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Quiz Results">
+    <>
       <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <Link
-              to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800"
-            >
-              <ArrowLeft size={13} /> Back to Quiz
-            </Link>
             <h1 className="mt-1 text-2xl font-bold text-slate-900">
               Student Attempts & Results
             </h1>
-            {quiz && (
+            {(quiz || isQuizLoading) && (
               <p className="mt-0.5 text-xs text-slate-500">
-                {quiz.title} · Kind: {quiz.kind} · Max attempts: {quiz.maxAttempts}
+                {quiz ? quiz.title : <LoadingValue width="22ch" />} · Kind: {quiz ? quiz.kind : <LoadingValue width="7ch" />} · Max attempts: {quiz ? quiz.maxAttempts : <LoadingValue width="2ch" />}
               </p>
             )}
           </div>
@@ -127,18 +131,12 @@ export const TeacherQuizResultsPage: React.FC = () => {
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
           <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-              Submitted Attempts ({attemptsPage?.pagination.totalElements ?? 0})
+              Submitted Attempts ({isAttemptsLoading ? <LoadingValue width="2ch" /> : attemptsPage?.pagination.totalElements ?? 0})
             </h2>
             <Button variant="outline" size="sm" onClick={() => void refetch()} className="text-xs">
               Refresh
             </Button>
           </div>
-
-          {(isQuizLoading || isAttemptsLoading) && (
-            <div className="p-12 text-center text-xs text-slate-500">
-              Loading student attempts…
-            </div>
-          )}
 
           {isError && (
             <div role="alert" className="p-6 text-center text-xs text-rose-800">
@@ -152,9 +150,9 @@ export const TeacherQuizResultsPage: React.FC = () => {
             </div>
           )}
 
-          {!isAttemptsLoading && !isError && attempts.length > 0 && (
+          {!isError && (isAttemptsLoading || attempts.length > 0) && (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-700">
+              <table className="w-full min-w-[960px] table-fixed text-left text-xs text-slate-700">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th scope="col" className="px-6 py-3">Student</th>
@@ -166,7 +164,8 @@ export const TeacherQuizResultsPage: React.FC = () => {
                     <th scope="col" className="px-6 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100" aria-busy={isAttemptsLoading}>
+                  {isAttemptsLoading && [0, 1, 2].map(row => <tr key={row}>{[0, 1, 2, 3, 4, 5, 6].map(cell => <td className="px-6 py-3" key={cell}><LoadingValue width={cell === 3 ? '22ch' : '8ch'} /></td>)}</tr>)}
                   {attempts.map((att: AttemptView) => (
                     <tr key={att.id} className="hover:bg-slate-50/50">
                       <td className="px-6 py-3 font-medium text-slate-900">
@@ -362,6 +361,6 @@ export const TeacherQuizResultsPage: React.FC = () => {
           />
         </div>
       </div>
-    </ClassroomLayout>
+    </>
   );
-};
+}

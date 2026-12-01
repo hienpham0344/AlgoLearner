@@ -1,6 +1,6 @@
 import { BackendStatusBanner } from '@/components/BackendStatusBanner';
 import React, { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { RegisterPage } from '@/features/auth/pages/RegisterPage';
@@ -10,55 +10,63 @@ import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 import { AccountSecurityPage } from '@/features/auth/pages/AccountSecurityPage';
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage';
 import { AuthExperience } from '@/features/auth/components/AuthExperience';
-import { ClassroomSourceRoute } from '@/features/classroom/pages/ClassroomSourceRoute';
+import { ClassroomDetailPage, ClassroomSourceRoute } from '@/features/classroom/pages/ClassroomSourceRoute';
+import { ClassroomPrimaryLayout } from '@/features/classroom/components/ClassroomPrimaryLayout';
+import {
+  loadLessonWorkspacePage,
+  loadStudentAssignmentsPage,
+  loadStudentQuizzesPage,
+  loadTeacherAssignmentsPage,
+  loadTeacherQuizzesPage,
+} from '@/features/classroom/navigation/classroomPrefetch';
 import { ClassroomRouterPage } from '@/features/classroom/pages/ClassroomRouterPage';
 import { CoursePreviewPage } from '@/features/auth/pages/CoursePreviewPage';
 import { ProfilePage } from '@/features/profile/pages/ProfilePage';
+import { ProfileSessionSkeleton } from '@/features/profile/components/ProfilePageFrame';
 import { PublicProfilePage } from '@/features/profile/pages/PublicProfilePage';
 import { AdminAccountsPage } from '@/features/admin/pages/AdminAccountsPage';
 import { PlaceholderPage } from '@/components/common/PlaceholderPage';
 import { NotificationsPage } from '@/features/dashboard/pages/NotificationsPage';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
+import { ComponentLoading } from '@/components/ui/ComponentLoading';
 import { LoadingPreviewPage } from '@/features/dev/LoadingPreviewPage';
-const LessonWorkspacePage = lazy(() => import('@/features/classroom/lessons/pages/LessonWorkspacePage').then(module => ({ default: module.LessonWorkspacePage })));
-const TeacherAssignmentsHubPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.TeacherAssignmentsHubPage })));
-const TeacherAssignmentsPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.TeacherAssignmentsPage })));
-const TeacherAssignmentDetailPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.TeacherAssignmentDetailPage })));
-const TeacherSubmissionsPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.TeacherSubmissionsPage })));
-const StudentAssignmentsPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.StudentAssignmentsPage })));
-const StudentAssignmentDetailPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.StudentAssignmentDetailPage })));
-const StudentWorkspacePage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.StudentWorkspacePage })));
-const StudentAttemptsHistoryPage = lazy(() => import('@/features/classroom/assignments').then(m => ({ default: m.StudentAttemptsHistoryPage })));
+const LessonWorkspacePage = lazy(loadLessonWorkspacePage);
+const TeacherAssignmentsHubPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherAssignmentsHubPage').then(module => ({ default: module.TeacherAssignmentsHubPage })));
+const TeacherAssignmentsPage = lazy(loadTeacherAssignmentsPage);
+const TeacherAssignmentDetailPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherAssignmentDetailPage').then(module => ({ default: module.TeacherAssignmentDetailPage })));
+const TeacherSubmissionsPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherSubmissionsPage').then(module => ({ default: module.TeacherSubmissionsPage })));
+const StudentAssignmentsPage = lazy(loadStudentAssignmentsPage);
+const StudentAssignmentDetailPage = lazy(() => import('@/features/classroom/assignments/pages/StudentAssignmentDetailPage').then(module => ({ default: module.StudentAssignmentDetailPage })));
+const StudentWorkspacePage = lazy(() => import('@/features/classroom/assignments/pages/StudentWorkspacePage').then(module => ({ default: module.StudentWorkspacePage })));
+const StudentAttemptsHistoryPage = lazy(() => import('@/features/classroom/assignments/pages/StudentAttemptsHistoryPage').then(module => ({ default: module.StudentAttemptsHistoryPage })));
 const PracticeStudioPage = lazy(() => import('@/features/practice/pages/PracticeStudioPage').then(m => ({ default: m.PracticeStudioPage })));
 const PracticeWorkspacePage = lazy(() => import('@/features/practice/pages/PracticeWorkspacePage').then(m => ({ default: m.PracticeWorkspacePage })));
 const PatternLab = import.meta.env.DEV ? lazy(() => import('@/features/practice/components/generative-patterns/PatternLab').then(m => ({ default: m.PatternLab }))) : null;
-
-const TeacherQuizzesPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizzesPage })));
-const TeacherQuizCreatePage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizCreatePage })));
-const TeacherQuizDetailPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizDetailPage })));
-const TeacherQuizEditPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizEditPage })));
-const TeacherQuizResultsPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.TeacherQuizResultsPage })));
-const StudentQuizzesPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizzesPage })));
-const StudentQuizDetailPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizDetailPage })));
-const StudentQuizAttemptPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizAttemptPage })));
-const StudentQuizResultPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizResultPage })));
+const TeacherQuizzesPage = lazy(loadTeacherQuizzesPage);
+const TeacherQuizCreatePage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizCreatePage').then(module => ({ default: module.TeacherQuizCreatePage })));
+const TeacherQuizDetailPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizDetailPage').then(module => ({ default: module.TeacherQuizDetailPage })));
+const TeacherQuizEditPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizEditPage').then(module => ({ default: module.TeacherQuizEditPage })));
+const TeacherQuizResultsPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizResultsPage').then(module => ({ default: module.TeacherQuizResultsPage })));
+const StudentQuizzesPage = lazy(loadStudentQuizzesPage);
+const StudentQuizDetailPage = lazy(() => import('@/features/classroom/quizzes/pages/StudentQuizDetailPage').then(module => ({ default: module.StudentQuizDetailPage })));
+const StudentQuizAttemptPage = lazy(() => import('@/features/classroom/quizzes/pages/StudentQuizAttemptPage').then(module => ({ default: module.StudentQuizAttemptPage })));
+const StudentQuizResultPage = lazy(() => import('@/features/classroom/quizzes/pages/StudentQuizResultPage').then(module => ({ default: module.StudentQuizResultPage })));
+const TeacherPracticeLibraryPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeLibraryPage })));
+const TeacherPracticeDetailPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeDetailPage })));
+const TeacherPracticeEditorPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeEditorPage })));
 const StudentGradebookPage = lazy(() => import('@/features/classroom/gradebook').then(m => ({ default: m.StudentGradebookPage })));
 const TeacherGradeOverrideHostPage = lazy(() => import('@/features/classroom/gradebook').then(m => ({ default: m.TeacherGradeOverrideHostPage })));
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
+  pending?: React.ReactNode;
   allowedRoles?: Array<'STUDENT' | 'TEACHER' | 'ADMIN'>;
-}> = ({ children, allowedRoles }) => {
+}> = ({ children, pending, allowedRoles }) => {
   const { user, isAuthenticated, isLoading } = useAuth();
+  const { pathname } = useLocation();
 
   if (isLoading) {
-    return (
-      <LoadingScreen
-        variant="fullscreen"
-        message="Initializing workspace…"
-        submessage="Syncing your session information"
-      />
-    );
+    return pending ?? <LoadingScreen message="Restoring your session…" />;
   }
 
   if (!isAuthenticated) {
@@ -69,23 +77,11 @@ const ProtectedRoute: React.FC<{
     return <Navigate to="/dashboard" replace />;
   }
 
-  return (
-    <Suspense
-      fallback={
-        <LoadingScreen
-          variant="page"
-          appearance="line"
-          message="Loading page…"
-          submessage="Please wait a moment"
-        />
-      }
-    >
-      {children}
-    </Suspense>
-  );
+  return <Suspense key={pathname} fallback={<ComponentLoading />}>{children}</Suspense>;
 };
 
 export const App: React.FC = () => {
+  const location = useLocation();
   return (
     <>
     <BackendStatusBanner />
@@ -100,8 +96,8 @@ export const App: React.FC = () => {
       </Route>
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="/u/:username" element={<PublicProfilePage />} />
-      <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
-      <Route path="/account/security" element={<ProtectedRoute><AccountSecurityPage /></ProtectedRoute>} />
+      <Route path="/profile" element={<ProtectedRoute pending={<ProfileSessionSkeleton />}><ProfilePage /></ProtectedRoute>} />
+      <Route path="/account/security" element={<ProtectedRoute pending={<ProfileSessionSkeleton tab="security" />}><AccountSecurityPage /></ProtectedRoute>} />
       <Route path="/admin/accounts" element={<ProtectedRoute><AdminAccountsPage /></ProtectedRoute>} />
       <Route
         path="/dashboard"
@@ -118,51 +114,88 @@ export const App: React.FC = () => {
       <Route path="/practice/problems/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/practice" element={<ProtectedRoute><PracticeStudioPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/practice/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
-      <Route path="/teacher/assignments" element={<ProtectedRoute><TeacherAssignmentsHubPage /></ProtectedRoute>} />
+      <Route path="/teacher/assessments" element={<ProtectedRoute><TeacherAssignmentsHubPage /></ProtectedRoute>} />
+      <Route path="/teacher/assignments" element={<Navigate to={`/teacher/assessments${location.search}`} replace />} />
       <Route path="/teacher/review-queue" element={<ProtectedRoute><PlaceholderPage feature="teacher-review-queue" /></ProtectedRoute>} />
       <Route path="/admin/submissions" element={<ProtectedRoute><PlaceholderPage feature="admin-submissions" /></ProtectedRoute>} />
       <Route path="/admin/system-logs" element={<ProtectedRoute><PlaceholderPage feature="admin-system-logs" /></ProtectedRoute>} />
       <Route path="/admin/security-audit" element={<ProtectedRoute><PlaceholderPage feature="admin-security-audit" /></ProtectedRoute>} />
       <Route path="/placeholder/:featureKey" element={<ProtectedRoute><PlaceholderPage /></ProtectedRoute>} />
 
-      {/* Role-Specific Classroom Routes (FE 4.3 Refactor) */}
-      <Route path="/teacher/classrooms/:id/lessons" element={<ProtectedRoute><LessonWorkspacePage role="TEACHER" /></ProtectedRoute>} />
-      <Route path="/teacher/classrooms/:id/lessons/:lessonId" element={<ProtectedRoute><LessonWorkspacePage role="TEACHER" /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/lessons" element={<ProtectedRoute><LessonWorkspacePage role="STUDENT" /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/lessons/:lessonId" element={<ProtectedRoute><LessonWorkspacePage role="STUDENT" /></ProtectedRoute>} />
-
-      {/* Classroom Assignments Routes (FE 4.6) */}
-      <Route path="/teacher/classrooms/:id/assignments" element={<ProtectedRoute><TeacherAssignmentsPage /></ProtectedRoute>} />
-      <Route path="/teacher/classrooms/:id/assignments/:assignmentId" element={<ProtectedRoute><TeacherAssignmentDetailPage /></ProtectedRoute>} />
-      <Route path="/teacher/classrooms/:id/assignments/:assignmentId/submissions" element={<ProtectedRoute><TeacherSubmissionsPage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/assignments" element={<ProtectedRoute><StudentAssignmentsPage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/assignments/:assignmentId" element={<ProtectedRoute><StudentAssignmentDetailPage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/assignments/:assignmentId/workspace" element={<ProtectedRoute><StudentWorkspacePage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/assignments/:assignmentId/attempts" element={<ProtectedRoute><StudentAttemptsHistoryPage /></ProtectedRoute>} />
-
-      {/* Classroom Quizzes Routes (FE 4.7) */}
-      <Route path="/teacher/classrooms/:id/quizzes" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherQuizzesPage /></ProtectedRoute>} />
-      <Route path="/teacher/classrooms/:id/quizzes/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherQuizCreatePage /></ProtectedRoute>} />
-      <Route path="/teacher/classrooms/:id/quizzes/:quizId" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherQuizDetailPage /></ProtectedRoute>} />
-      <Route path="/teacher/classrooms/:id/quizzes/:quizId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherQuizEditPage /></ProtectedRoute>} />
-      <Route path="/teacher/classrooms/:id/quizzes/:quizId/results" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherQuizResultsPage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/quizzes" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizzesPage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/quizzes/:quizId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizDetailPage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/quizzes/:quizId/attempt" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizAttemptPage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/quizzes/:quizId/result" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizResultPage /></ProtectedRoute>} />
+      {/* Classroom Practice Routes (FE 4.8 Teacher Practice) */}
+      <Route path="/teacher/classrooms/:id/practice" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeLibraryPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/:practiceId" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeDetailPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/:practiceId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
 
       {/* Classroom Gradebook Routes (FE 4.10) */}
       <Route path="/teacher/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherGradeOverrideHostPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentGradebookPage /></ProtectedRoute>} />
 
+      {/* Classroom List Routes */}
       <Route path="/teacher/classrooms" element={<ClassroomSourceRoute role="TEACHER" detail={false} />} />
-      <Route path="/teacher/classrooms/:id" element={<ClassroomSourceRoute role="TEACHER" detail />} />
-
       <Route path="/student/classrooms" element={<ClassroomSourceRoute role="STUDENT" detail={false} />} />
-      <Route path="/student/classrooms/:id" element={<ClassroomSourceRoute role="STUDENT" detail />} />
-
       <Route path="/admin/classrooms" element={<ClassroomSourceRoute role="ADMIN" detail={false} />} />
-      <Route path="/admin/classrooms/:id" element={<ClassroomSourceRoute role="ADMIN" detail />} />
+
+      {/* Persistent Level 1 Classroom Primary Layout Routes */}
+      <Route
+        path="/teacher/classrooms/:id"
+        element={
+          <ClassroomSourceRoute role="TEACHER" detail suspendChildren={false}>
+            <ClassroomPrimaryLayout role="TEACHER" />
+          </ClassroomSourceRoute>
+        }
+      >
+        <Route index element={<ClassroomDetailPage role="TEACHER" />} />
+        <Route path="lessons" element={<LessonWorkspacePage role="TEACHER" />} />
+        <Route path="assignments" element={<TeacherAssignmentsPage />} />
+        <Route path="quizzes" element={<TeacherQuizzesPage />} />
+      </Route>
+
+      <Route
+        path="/student/classrooms/:id"
+        element={
+          <ClassroomSourceRoute role="STUDENT" detail suspendChildren={false}>
+            <ClassroomPrimaryLayout role="STUDENT" />
+          </ClassroomSourceRoute>
+        }
+      >
+        <Route index element={<ClassroomDetailPage role="STUDENT" />} />
+        <Route path="lessons" element={<LessonWorkspacePage role="STUDENT" />} />
+        <Route path="assignments" element={<StudentAssignmentsPage />} />
+        <Route path="quizzes" element={<StudentQuizzesPage />} />
+      </Route>
+
+      <Route
+        path="/admin/classrooms/:id"
+        element={
+          <ClassroomSourceRoute role="ADMIN" detail suspendChildren={false}>
+            <ClassroomPrimaryLayout role="ADMIN" />
+          </ClassroomSourceRoute>
+        }
+      >
+        <Route index element={<ClassroomDetailPage role="ADMIN" />} />
+      </Route>
+
+      {/* Level 2 & Level 3 Classroom Detail / Workspace Routes (outside primary shell) */}
+      <Route path="/teacher/classrooms/:id/lessons/:lessonId" element={<ClassroomSourceRoute role="TEACHER" detail><LessonWorkspacePage role="TEACHER" /></ClassroomSourceRoute>} />
+      <Route path="/student/classrooms/:id/lessons/:lessonId" element={<ClassroomSourceRoute role="STUDENT" detail><LessonWorkspacePage role="STUDENT" /></ClassroomSourceRoute>} />
+
+      {/* Classroom Assignments Detail & Workspace Routes (FE 4.6) */}
+      <Route path="/teacher/classrooms/:id/assignments/:assignmentId" element={<ClassroomSourceRoute role="TEACHER" detail><TeacherAssignmentDetailPage /></ClassroomSourceRoute>} />
+      <Route path="/teacher/classrooms/:id/assignments/:assignmentId/submissions" element={<ClassroomSourceRoute role="TEACHER" detail><TeacherSubmissionsPage /></ClassroomSourceRoute>} />
+      <Route path="/student/classrooms/:id/assignments/:assignmentId" element={<ClassroomSourceRoute role="STUDENT" detail><StudentAssignmentDetailPage /></ClassroomSourceRoute>} />
+      <Route path="/student/classrooms/:id/assignments/:assignmentId/workspace" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentWorkspacePage /></ProtectedRoute>} />
+      <Route path="/student/classrooms/:id/assignments/:assignmentId/attempts" element={<ClassroomSourceRoute role="STUDENT" detail><StudentAttemptsHistoryPage /></ClassroomSourceRoute>} />
+
+      {/* Classroom Quizzes Detail & Attempt Routes (FE 4.7) */}
+      <Route path="/teacher/classrooms/:id/quizzes/new" element={<ClassroomSourceRoute role="TEACHER" detail><TeacherQuizCreatePage /></ClassroomSourceRoute>} />
+      <Route path="/teacher/classrooms/:id/quizzes/:quizId" element={<ClassroomSourceRoute role="TEACHER" detail><TeacherQuizDetailPage /></ClassroomSourceRoute>} />
+      <Route path="/teacher/classrooms/:id/quizzes/:quizId/edit" element={<ClassroomSourceRoute role="TEACHER" detail><TeacherQuizEditPage /></ClassroomSourceRoute>} />
+      <Route path="/teacher/classrooms/:id/quizzes/:quizId/results" element={<ClassroomSourceRoute role="TEACHER" detail><TeacherQuizResultsPage /></ClassroomSourceRoute>} />
+      <Route path="/student/classrooms/:id/quizzes/:quizId" element={<ClassroomSourceRoute role="STUDENT" detail><StudentQuizDetailPage /></ClassroomSourceRoute>} />
+      <Route path="/student/classrooms/:id/quizzes/:quizId/attempt" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizAttemptPage /></ProtectedRoute>} />
+      <Route path="/student/classrooms/:id/quizzes/:quizId/result" element={<ClassroomSourceRoute role="STUDENT" detail><StudentQuizResultPage /></ClassroomSourceRoute>} />
 
       {/* Entry Route Router */}
       <Route path="/classrooms" element={<ClassroomRouterPage />} />

@@ -1,28 +1,20 @@
 import { clearSession } from '@/services/apiClient';
-import { ChangePasswordForm } from '../components/ChangePasswordForm';
-import { DeactivateAccountForm, SessionManager } from '../components/AccountSecurityPanels';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, Camera, Check, Upload } from 'lucide-react';
+import { Camera, Check, Upload } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { profileApi, type OwnerProfile } from '../api/profileApi';
 import { validateAvatar } from '../validateAvatar';
 import { profileKeys } from '@/features/dashboard/api/dashboardApi';
-import { FolderBackingArtwork } from '../components/FolderBackingArtwork';
+import { FOLDER_TABS, ProfileFolderFrame, ProfilePaneHeader, type FolderTabId } from '../components/ProfileFolderFrame';
 import { FolderTabShape } from '../components/FolderTabShape';
 import { LiveProfilePreview } from '../components/LiveProfilePreview';
+import { ProfileSkeleton } from '../components/ProfileSkeleton';
+import { ProfilePageFrame } from '../components/ProfilePageFrame';
+import { ProfileAccountPane, ProfilePrivacyPane, ProfileSecurityPane } from '../components/ProfileSettingsPanes';
 import '../styles/profile.css';
-
-const DISPLAY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
-
-const joinedDateFormatter = new Intl.DateTimeFormat('en', {
-  dateStyle: 'long',
-  timeZone: DISPLAY_TIME_ZONE,
-});
-
-const formatJoinedDate = (value: string) => joinedDateFormatter.format(new Date(value));
 
 const resolveErrorText = (error: unknown) => {
   if (isAxiosError(error)) {
@@ -35,20 +27,6 @@ const resolveErrorText = (error: unknown) => {
   return 'Could not save this change. Please try again.';
 };
 
-type FolderTabId = 'profile' | 'privacy' | 'security' | 'account';
-
-interface TabItem {
-  id: FolderTabId;
-  label: string;
-}
-
-const FOLDER_TABS: readonly TabItem[] = [
-  { id: 'profile', label: 'Profile' },
-  { id: 'privacy', label: 'Privacy' },
-  { id: 'security', label: 'Security' },
-  { id: 'account', label: 'Account' },
-];
-
 const MAX_BIO_LENGTH = 200;
 
 function ProfileFolder({ profile }: { profile: OwnerProfile }) {
@@ -59,18 +37,9 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Map<FolderTabId, HTMLButtonElement>>(new Map());
 
-  // Layered sheet transition state
   const [activeTab, setActiveTab] = useState<FolderTabId>(initialTab);
-  const [displayTab, setDisplayTab] = useState<FolderTabId>(initialTab);
-  const [recedingTab, setRecedingTab] = useState<FolderTabId | null>(null);
-  const [enteringTab, setEnteringTab] = useState<FolderTabId | null>(null);
-  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
-
-  const panelMeasureRefs = useRef<Map<FolderTabId, HTMLDivElement>>(new Map());
-  const transitionTimerRef = useRef<ReturnType<typeof setTimeout>>(null);
-  const revealTimerRef = useRef<ReturnType<typeof setTimeout>>(null);
-  const transitionFrameRef = useRef<number | null>(null);
-  const revealFrameRef = useRef<number | null>(null);
+  const [hasSwitchedTab, setHasSwitchedTab] = useState(false);
+  const panelRefs = useRef<Map<FolderTabId, HTMLDivElement>>(new Map());
 
   // Form field state
   const [fullName, setFullName] = useState(profile.fullName ?? '');
@@ -163,42 +132,18 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
     setAvatarLoadError(false);
   }, [previewAvatarUrl, serverAvatarSrc]);
 
-  // Clean up animation timers and blob URLs on unmount
+  // Clean up the feedback timer and blob URLs on unmount
   useEffect(() => {
     return () => {
-      if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
-      if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
       if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
-      if (transitionFrameRef.current !== null) cancelAnimationFrame(transitionFrameRef.current);
-      if (revealFrameRef.current !== null) cancelAnimationFrame(revealFrameRef.current);
       if (previewBlobRef.current) URL.revokeObjectURL(previewBlobRef.current);
       if (serverBlobRef.current) URL.revokeObjectURL(serverBlobRef.current);
     };
   }, []);
 
-  // The selected sheet can contract to its content, but long content scrolls
-  // within a capped paper surface instead of stretching the whole folder.
-  useLayoutEffect(() => {
-    const panels = Array.from(panelMeasureRefs.current.values());
-    const activePanel = panelMeasureRefs.current.get(activeTab);
+  useEffect(() => {
+    const activePanel = panelRefs.current.get(activeTab);
     if (activePanel) activePanel.scrollTop = 0;
-    const measure = () => {
-      const width = window.innerWidth;
-      const floor = width <= 680 ? 320 : width <= 900 ? 300 : 240;
-      const ceiling = width <= 680 ? 560 : width <= 900 ? 620 : 540;
-      const contentHeight = panelMeasureRefs.current.get(activeTab)?.scrollHeight ?? floor;
-      setViewportHeight(Math.min(ceiling, Math.max(floor, contentHeight)));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    panels.forEach(panel => {
-      if (panel.firstElementChild) observer.observe(panel.firstElementChild);
-    });
-    window.addEventListener('resize', measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', measure);
-    };
   }, [activeTab]);
 
   const updateCache = (next: OwnerProfile) => {
@@ -210,7 +155,6 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
     mutationFn: profileApi.update,
     onSuccess: next => {
       updateCache(next);
-      setFeedback({ message: 'Profile changes saved.', error: false });
     },
     onError: error => setFeedback({ message: resolveErrorText(error), error: true }),
   });
@@ -234,7 +178,6 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
       setAvatarError('');
       setSelectedAvatarFile(null);
       setAvatarVersion(v => v + 1);
-      setFeedback({ message: 'Avatar updated successfully.', error: false });
     },
     onError: error => setAvatarError(resolveErrorText(error)),
   });
@@ -246,52 +189,11 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
 
   const hasUnsavedChanges = hasFormChanges || selectedAvatarFile !== null;
 
-  // Crossfade panels while the paper resizes in one uninterrupted motion.
   const handleTabChange = (nextTab: FolderTabId) => {
     if (nextTab === activeTab) return;
 
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    // 1. Immediately acknowledge tab selection on rail (0ms)
+    setHasSwitchedTab(true);
     setActiveTab(nextTab);
-
-    // Cancel existing active transitions
-    if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
-    if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
-    if (transitionFrameRef.current !== null) cancelAnimationFrame(transitionFrameRef.current);
-    if (revealFrameRef.current !== null) cancelAnimationFrame(revealFrameRef.current);
-
-    setRecedingTab(reduceMotion ? null : displayTab);
-    setDisplayTab(nextTab);
-    setEnteringTab(reduceMotion ? null : nextTab);
-
-    if (reduceMotion) return;
-
-    // Paint the incoming panel at its starting depth before interpolating it.
-    transitionFrameRef.current = requestAnimationFrame(() => {
-      revealFrameRef.current = requestAnimationFrame(() => {
-        setEnteringTab(null);
-        if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
-        revealFrameRef.current = null;
-      });
-      transitionFrameRef.current = null;
-    });
-
-    // Paused animation frames must not leave the selected panel transparent.
-    revealTimerRef.current = setTimeout(() => {
-      setEnteringTab(null);
-      if (transitionFrameRef.current !== null) cancelAnimationFrame(transitionFrameRef.current);
-      if (revealFrameRef.current !== null) cancelAnimationFrame(revealFrameRef.current);
-      transitionFrameRef.current = null;
-      revealFrameRef.current = null;
-      revealTimerRef.current = null;
-    }, 48);
-
-    // Keep the outgoing panel in the stack until its fade has completed.
-    transitionTimerRef.current = setTimeout(() => {
-      setRecedingTab(null);
-    }, 240);
-
   };
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -358,15 +260,24 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
       return;
     }
 
-    if (selectedAvatarFile) {
-      avatarMutation.mutate(selectedAvatarFile);
-    }
+    setAvatarError('');
+    try {
+      if (selectedAvatarFile) {
+        await avatarMutation.mutateAsync(selectedAvatarFile);
+      }
 
-    if (hasFormChanges) {
-      saveMutation.mutate({
-        fullName: fullName.trim(),
-        shortBio: shortBio.trim(),
+      if (hasFormChanges) {
+        await saveMutation.mutateAsync({
+          fullName: fullName.trim(),
+          shortBio: shortBio.trim(),
+        });
+      }
+      setFeedback({
+        message: hasFormChanges ? 'Profile changes saved.' : 'Avatar updated successfully.',
+        error: false,
       });
+    } catch {
+      // Each mutation displays its error; keep unsaved fields available for retry.
     }
   };
 
@@ -376,85 +287,67 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
   const isPendingSave = saveMutation.isPending || avatarMutation.isPending;
 
   return (
-    <div className="folder-workspace">
-      {/* Left Column: Editorial Introduction */}
-      <aside className="folder-editorial-col" aria-label="Profile introduction">
-        <div className="folder-editorial-hero">
-          <span className="folder-editorial-eyebrow">YOUR PERSONAL SPACE</span>
-          <h1 className="folder-editorial-title">
-            <span>Make it</span>
-            <span>yours.</span>
-          </h1>
-          <p className="folder-editorial-description">
-            Shape how you appear across AlgoLearn.
-          </p>
+    <ProfileFolderFrame
+      activeTab={activeTab}
+      tabs={
+        <div
+          className="folder-tabs-track"
+          role="tablist"
+          aria-label="Profile folder sections"
+        >
+          {FOLDER_TABS.map((tab, index) => {
+            const isSelected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={el => {
+                  if (el) tabRefs.current.set(tab.id, el);
+                  else tabRefs.current.delete(tab.id);
+                }}
+                id={`folder-tab-${tab.id}`}
+                role="tab"
+                type="button"
+                className="folder-tab"
+                data-active={isSelected}
+                aria-selected={isSelected}
+                aria-controls={`folder-panel-${tab.id}`}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => handleTabChange(tab.id)}
+                onKeyDown={e => handleTabKeyDown(e, index)}
+              >
+                <FolderTabShape active={isSelected} isFirst={index === 0} />
+                <span className="folder-tab-label">{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
 
-      </aside>
-
-      {/* Right Column: The Layered Interactive Folder */}
-      <main className="folder-interactive-col" aria-label="Personal learning folder">
-        <div className="folder-container">
-          {/* Independent backing sheets, paper edges and editorial linework */}
-          <FolderBackingArtwork />
-
-          {/* Main physical folder */}
-          <div className="folder-main" data-active-tab={activeTab}>
-            {/* Integrated Organic Folder Tabs */}
-            <div
-              className="folder-tabs-track"
-              role="tablist"
-              aria-label="Profile folder sections"
-            >
-              {FOLDER_TABS.map((tab, index) => {
-                const isSelected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    ref={el => {
-                      if (el) tabRefs.current.set(tab.id, el);
-                      else tabRefs.current.delete(tab.id);
-                    }}
-                    id={`folder-tab-${tab.id}`}
-                    role="tab"
-                    type="button"
-                    className="folder-tab"
-                    data-active={isSelected}
-                    aria-selected={isSelected}
-                    aria-controls={`folder-panel-${tab.id}`}
-                    tabIndex={isSelected ? 0 : -1}
-                    onClick={() => handleTabChange(tab.id)}
-                    onKeyDown={e => handleTabKeyDown(e, index)}
-                  >
-                    <FolderTabShape active={isSelected} isFirst={index === 0} />
-                    <span className="folder-tab-label">{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Active Sheet Surface with Smooth Height Viewport */}
-            <div className="folder-sheet">
+      }
+      feedback={feedback && (
+        <div
+          className="folder-feedback-toast"
+          role={feedback.error ? 'alert' : 'status'}
+          onClick={() => setFeedback(null)}
+          style={{ cursor: 'pointer' }}
+          title="Click to dismiss"
+        >
+          {!feedback.error && <Check size={14} aria-hidden="true" />}
+          <span>{feedback.message}</span>
+        </div>
+      )}
+    >
               <div
                 className="folder-sheet-viewport"
-                style={{ height: viewportHeight === null ? undefined : `${viewportHeight}px` }}
+                data-motion={hasSwitchedTab ? 'switch' : 'initial'}
               >
                 {/* TAB 1: PROFILE — Editor & Editorial Live Preview */}
                 <div
                   ref={el => {
-                    if (el) panelMeasureRefs.current.set('profile', el);
-                    else panelMeasureRefs.current.delete('profile');
+                    if (el) panelRefs.current.set('profile', el);
+                    else panelRefs.current.delete('profile');
                   }}
                   className="folder-panel"
-                  data-state={
-                    displayTab === 'profile'
-                      ? enteringTab === 'profile'
-                        ? 'entering'
-                        : 'active'
-                      : recedingTab === 'profile'
-                      ? 'receding'
-                      : 'hidden'
-                  }
+                  data-state={activeTab === 'profile' ? 'active' : 'hidden'}
                   role="tabpanel"
                   id="folder-panel-profile"
                   aria-labelledby="folder-tab-profile"
@@ -464,13 +357,7 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
                   <div className="folder-profile-grid">
                     {/* Left: Personal Information Editor */}
                     <form onSubmit={handleSubmit} className="folder-editor-pane">
-                      <div className="folder-pane-header">
-                        <span className="folder-pane-eyebrow">01 / EDIT PROFILE</span>
-                        <h2 className="folder-pane-title">Personal information</h2>
-                        <p className="folder-pane-subtitle">
-                          Keep your name and introduction up to date.
-                        </p>
-                      </div>
+                      <ProfilePaneHeader tab="profile" />
 
                       <div className="folder-form-fields">
                         {/* Avatar Upload */}
@@ -517,11 +404,6 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
                               <span className="folder-avatar-hint">
                                 PNG or JPEG · up to 5 MB
                               </span>
-                              {avatarError && (
-                                <p className="folder-avatar-error" role="alert">
-                                  {avatarError}
-                                </p>
-                              )}
                             </div>
 
                             <input
@@ -536,6 +418,9 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
                               }}
                             />
                           </div>
+                          <p className="folder-avatar-error" role="alert" aria-atomic="true">
+                            {avatarError}
+                          </p>
                         </div>
 
                         {/* Display Name */}
@@ -615,223 +500,61 @@ function ProfileFolder({ profile }: { profile: OwnerProfile }) {
                 {/* TAB 2: PRIVACY */}
                 <div
                   ref={el => {
-                    if (el) panelMeasureRefs.current.set('privacy', el);
-                    else panelMeasureRefs.current.delete('privacy');
+                    if (el) panelRefs.current.set('privacy', el);
+                    else panelRefs.current.delete('privacy');
                   }}
                   className="folder-panel"
-                  data-state={
-                    displayTab === 'privacy'
-                      ? enteringTab === 'privacy'
-                        ? 'entering'
-                        : 'active'
-                      : recedingTab === 'privacy'
-                      ? 'receding'
-                      : 'hidden'
-                  }
+                  data-state={activeTab === 'privacy' ? 'active' : 'hidden'}
                   role="tabpanel"
                   id="folder-panel-privacy"
                   aria-labelledby="folder-tab-privacy"
                   aria-hidden={activeTab !== 'privacy'}
                   inert={activeTab !== 'privacy'}
                 >
-                  <div className="folder-single-pane">
-                    <div className="folder-pane-header">
-                      <span className="folder-pane-eyebrow">02 / VISIBILITY</span>
-                      <h2 className="folder-pane-title">Public profile</h2>
-                      <p className="folder-pane-subtitle">
-                        Control who can see your coding activity and practice accomplishments.
-                      </p>
-                    </div>
-
-                    <div className="folder-settings-list">
-                      {/* Editorial Setting Row: Visibility Switch */}
-                      <div className="folder-editorial-row">
-                        <div className="folder-row-info">
-                          <strong className="folder-row-title">Public profile visibility</strong>
-                          <p className="folder-row-desc">
-                            When enabled, other learners can view your username, avatar, bio, solved problem
-                            count, and streak at your personal public URL.
-                          </p>
-                        </div>
-                        <label className="folder-switch" aria-label="Toggle public profile visibility">
-                          <input
-                            type="checkbox"
-                            checked={profile.isPublic}
-                            disabled={privacyMutation.isPending}
-                            onChange={e => {
-                              setFeedback(null);
-                              privacyMutation.mutate(e.target.checked);
-                            }}
-                          />
-                          <span className="folder-switch-slider" />
-                        </label>
-                      </div>
-
-                      {/* Editorial Setting Row: Public URL Action */}
-                      {profile.isPublic && (
-                        <div className="folder-editorial-row folder-url-row">
-                          <div className="folder-row-info">
-                            <strong className="folder-row-title">Your public URL</strong>
-                            <p className="folder-row-desc">
-                              Share your learning journey with peers, mentors, or collaborators.
-                            </p>
-                          </div>
-                          <Link
-                            className="folder-url-badge"
-                            to={`/u/${encodeURIComponent(profile.username)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <span>algo.learn/u/{profile.username}</span>
-                            <ArrowUpRight size={13} aria-hidden="true" />
-                          </Link>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  <ProfilePrivacyPane profile={profile} pending={privacyMutation.isPending} onVisibilityChange={value => { setFeedback(null); privacyMutation.mutate(value); }} />
                 </div>
 
                 {/* TAB 3: SECURITY */}
                 <div
                   ref={el => {
-                    if (el) panelMeasureRefs.current.set('security', el);
-                    else panelMeasureRefs.current.delete('security');
+                    if (el) panelRefs.current.set('security', el);
+                    else panelRefs.current.delete('security');
                   }}
                   className="folder-panel"
-                  data-state={
-                    displayTab === 'security'
-                      ? enteringTab === 'security'
-                        ? 'entering'
-                        : 'active'
-                      : recedingTab === 'security'
-                      ? 'receding'
-                      : 'hidden'
-                  }
+                  data-state={activeTab === 'security' ? 'active' : 'hidden'}
                   role="tabpanel"
                   id="folder-panel-security"
                   aria-labelledby="folder-tab-security"
                   aria-hidden={activeTab !== 'security'}
                   inert={activeTab !== 'security'}
                 >
-                  <div className="folder-single-pane">
-                    <div className="folder-pane-header">
-                      <span className="folder-pane-eyebrow">03 / SECURITY</span>
-                      <h2 className="folder-pane-title">Account security</h2>
-                      <p className="folder-pane-subtitle">
-                        Manage authentication credentials and protect your learning workspace.
-                      </p>
-                    </div>
-
-                    <ChangePasswordForm />
-                    <SessionManager />
-
-                    <div className="security-reset-row">
-                      <div className="security-reset-info">
-                        <strong className="security-reset-title">Forgot password?</strong>
-                        <span className="security-reset-meta">
-                          Send password reset code to {profile.email}
-                        </span>
-                      </div>
-                      <Link to="/forgot-password" className="security-btn-secondary">
-                        <span>Reset via email</span>
-                        <ArrowUpRight size={13} aria-hidden="true" />
-                      </Link>
-                    </div>
-                  </div>
+                  <ProfileSecurityPane email={profile.email} />
                 </div>
 
                 {/* TAB 4: ACCOUNT DETAILS */}
                 <div
                   ref={el => {
-                    if (el) panelMeasureRefs.current.set('account', el);
-                    else panelMeasureRefs.current.delete('account');
+                    if (el) panelRefs.current.set('account', el);
+                    else panelRefs.current.delete('account');
                   }}
                   className="folder-panel"
-                  data-state={
-                    displayTab === 'account'
-                      ? enteringTab === 'account'
-                        ? 'entering'
-                        : 'active'
-                      : recedingTab === 'account'
-                      ? 'receding'
-                      : 'hidden'
-                  }
+                  data-state={activeTab === 'account' ? 'active' : 'hidden'}
                   role="tabpanel"
                   id="folder-panel-account"
                   aria-labelledby="folder-tab-account"
                   aria-hidden={activeTab !== 'account'}
                   inert={activeTab !== 'account'}
                 >
-                  <div className="folder-single-pane">
-                    <div className="folder-pane-header">
-                      <span className="folder-pane-eyebrow">04 / CREDENTIALS</span>
-                      <h2 className="folder-pane-title">Account details</h2>
-                      <p className="folder-pane-subtitle">
-                        Read-only credentials and enrollment information associated with your account.
-                      </p>
-                    </div>
-
-                    <div className="folder-settings-list">
-                      <div className="folder-editorial-row">
-                        <div className="folder-row-info">
-                          <span className="folder-term-label">Username</span>
-                        </div>
-                        <span className="folder-value-text">@{profile.username}</span>
-                      </div>
-
-                      <div className="folder-editorial-row">
-                        <div className="folder-row-info">
-                          <span className="folder-term-label">Email address</span>
-                        </div>
-                        <span className="folder-value-text">{profile.email}</span>
-                      </div>
-
-                      <div className="folder-editorial-row">
-                        <div className="folder-row-info">
-                          <span className="folder-term-label">Account role</span>
-                        </div>
-                        <span className="folder-role-pill">{profile.role.toLowerCase()}</span>
-                      </div>
-
-                      <div className="folder-editorial-row">
-                        <div className="folder-row-info">
-                          <span className="folder-term-label">Member since</span>
-                        </div>
-                        <span className="folder-value-text">{formatJoinedDate(profile.joinedAt)}</span>
-                      </div>
-                    </div>
-
-                    <p className="folder-editorial-disclaimer">
-                      Username, registered email address, and role permissions are managed at the organization level
-                      and cannot be altered directly from this folder.
-                    </p>
-                    <DeactivateAccountForm />
-                  </div>
+                  <ProfileAccountPane profile={profile} />
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
 
-        {/* Global Feedback Toast (Auto-dismisses in 3.5s or click to dismiss) */}
-        {feedback && (
-          <div
-            className="folder-feedback-toast"
-            role={feedback.error ? 'alert' : 'status'}
-            onClick={() => setFeedback(null)}
-            style={{ cursor: 'pointer' }}
-            title="Click to dismiss"
-          >
-            {!feedback.error && <Check size={14} aria-hidden="true" />}
-            <span>{feedback.message}</span>
-          </div>
-        )}
-      </main>
-    </div>
+              </div>
+    </ProfileFolderFrame>
   );
 }
 
 export function ProfilePage() {
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
 
   const query = useQuery({
@@ -851,64 +574,42 @@ export function ProfilePage() {
 
   if (user.role === 'ADMIN') {
     return (
-      <div className="account-page">
-        <div className="account-wrap">
-          <header className="profile-topbar">
-            <Link to="/dashboard" className="profile-back-link">
-              <ArrowLeft size={15} aria-hidden="true" />
-              <span>Workspace</span>
-            </Link>
-            <span className="profile-topbar-tag">ALGOLEARN / ACCOUNT</span>
-          </header>
-          <div className="profile-admin-message">
-            <span className="folder-editorial-eyebrow">ADMINISTRATOR WORKSPACE</span>
-            <h1>Profile settings</h1>
-            <p>Personal profile editing is available for Student and Teacher accounts.</p>
-            <Link to="/dashboard" className="folder-btn-save">
-              Return to dashboard
-            </Link>
-          </div>
+      <ProfilePageFrame>
+        <div className="profile-admin-message">
+          <span className="folder-editorial-eyebrow">ADMINISTRATOR WORKSPACE</span>
+          <h1>Profile settings</h1>
+          <p>Personal profile editing is available for Student and Teacher accounts.</p>
+          <Link to="/dashboard" className="folder-btn-save">
+            Return to dashboard
+          </Link>
         </div>
-      </div>
+      </ProfilePageFrame>
     );
   }
 
   const isForbidden = isAxiosError(query.error) && query.error.response?.status === 403;
 
   return (
-    <div className="account-page">
-      <div className="account-wrap">
-        {/* Minimal top navigation */}
-        <header className="profile-topbar">
-          <Link to="/dashboard" className="profile-back-link">
-            <ArrowLeft size={15} aria-hidden="true" />
-            <span>Workspace</span>
-          </Link>
-          <span className="profile-topbar-tag">ALGOLEARN / ACCOUNT</span>
-        </header>
-
-        {query.isPending ? (
-          <div className="profile-state-pane" role="status">
-            <h2>Loading your folder…</h2>
-          </div>
-        ) : query.isError ? (
-          <div className="profile-state-pane" role="alert">
-            <h2>Folder unavailable</h2>
-            <p>
-              {isForbidden
-                ? 'You do not have permission to view this profile.'
-                : 'We could not load your profile folder.'}
-            </p>
-            {!isForbidden && (
-              <button type="button" className="folder-btn-save" onClick={() => query.refetch()}>
-                Try again
-              </button>
-            )}
-          </div>
-        ) : (
-          <ProfileFolder profile={query.data} />
-        )}
-      </div>
-    </div>
+    <ProfilePageFrame>
+      {query.isPending ? (
+        <ProfileSkeleton tab={FOLDER_TABS.find(tab => tab.id === searchParams.get('tab'))?.id} />
+      ) : query.isError ? (
+        <div className="profile-state-pane" role="alert">
+          <h2>Folder unavailable</h2>
+          <p>
+            {isForbidden
+              ? 'You do not have permission to view this profile.'
+              : 'We could not load your profile folder.'}
+          </p>
+          {!isForbidden && (
+            <button type="button" className="folder-btn-save" onClick={() => query.refetch()}>
+              Try again
+            </button>
+          )}
+        </div>
+      ) : (
+        <ProfileFolder profile={query.data} />
+      )}
+    </ProfilePageFrame>
   );
 }

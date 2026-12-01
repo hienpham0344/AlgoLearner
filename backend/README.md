@@ -157,6 +157,11 @@ sách ứng dụng chấp nhận và giới hạn upload tối đa 20 MiB.
 
 Cấu hình `FILE_SCANNER_HOST`, `FILE_SCANNER_PORT` cho clamd INSTREAM trên mạng riêng;
 backend cần truy cập được scanner. `FILE_SCANNER_TIMEOUT_MS` mặc định 30000.
+Launcher `scripts/run-local-email.sh` đọc các biến `SUPABASE_STORAGE_*`,
+`FILE_SCANNER_*`, `FILE_MAX_BYTES` và `AVATAR_*` từ `backend/.env`;
+biến môi trường đã có được ưu tiên. Khởi động lại backend sau khi cập nhật.
+Chỉ cấu hình PostgreSQL chưa đủ để upload avatar: cần cả private bucket,
+service key phía server và scanner hoạt động.
 Upload kiểm tra cấu trúc PDF/OOXML/ZIP/ảnh, kích thước và malware trước khi READY.
 Thiếu Storage/scanner hoặc provider lỗi trả 503; file chưa scan không được bind/download.
 `FILE_MAX_BYTES` chỉ được giảm từ giới hạn 20 MiB. Admin đổi chính sách bằng API

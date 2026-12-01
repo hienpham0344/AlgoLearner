@@ -6,8 +6,10 @@ import { Button } from '@/components/ui/Button';
 interface JoinClassroomModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onJoin: (code: string) => JoinResultFeedback;
-  onSuccess: (classroomId: string) => void;
+  onJoin: (code: string) => JoinResultFeedback | void | Promise<JoinResultFeedback | void>;
+  onSuccess?: (classroomId: string) => void;
+  pending?: boolean;
+  error?: string;
 }
 
 export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
@@ -15,9 +17,14 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
   onClose,
   onJoin,
   onSuccess,
+  pending = false,
+  error: requestError,
 }) => {
   const [chars, setChars] = useState<string[]>(Array(8).fill(''));
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const busy = pending || submitting;
   const [result, setResult] = useState<JoinResultFeedback | null>(null);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -36,6 +43,10 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
       }, 60);
       return () => clearTimeout(timer);
     }
+  }, [isOpen]);
+
+  useEffect(() => () => {
+    if (successTimer.current) clearTimeout(successTimer.current);
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -149,8 +160,9 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy || result) return;
     setError(null);
 
     if (!isCodeComplete) {
@@ -158,15 +170,20 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
       return;
     }
 
+    setSubmitting(true);
     try {
-      const feedback = onJoin(fullCode);
+      const feedback = await onJoin(fullCode);
+      // Callback-based API adapters own success/close; never infer success from a void return.
+      if (!feedback) return;
       setResult(feedback);
-      setTimeout(() => {
-        onSuccess(feedback.classroomId);
+      successTimer.current = setTimeout(() => {
+        onSuccess?.(feedback.classroomId);
         onClose();
       }, 1800);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to join classroom.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -194,6 +211,7 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
           </div>
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
             className="classroom-modal-close"
             aria-label="Close dialog"
@@ -203,7 +221,7 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
         </div>
 
         {/* Error notification */}
-        {error && (
+        {(error || requestError) && (
           <div
             role="alert"
             className="p-3 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2.5"
@@ -211,7 +229,7 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
             <AlertTriangle size={16} className="shrink-0 mt-0.5 text-rose-600" aria-hidden="true" />
             <div className="flex-1">
               <strong className="block font-semibold">Unable to join classroom</strong>
-              <span>{error}</span>
+              <span>{error || requestError}</span>
             </div>
           </div>
         )}
@@ -240,7 +258,7 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={event => void handleSubmit(event)} className="space-y-5">
           {/* 8-Character Segmented Input */}
           <div className="space-y-2">
             <label
@@ -268,7 +286,7 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
                   spellCheck={false}
                   maxLength={1}
                   value={char}
-                  disabled={Boolean(result)}
+                  disabled={busy || Boolean(result)}
                   onChange={e => handleChange(e, index)}
                   onKeyDown={e => handleKeyDown(e, index)}
                   onPaste={e => handlePaste(e, index)}
@@ -296,17 +314,17 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
               variant="outline"
               size="sm"
               onClick={onClose}
-              disabled={Boolean(result)}
+              disabled={busy || Boolean(result)}
             >
               Cancel
             </Button>
             <Button
               type="submit"
               size="sm"
-              disabled={!isCodeComplete || Boolean(result)}
+              disabled={busy || !isCodeComplete || Boolean(result)}
               className="bg-slate-900 text-white hover:bg-slate-800"
             >
-              Join Class
+              {busy ? 'Joining…' : 'Join Class'}
             </Button>
           </div>
         </form>

@@ -2,29 +2,39 @@ import { useState, useEffect, useRef, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, Flame, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Check, Copy, RotateCcw } from 'lucide-react';
 import { profileKeys } from '@/features/dashboard/api/dashboardApi';
+import { useAuth } from '@/hooks/useAuth';
 import { profileApi } from '../api/profileApi';
+import { LoadingValue, Skeleton } from '@/components/ui/LoadingScreen';
+import { PublicProfileSections } from '../components/PublicProfileSections';
 import '../styles/profile.css';
-
-const formatStreakNumber = (streak: number | null | undefined): string => {
-  if (streak === null || streak === undefined) return '—';
-  if (streak > 0 && streak < 10) return `0${streak}`;
-  return String(streak);
-};
+import '../styles/public-folio.css';
 
 export function PublicProfilePage() {
   const { username = '' } = useParams();
+  const { isLoading: isRestoringSession } = useAuth();
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
   const [isExtracted, setIsExtracted] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [parallax, setParallax] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const extractTimerRef = useRef<ReturnType<typeof setTimeout>>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout>>(null);
+
+  useEffect(() => {
+    setCopied(false);
+    setCopyError(false);
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, [username]);
 
   const query = useQuery({
     queryKey: profileKeys.public(username),
     queryFn: ({ signal }) => profileApi.public(username, signal),
-    enabled: Boolean(username),
+    // Session restoration may clear the query cache when the visitor has no session.
+    enabled: Boolean(username) && !isRestoringSession,
     retry: false,
   });
 
@@ -71,6 +81,9 @@ export function PublicProfilePage() {
   };
 
   const handleCopyLink = async () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    setCopied(false);
+    setCopyError(false);
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(window.location.href);
@@ -81,18 +94,21 @@ export function PublicProfilePage() {
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
         textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
+        try {
+          if (!document.execCommand('copy')) throw new Error('Copy failed');
+        } finally {
+          textarea.remove();
+        }
       }
       setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2200);
     } catch {
-      // Fallback
+      setCopyError(true);
     }
   };
 
   return (
-    <main className="public-profile-page">
+    <main className="public-profile-page" lang="en">
       <div className="public-folio-wrap">
         {/* Minimal Editorial Top Navigation */}
         <header className="public-folio-header">
@@ -103,41 +119,7 @@ export function PublicProfilePage() {
           <span className="public-folio-badge">COMMUNITY PROFILE</span>
         </header>
 
-        {query.isPending ? (
-          /* SKELETON STATE: Pre-rendered physical paper stack eliminates layout jumps */
-          <div className="public-folio-stage" role="status" aria-label="Loading learner folio">
-            <div className="folio-charcoal-backing" aria-hidden="true" />
-            <div className="folio-underlay-sheet" aria-hidden="true" />
-            <article className="folio-document folio-document-skeleton">
-              <div className="folio-doc-header">
-                <div className="folio-skeleton-bar folio-skeleton-eyebrow" />
-              </div>
-              <div className="folio-identity-row">
-                <div className="folio-skeleton-avatar" />
-                <div className="folio-identity-text">
-                  <div className="folio-skeleton-bar folio-skeleton-name" />
-                  <div className="folio-skeleton-bar folio-skeleton-handle" />
-                </div>
-              </div>
-              <div className="folio-bio-wrap">
-                <div className="folio-skeleton-bar folio-skeleton-bio-1" />
-                <div className="folio-skeleton-bar folio-skeleton-bio-2" />
-              </div>
-              <div className="folio-structural-divider" aria-hidden="true" />
-              <div className="folio-stats-grid">
-                <div className="folio-stat-block">
-                  <div className="folio-skeleton-bar folio-skeleton-stat-num" />
-                  <div className="folio-skeleton-bar folio-skeleton-stat-label" />
-                </div>
-                <div className="folio-stat-divider" aria-hidden="true" />
-                <div className="folio-stat-block">
-                  <div className="folio-skeleton-bar folio-skeleton-stat-num" />
-                  <div className="folio-skeleton-bar folio-skeleton-stat-label" />
-                </div>
-              </div>
-            </article>
-          </div>
-        ) : query.isError ? (
+        {query.isError ? (
           /* ERROR & PRIVATE STATE: Editorial presentation on tactile paper */
           <div className="public-folio-stage" role="alert">
             <div className="folio-charcoal-backing" aria-hidden="true" />
@@ -212,7 +194,8 @@ export function PublicProfilePage() {
 
             {/* LAYER 3: The Learner Folio Document (Extracted foreground sheet) */}
             <article
-              className={`folio-document ${isExtracted ? 'folio-document-settled' : 'folio-document-extracting'}`}
+              className="folio-document folio-document-settled"
+              aria-busy={query.isPending}
               style={{
                 transform: isExtracted
                   ? `translate3d(${parallax.x * 2.5}px, ${parallax.y * 2.5}px, 0)`
@@ -245,7 +228,8 @@ export function PublicProfilePage() {
                   type="button"
                   className="folio-copy-btn"
                   onClick={handleCopyLink}
-                  aria-label="Copy public profile link"
+                  disabled={query.isPending}
+                  aria-label={copied ? 'Copied link: public profile link copied' : 'Share profile: copy public profile link'}
                   data-copied={copied}
                 >
                   {copied ? (
@@ -256,64 +240,43 @@ export function PublicProfilePage() {
                   ) : (
                     <>
                       <Copy size={12} aria-hidden="true" />
-                      <span>Share folio</span>
+                      <span>Share profile</span>
                     </>
                   )}
                 </button>
               </div>
+              <p className="folio-copy-status" role="status">
+                {copyError ? 'Could not copy the link. Copy the address from your browser.' : copied ? 'Profile link copied.' : ''}
+              </p>
 
               {/* MIDDLE: Learner Identity (Prominent Squircle Avatar + Bold Name + Handle) */}
               <div className="folio-identity-row">
                 <div className="folio-avatar-squircle">
-                  {avatarSrc && !avatarLoadError ? (
+                  {query.isPending ? <Skeleton className="public-folio-avatar-loading" /> : avatarSrc && !avatarLoadError ? (
                     <img
                       src={avatarSrc}
-                      alt={query.data.username}
+                      alt={query.data?.username ?? ''}
                       className="folio-avatar-image"
                       onError={() => setAvatarLoadError(true)}
                     />
                   ) : (
                     <span className="folio-avatar-fallback">
-                      {query.data.username.slice(0, 1).toUpperCase()}
+                      {query.data?.username.slice(0, 1).toUpperCase()}
                     </span>
                   )}
                 </div>
 
                 <div className="folio-identity-text">
-                  <h1 className="folio-learner-title">{query.data.username}</h1>
-                  <span className="folio-learner-handle">@{query.data.username}</span>
+                  <h1 className="folio-learner-title" aria-hidden={query.isPending || undefined}>{query.isPending ? <LoadingValue width="70%" /> : query.data?.username}</h1>
+                  <span className="folio-learner-handle">{query.isPending ? <LoadingValue width="16ch" /> : `@${query.data?.username}`}</span>
+                  <p className="folio-bio-content">
+                    {query.isPending ? <LoadingValue width="90%" /> : query.data?.shortBio?.trim() || 'Learning to build, one small step at a time.'}
+                  </p>
                 </div>
               </div>
 
-              {/* BIOGRAPHY: Strictly constrained with overflow-wrap: anywhere to eliminate overflow */}
-              <div className="folio-bio-wrap">
-                <p className="folio-bio-content">
-                  {query.data.shortBio?.trim() || 'Learning to build, one small step at a time.'}
-                </p>
-              </div>
-
-              {/* Delicate Structural Divider */}
-              <div className="folio-structural-divider" aria-hidden="true" />
-
-              {/* BOTTOM: Coding Identity (Authorized Public Statistics with Clear Typography) */}
-              <div className="folio-stats-grid">
-                <div className="folio-stat-block">
-                  <strong className="folio-stat-value">{query.data.solved}</strong>
-                  <span className="folio-stat-caption">Problems solved</span>
-                </div>
-
-                <div className="folio-stat-divider" aria-hidden="true" />
-
-                <div className="folio-stat-block">
-                  <div className="folio-stat-value-row">
-                    <strong className="folio-stat-value">
-                      {formatStreakNumber(query.data.streak?.currentStreak)}
-                    </strong>
-                    <Flame size={24} className="folio-streak-icon" aria-hidden="true" />
-                  </div>
-                  <span className="folio-stat-caption">Day streak</span>
-                </div>
-              </div>
+              <PublicProfileSections profile={query.data} />
+              {query.isPending && <span className="sr-only" role="status">Loading learner folio…</span>}
 
               {/* FOOTER: Restrained Editorial Document Signature */}
               <footer className="folio-footer-signature">

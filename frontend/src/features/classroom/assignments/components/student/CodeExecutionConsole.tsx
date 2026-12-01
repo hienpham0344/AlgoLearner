@@ -62,7 +62,7 @@ export const CodeExecutionConsole: React.FC<CodeExecutionConsoleProps> = ({
         {isExecuting && (
           <div className="flex items-center gap-2 text-slate-400 py-4 justify-center">
             <Loader2 size={16} className="animate-spin text-slate-300" aria-hidden="true" />
-            <span>Running solution against sample testcases in secure sandbox...</span>
+            <span>Running solution against test cases...</span>
           </div>
         )}
 
