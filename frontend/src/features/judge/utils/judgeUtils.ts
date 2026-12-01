@@ -1,5 +1,6 @@
 import type {
   JudgeCaseResult,
+  JudgePipelineState,
   JudgeProviderError,
   JudgeStatus,
   JudgeStatusBadgeConfig,
@@ -29,8 +30,11 @@ export function getStatusBadgeConfig(status: JudgeStatus | string): JudgeStatusB
       return { label: 'Compilation Error', variant: 'purple', isExecuting: false, isTerminal: true };
     case 'RUNTIME_ERROR':
       return { label: 'Runtime Error', variant: 'danger', isExecuting: false, isTerminal: true };
+    case 'JUDGE_ERROR':
     case 'SANDBOX_ERROR':
       return { label: 'Sandbox Unavailable', variant: 'danger', isExecuting: false, isTerminal: true };
+    case 'CANCELLED':
+      return { label: 'Cancelled', variant: 'neutral', isExecuting: false, isTerminal: true };
     case 'INTERNAL_ERROR':
       return { label: 'Internal Error', variant: 'danger', isExecuting: false, isTerminal: true };
     case 'RUNNING':
@@ -44,11 +48,26 @@ export function getStatusBadgeConfig(status: JudgeStatus | string): JudgeStatusB
   }
 }
 
+export function mapStatusToPipelineState(status?: JudgeStatus | string | null): JudgePipelineState {
+  if (!status) return 'idle';
+  if (status === 'QUEUED' || status === 'PENDING') return 'queued';
+  if (status === 'RUNNING' || status === 'JUDGING') return 'running';
+  if (status === 'TIME_LIMIT_EXCEEDED') return 'timeout';
+  if (status === 'SANDBOX_ERROR' || status === 'INTERNAL_ERROR' || status === 'JUDGE_ERROR') return 'error';
+  return 'completed';
+}
+
 export function sanitizeDiagnosticText(rawText?: string | null): string {
   if (!rawText) return '';
   return rawText
     .replace(/(?:\/[a-zA-Z0-9._-]+)+/g, match => {
-      if (match.startsWith('/home') || match.startsWith('/root') || match.startsWith('/tmp') || match.startsWith('/var') || match.startsWith('/app/sandbox')) {
+      if (
+        match.startsWith('/home') ||
+        match.startsWith('/root') ||
+        match.startsWith('/tmp') ||
+        match.startsWith('/var') ||
+        match.startsWith('/app/sandbox')
+      ) {
         const lastSlash = match.lastIndexOf('/');
         const fileName = match.substring(lastSlash + 1);
         return fileName || '[sandbox-path]';
@@ -61,6 +80,10 @@ export function sanitizeDiagnosticText(rawText?: string | null): string {
     .trim();
 }
 
+/**
+ * Strips confidential hidden testcase input, expectedOutput, and actualOutput.
+ * Learners must never see or inspect hidden testcase data.
+ */
 export function sanitizeTestCaseForViewer(c: JudgeCaseResult, _canViewHidden = false): JudgeCaseResult {
   if (!c.isSample) {
     return {
@@ -107,7 +130,12 @@ export function parseJudgeError(err: any): JudgeProviderError {
     };
   }
 
-  if (status === 408 || errorCode === 'EXECUTION_TIMEOUT' || errorCode === 'ECONNABORTED' || (typeof rawMessage === 'string' && rawMessage.includes('timeout'))) {
+  if (
+    status === 408 ||
+    errorCode === 'EXECUTION_TIMEOUT' ||
+    errorCode === 'ECONNABORTED' ||
+    (typeof rawMessage === 'string' && rawMessage.includes('timeout'))
+  ) {
     return {
       isProviderError: true,
       isTimeout: true,
@@ -128,6 +156,18 @@ export function parseJudgeError(err: any): JudgeProviderError {
       errorCode: 'FORBIDDEN_OPERATION',
       userMessage: rawMessage || 'Problem outside classroom scope or forbidden operation.',
       status: 403,
+    };
+  }
+
+  if (status === 401 || errorCode === 'UNAUTHORIZED') {
+    return {
+      isProviderError: false,
+      isTimeout: false,
+      isRateLimit: false,
+      isSandboxUnavailable: false,
+      errorCode: 'UNAUTHORIZED',
+      userMessage: 'Your session has expired. Please log in again to continue.',
+      status: 401,
     };
   }
 
@@ -152,4 +192,28 @@ export function parseJudgeError(err: any): JudgeProviderError {
     userMessage: rawMessage ? sanitizeDiagnosticText(rawMessage) : 'An unexpected error occurred during execution.',
     status,
   };
+}
+
+/**
+ * Format ISO-8601 UTC timestamp to Vietnam Standard Time (UTC+7)
+ * Invariant: Storage and APIs use UTC ending with Z, display in Vietnam is UTC+7
+ */
+export function formatUtcToVnTime(utcDateStr?: string | null): string {
+  if (!utcDateStr) return '—';
+  try {
+    const date = new Date(utcDateStr);
+    if (isNaN(date.getTime())) return utcDateStr;
+    return new Intl.DateTimeFormat('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(date);
+  } catch {
+    return utcDateStr;
+  }
 }
