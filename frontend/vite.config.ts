@@ -7,6 +7,7 @@ import { authDemoPlugin } from './dev/authDemoPlugin';
 import { profileDemoPlugin } from './dev/profileDemoPlugin';
 import { dashboardDemoPlugin } from './dev/dashboardDemoPlugin';
 import { lessonsDemoPlugin } from './dev/lessonsDemoPlugin';
+import { teacherPracticeDemoPlugin } from './dev/teacherPracticeDemoPlugin';
 import { practiceDemoPlugin } from './dev/practiceDemoPlugin';
 
 // https://vite.dev/config/
@@ -20,6 +21,7 @@ export default defineConfig(({ mode }) => ({
     authDemoPlugin(mode === 'auth-demo' ? 'demo' : 'backend-mock'),
     profileDemoPlugin(),
     dashboardDemoPlugin(),
+    teacherPracticeDemoPlugin(),
     practiceDemoPlugin(),
     offlineNotFoundPlugin(),
   ],

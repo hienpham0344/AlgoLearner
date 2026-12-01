@@ -238,6 +238,15 @@ export const TeacherClassroomDetailPage: React.FC = () => {
           <span>Class quizzes</span>
         </Link>
 
+        <Link
+          to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/practice`}
+          className="classroom-subnav-link"
+          role="tab"
+        >
+          <FileCode size={16} aria-hidden="true" />
+          <span>Class practice</span>
+        </Link>
+
         <button
           type="button"
           className="classroom-subnav-link"
