@@ -37,6 +37,7 @@ const SECTION_ORDER: Record<ClassroomSection, number> = {
   classmates: 6,
   settings: 7,
   security: 7,
+  analytics: 7,
 };
 
 const CLASSROOM_CONTENT_QUERY_ROOTS = new Set([

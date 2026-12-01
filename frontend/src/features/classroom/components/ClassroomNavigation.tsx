@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Bell, BookOpen, BookOpenText, ClipboardCheck, Code2, FileCode2, Users } from 'lucide-react';
+import { BarChart3, Bell, BookOpen, BookOpenText, ClipboardCheck, Code2, FileCode2, Users } from 'lucide-react';
 import { useElasticInk } from '@/hooks/useElasticInk';
 import { classroomHref, type ClassroomSearch, type ClassroomSection } from '../navigation/classroomNavigation';
 import { prefetchClassroomSection } from '../navigation/classroomPrefetch';
@@ -45,6 +45,7 @@ export function ClassroomNavigation({
     ] : []),
     student ? { section: 'classmates', label: 'Classmates', Icon: Users, count: 'classmates' }
       : { section: 'members', label: admin ? 'Membership Audit' : 'Members & Access', Icon: Users, count: 'members' },
+    ...(admin ? [{ section: 'analytics' as const, label: 'Class Analytics', Icon: BarChart3 }] : []),
   ];
 
   const countSignature = items

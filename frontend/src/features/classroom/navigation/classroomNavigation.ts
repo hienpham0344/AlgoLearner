@@ -1,6 +1,6 @@
 import type { DemoRole } from '../types';
 
-export type ClassroomSection = 'overview' | 'lessons' | 'assignments' | 'quizzes' | 'practice' | 'announcements' | 'members' | 'classmates' | 'settings' | 'security';
+export type ClassroomSection = 'overview' | 'lessons' | 'assignments' | 'quizzes' | 'practice' | 'announcements' | 'members' | 'classmates' | 'settings' | 'security' | 'analytics';
 export type ClassroomSearch = string | URLSearchParams;
 
 interface SectionLocation {
@@ -10,7 +10,7 @@ interface SectionLocation {
 }
 
 const modules = new Set<ClassroomSection>(['lessons', 'assignments', 'quizzes', 'practice']);
-const sections = new Set<string>(['overview', ...modules, 'announcements', 'members', 'classmates', 'settings', 'security']);
+const sections = new Set<string>(['overview', ...modules, 'announcements', 'members', 'classmates', 'settings', 'security', 'analytics']);
 
 export function resolveClassroomSection({ pathname, search, role }: SectionLocation): ClassroomSection {
   const pathSection = pathname.match(/^\/(?:teacher|student|admin)\/classrooms\/[^/]+\/(lessons|assignments|quizzes|practice)(?:\/|$)/)?.[1];
@@ -19,6 +19,7 @@ export function resolveClassroomSection({ pathname, search, role }: SectionLocat
   const tab = params.get('tab')?.toLowerCase();
   if (role === 'TEACHER' && (tab === 'code' || tab === 'security')) return 'settings';
   if (role === 'ADMIN' && tab === 'settings') return 'security';
+  if (tab === 'analytics') return role === 'ADMIN' ? 'analytics' : 'overview';
   if (tab && sections.has(tab)) return tab as ClassroomSection;
   return params.has('announcementId') ? 'announcements' : 'overview';
 }
@@ -54,7 +55,8 @@ export function classroomHref({ role, classId, section, search = '', preview, an
 }): string {
   const base = `/${role.toLowerCase()}/classrooms/${encodeURIComponent(classId)}`;
   const canonicalSection = role === 'TEACHER' && section === 'security' ? 'settings'
-    : role === 'ADMIN' && section === 'settings' ? 'security' : section;
+    : role === 'ADMIN' && section === 'settings' ? 'security'
+      : role !== 'ADMIN' && section === 'analytics' ? 'overview' : section;
   const pathname = modules.has(canonicalSection) ? `${base}/${canonicalSection}` : base;
   const params = normalizeClassroomSearch({ pathname, search, role, section: canonicalSection, preview, announcementId });
   const query = params.toString();

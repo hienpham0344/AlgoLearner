@@ -8,6 +8,7 @@ import { ClassroomAccessSummary } from '../../components/ClassroomAccessSummary'
 import { UserAvatar } from '../../components/UserAvatar';
 import { TransferOwnershipModal } from '../../components/TransferOwnershipModal';
 import { ClassroomAnnouncementsList } from '../../components/ClassroomAnnouncementsList';
+import { AdminClassAnalyticsPanel } from '../../../admin/components/AdminClassAnalyticsPanel';
 import { Calendar, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -17,7 +18,7 @@ export const AdminClassroomDetailPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const requested = resolveClassroomSection({ ...location, role: 'ADMIN' });
-  const section = ['overview', 'announcements', 'members', 'security'].includes(requested) ? requested : 'overview';
+  const section = ['overview', 'announcements', 'members', 'security', 'analytics'].includes(requested) ? requested : 'overview';
   const search = normalizeClassroomSearch({ ...location, role: 'ADMIN', section });
   const canonical = classroomHref({ role: 'ADMIN', classId: id, section, search });
   React.useEffect(() => {
@@ -145,6 +146,16 @@ function AdminClassroomContent({ id, section }: { id: string; section: Classroom
           <Share2 size={14} className="mr-1.5" aria-hidden="true" />Transfer Owner
         </Button>
       </div>}
+
+      {section === 'analytics' && (
+        <AdminClassAnalyticsPanel
+          classroomId={classroom.id}
+          classroomName={classroom.name}
+          classroomCode={classroom.classCode}
+          teacherName={classroom.ownerName}
+          studentCount={classroom.members.filter(m => m.status === 'ACTIVE').length}
+        />
+      )}
 
       {/* Transfer Ownership Modal */}
       <TransferOwnershipModal
