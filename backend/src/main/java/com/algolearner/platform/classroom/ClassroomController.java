@@ -38,6 +38,9 @@ public class ClassroomController {
     public ApiResponse<View> update(Authentication auth, @PathVariable UUID classroomId, @Valid @RequestBody Update input) { return ApiResponse.success(service.update(actor(auth), classroomId, input)); }
     @PostMapping("/{classroomId}/archive") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void archive(Authentication auth, @PathVariable UUID classroomId) { service.archive(actor(auth), classroomId); }
+    @PostMapping("/{classroomId}/unarchive") @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Restore an archived classroom to active status")
+    public void unarchive(Authentication auth, @PathVariable UUID classroomId) { service.unarchive(actor(auth), classroomId); }
     @DeleteMapping("/{classroomId}") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(Authentication auth, @PathVariable UUID classroomId) { service.delete(actor(auth), classroomId); }
     @PatchMapping("/{classroomId}/join-configuration")

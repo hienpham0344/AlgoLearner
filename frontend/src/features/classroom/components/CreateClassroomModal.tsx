@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CreateClassroomInput, DemoPersona, DemoRole, JoinMode } from '../types';
 import { X, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -9,7 +9,11 @@ interface CreateClassroomModalProps {
   currentPersona?: DemoPersona;
   teachers: DemoPersona[];
   onClose: () => void;
-  onSubmit: (input: CreateClassroomInput) => void;
+  onSubmit: (input: CreateClassroomInput) => unknown;
+  pending?: boolean;
+  errorMessage?: string;
+  ownerSelection?: 'list' | 'account-id';
+  closeOnSubmit?: boolean;
 }
 
 export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
@@ -18,6 +22,10 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
   teachers,
   onClose,
   onSubmit,
+  pending = false,
+  errorMessage,
+  ownerSelection = 'list',
+  closeOnSubmit = true,
 }) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -27,11 +35,36 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
     teachers.length > 0 ? teachers[0].id : '',
   );
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const busy = pending || submitting;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setName('');
+    setDescription('');
+    setJoinMode('AUTO_JOIN');
+    setCodeExpiresAt('');
+    setTargetTeacherId(ownerSelection === 'list' ? teachers[0]?.id || '' : '');
+    setError(null);
+    const timer = window.setTimeout(() => nameInputRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, busy, onClose]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError(null);
 
     if (!name.trim()) {
@@ -39,22 +72,25 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
       return;
     }
 
-    if (currentRole === 'ADMIN' && !targetTeacherId) {
+    if (currentRole === 'ADMIN' && !targetTeacherId.trim()) {
       setError('Admin must assign an active Teacher as the classroom owner.');
       return;
     }
 
     try {
-      onSubmit({
+      setSubmitting(true);
+      const saved = await onSubmit({
         name: name.trim(),
         description: description.trim(),
         joinMode,
-        codeExpiresAt: codeExpiresAt ? new Date(`${codeExpiresAt}T23:59:59Z`).toISOString() : null,
-        targetTeacherId: currentRole === 'ADMIN' ? targetTeacherId : undefined,
+        codeExpiresAt: codeExpiresAt ? new Date(`${codeExpiresAt}T23:59:59+07:00`).toISOString() : null,
+        targetTeacherId: currentRole === 'ADMIN' ? targetTeacherId.trim() : undefined,
       });
-      onClose();
+      if (saved !== false && closeOnSubmit) onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to create classroom.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -64,6 +100,7 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-class-title"
+      onClick={event => { if (event.target === event.currentTarget && !busy) onClose(); }}
     >
       <div className="classroom-modal-content">
         <div className="classroom-modal-header">
@@ -78,6 +115,7 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={busy}
             className="classroom-modal-close"
             aria-label="Close dialog"
           >
@@ -85,24 +123,32 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
           </button>
         </div>
 
-        {error && (
-          <div className="p-3 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
+        {(error || errorMessage) && (
+          <div role="alert" className="p-3 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
             <ShieldAlert size={15} className="shrink-0" aria-hidden="true" />
-            <span>{error}</span>
+            <span>{error || errorMessage}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <fieldset disabled={busy} className="space-y-4 disabled:opacity-70">
           {/* Admin Owner Assignment per FR-CLS-001 (AC-02) */}
           {currentRole === 'ADMIN' && (
             <div className="space-y-1.5 p-3 rounded-xl bg-amber-50 border border-amber-200">
               <label
-                htmlFor="assigned-teacher-select"
+                htmlFor={ownerSelection === 'account-id' ? 'assigned-teacher-account' : 'assigned-teacher-select'}
                 className="text-xs font-bold text-amber-900 block"
               >
-                Assign Instructor
+                {ownerSelection === 'account-id' ? 'Teacher account UUID' : 'Assign Instructor'}
               </label>
-              <select
+              {ownerSelection === 'account-id' ? <input
+                id="assigned-teacher-account"
+                aria-label="Teacher account UUID"
+                required
+                value={targetTeacherId}
+                onChange={event => setTargetTeacherId(event.target.value)}
+                className="w-full px-3 py-2 text-xs border border-amber-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+              /> : <select
                 id="assigned-teacher-select"
                 value={targetTeacherId}
                 onChange={e => setTargetTeacherId(e.target.value)}
@@ -113,7 +159,7 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
                     {t.fullName} ({t.email})
                   </option>
                 ))}
-              </select>
+              </select>}
               <p className="text-[11px] text-amber-700 mt-0.5">
                 Each classroom must be assigned an active instructor as owner.
               </p>
@@ -125,7 +171,9 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
               Classroom Name *
             </label>
             <input
+              ref={nameInputRef}
               id="class-name-input"
+              aria-label="Classroom name"
               type="text"
               required
               maxLength={150}
@@ -142,6 +190,7 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
             </label>
             <textarea
               id="class-desc-input"
+              aria-label="Description"
               rows={3}
               maxLength={2000}
               placeholder="Outline the course objectives, prerequisites, and automated problem topics..."
@@ -206,16 +255,17 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
               className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
             />
             <p className="text-[11px] text-slate-400">
-              Leave empty for an evergreen code that does not expire.
+              Leave empty for a code that does not expire. Dates expire at 23:59:59 Vietnam time (UTC+7).
             </p>
           </div>
 
+          </fieldset>
           <div className="classroom-modal-footer">
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" className="bg-slate-900 text-white">
-              Create Classroom
+            <Button type="submit" size="sm" disabled={busy} className="bg-slate-900 text-white">
+              {busy ? 'Creating…' : 'Create Classroom'}
             </Button>
           </div>
         </form>

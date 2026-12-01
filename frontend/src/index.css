@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./components/ui/loading.css";
+@import "./styles/elastic-motion.css";
 
 @layer base {
   :root {

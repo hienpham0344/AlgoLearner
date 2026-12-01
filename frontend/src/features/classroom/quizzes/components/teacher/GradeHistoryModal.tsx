@@ -1,3 +1,4 @@
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 import React from 'react';
 import { X, History, User } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -65,9 +66,14 @@ export const GradeHistoryModal: React.FC<GradeHistoryModalProps> = ({
         )}
 
         <div className="mt-4 flex-1 overflow-y-auto space-y-3">
-          {isLoading && (
-            <div className="p-8 text-center text-xs text-slate-500">Loading audit history…</div>
-          )}
+          {isLoading && <div role="status" className="space-y-3">
+            <span className="sr-only">Loading audit history…</span>
+            {[0, 1].map(row => <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1.5" key={row} aria-hidden="true">
+              <div className="flex items-center justify-between text-xs"><span>Actor: <LoadingValue width="8ch" /></span><LoadingValue width="18ch" /></div>
+              <div className="flex items-center gap-2 text-sm font-bold"><LoadingValue width="6ch" /><span>→</span><LoadingValue width="6ch" /></div>
+              <p className="text-xs text-slate-700 bg-white p-2 rounded border border-slate-200"><strong>Reason: </strong><LoadingValue width="70%" /></p>
+            </div>)}
+          </div>}
 
           {isError && (
             <div role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-800">

@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { Award, ArrowRight } from 'lucide-react';
 import type { AttemptView, QuizKind } from '../../types';
 import { formatVietnamDateTime } from '../../utils/timeUtils';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 
 interface AttemptHistoryCardProps {
   attempts: AttemptView[];
   classroomId: string;
   quizId: string;
-  quizKind: QuizKind;
+  quizKind?: QuizKind;
+  loading?: boolean;
   onSelectAttempt?: (attemptId: string) => void;
 }
 
@@ -17,8 +19,9 @@ export const AttemptHistoryCard: React.FC<AttemptHistoryCardProps> = ({
   classroomId,
   quizId,
   quizKind,
+  loading = false,
 }) => {
-  if (attempts.length === 0) {
+  if (!loading && attempts.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
         You have not started any attempts for this quiz yet.
@@ -33,6 +36,16 @@ export const AttemptHistoryCard: React.FC<AttemptHistoryCardProps> = ({
       </h3>
 
       <div className="divide-y divide-slate-100">
+        {loading && <>
+          <span className="sr-only" role="status">Loading attempt history…</span>
+          {[0, 1].map(row => <div key={row} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 text-sm" aria-hidden="true">
+            <div className="flex items-center gap-3">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-800"><LoadingValue width="2ch" /></span>
+              <div><div className="flex items-center gap-2"><LoadingValue width="10ch" /></div><p className="mt-1 text-xs text-slate-500">Started: <LoadingValue width="20ch" /></p></div>
+            </div>
+            <div className="flex items-center gap-3"><LoadingValue width="10ch" /></div>
+          </div>)}
+        </>}
         {attempts.map((att) => {
           const isSubmitted = att.status === 'SUBMITTED';
           const isActive = att.status === 'ACTIVE';

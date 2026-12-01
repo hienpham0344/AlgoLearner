@@ -55,6 +55,9 @@ test('classroom API uses backend routes and nested page envelope', async () => {
     assert.equal(calls[3].url, '/classrooms/class-1/members');
     await classroomApi.archive('class-1');
     assert.equal(calls[4].url, '/classrooms/class-1/archive');
+    await classroomApi.unarchive('class-1');
+    assert.equal(calls[5].method, 'post');
+    assert.equal(calls[5].url, '/classrooms/class-1/unarchive');
 
     await classroomApi.get('class-1');
     await classroomApi.update('class-1', { name: 'Updated', description: 'Details' });
@@ -80,6 +83,7 @@ test('classroom API uses backend routes and nested page envelope', async () => {
     assert.deepEqual(calls.map(({ method, url }) => `${method.toUpperCase()} ${url}`), [
       'GET /classrooms', 'POST /classrooms', 'POST /classrooms/join',
       'GET /classrooms/class-1/members', 'POST /classrooms/class-1/archive',
+      'POST /classrooms/class-1/unarchive',
       'GET /classrooms/class-1', 'PATCH /classrooms/class-1', 'DELETE /classrooms/class-1',
       'PATCH /classrooms/class-1/join-configuration', 'POST /classrooms/class-1/class-code/regenerate',
       'POST /classrooms/class-1/leave', 'POST /classrooms/class-1/members/direct',
@@ -92,12 +96,12 @@ test('classroom API uses backend routes and nested page envelope', async () => {
       'GET /classrooms/class-1/invitations', 'GET /classrooms/invitations/me', 'GET /notifications',
       'POST /notifications/notification-1/read',
     ]);
-    assert.deepEqual(calls[8].body, { codeExpiresAt: null, codeLocked: true, joiningOpen: false, joinMode: 'REQUIRE_APPROVAL' });
-    assert.deepEqual(calls[11].body, { usernameOrEmail: 'student@example.test' });
-    assert.deepEqual(calls[16].body, { email: 'student@example.test', expiresAt: '2026-11-10T00:00:00Z' });
-    assert.deepEqual(calls[20].body, { targetTeacherId: 'teacher-2' });
-    assert.deepEqual(calls[21].params, { page: 2, size: 20 });
-    assert.deepEqual(calls[22].params, { page: 1, size: 20 });
+    assert.deepEqual(calls[9].body, { codeExpiresAt: null, codeLocked: true, joiningOpen: false, joinMode: 'REQUIRE_APPROVAL' });
+    assert.deepEqual(calls[12].body, { usernameOrEmail: 'student@example.test' });
+    assert.deepEqual(calls[17].body, { email: 'student@example.test', expiresAt: '2026-11-10T00:00:00Z' });
+    assert.deepEqual(calls[21].body, { targetTeacherId: 'teacher-2' });
+    assert.deepEqual(calls[22].params, { page: 2, size: 20 });
+    assert.deepEqual(calls[23].params, { page: 1, size: 20 });
     assert.equal(classroomApiUnavailable({ isAxiosError: true, response: { status: 401 } }), false);
     assert.equal(classroomApiUnavailable({ isAxiosError: true, response: { status: 403 } }), false);
     assert.equal(classroomApiUnavailable({ isAxiosError: true, response: { status: 404 } }), false);

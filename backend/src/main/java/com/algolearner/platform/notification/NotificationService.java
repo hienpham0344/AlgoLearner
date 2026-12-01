@@ -1,13 +1,19 @@
 package com.algolearner.platform.notification;
 
 import com.algolearner.platform.auth.AccountRepository;
+import com.algolearner.platform.auth.AccountEntity;
 import com.algolearner.platform.auth.AccountRole;
 import com.algolearner.platform.auth.AccountStatus;
 import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.AppException;
 import java.time.Clock;
+import java.sql.Timestamp;
+import java.util.Collection;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -22,9 +28,15 @@ public class NotificationService {
     private final NotificationRepository notifications;
     private final AccountRepository accounts;
     private final Clock clock;
+    private final JdbcTemplate jdbc;
 
     public NotificationService(NotificationRepository notifications, AccountRepository accounts, Clock clock) {
-        this.notifications = notifications; this.accounts = accounts; this.clock = clock;
+        this(notifications, accounts, clock, null);
+    }
+
+    @Autowired
+    public NotificationService(NotificationRepository notifications, AccountRepository accounts, Clock clock, @Nullable JdbcTemplate jdbc) {
+        this.notifications = notifications; this.accounts = accounts; this.clock = clock; this.jdbc = jdbc;
     }
 
     public PageResponse<NotificationDtos.InvitationNotificationView> myInvitations(UUID accountId, Pageable pageable) {
@@ -84,6 +96,46 @@ public class NotificationService {
         entity.setAnnouncementId(announcementId);
         entity.setAssignmentId(assignmentId);
         return notifications.save(entity);
+    }
+
+    @Transactional
+    public void notifyStudents(Collection<AccountEntity> recipients, String type, String title, String message,
+                               String linkUrl, UUID announcementId, UUID assignmentId) {
+        if (recipients == null || recipients.isEmpty()) return;
+        if (jdbc != null) {
+            var now = Timestamp.from(clock.instant());
+            jdbc.batchUpdate("""
+                    INSERT INTO tbl_notification(id, recipient_id, type, title, message, link_url,
+                    announcement_id, assignment_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)
+                    """, recipients, 100, (ps, recipient) -> {
+                        ps.setObject(1, UUID.randomUUID());
+                        ps.setObject(2, recipient.getId());
+                        ps.setString(3, type);
+                        ps.setString(4, title);
+                        ps.setString(5, message);
+                        ps.setString(6, linkUrl);
+                        if (announcementId != null) ps.setObject(7, announcementId);
+                        else ps.setNull(7, java.sql.Types.OTHER);
+                        if (assignmentId != null) ps.setObject(8, assignmentId);
+                        else ps.setNull(8, java.sql.Types.OTHER);
+                        ps.setTimestamp(9, now);
+                        ps.setTimestamp(10, now);
+                    });
+        } else {
+            var entities = recipients.stream().map(recipient -> {
+                var entity = new NotificationEntity();
+                entity.setId(UUID.randomUUID());
+                entity.setRecipient(recipient);
+                entity.setType(type);
+                entity.setTitle(title);
+                entity.setMessage(message);
+                entity.setLinkUrl(linkUrl);
+                entity.setAnnouncementId(announcementId);
+                entity.setAssignmentId(assignmentId);
+                return entity;
+            }).toList();
+            notifications.saveAll(entities);
+        }
     }
 
     @Transactional

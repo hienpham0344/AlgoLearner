@@ -141,6 +141,73 @@ class NotificationServiceTest {
         assertThat(view.invitationId()).isNull();
     }
 
+    @Test
+    void notifyStudentsFallsBackToSaveAllWithCompletePayload() {
+        var first = account(AccountRole.STUDENT);
+        var second = account(AccountRole.STUDENT);
+        var announcement = UUID.randomUUID();
+        service.notifyStudents(List.of(first, second), "ANNOUNCEMENT", "Title", "Message", "/link", announcement, null);
+        @SuppressWarnings("unchecked")
+        var entities = org.mockito.ArgumentCaptor.forClass((Class<Iterable<NotificationEntity>>) (Class<?>) Iterable.class);
+        verify(notifications).saveAll(entities.capture());
+        assertThat(entities.getValue()).hasSize(2).allSatisfy(entity -> {
+            assertThat(entity.getId()).isNotNull();
+            assertThat(entity.getType()).isEqualTo("ANNOUNCEMENT");
+            assertThat(entity.getTitle()).isEqualTo("Title");
+            assertThat(entity.getMessage()).isEqualTo("Message");
+            assertThat(entity.getLinkUrl()).isEqualTo("/link");
+            assertThat(entity.getAnnouncementId()).isEqualTo(announcement);
+            assertThat(entity.getAssignmentId()).isNull();
+        });
+        assertThat(entities.getValue()).extracting(NotificationEntity::getRecipient).containsExactly(first, second);
+        assertThat(entities.getValue()).extracting(NotificationEntity::getId).doesNotHaveDuplicates();
+        verifyNoMoreInteractions(notifications);
+    }
+
+    @Test
+    void notifyStudentsWithJdbcBindsNullableTargetsAndUtcTimestamps() throws Exception {
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        var batched = new NotificationService(notifications, accounts, clock, jdbc);
+        var recipients = java.util.stream.IntStream.range(0, 101).mapToObj(i -> account(AccountRole.STUDENT)).toList();
+        var assignment = UUID.randomUUID();
+        var announcement = UUID.randomUUID();
+        batched.notifyStudents(recipients, "ASSIGNMENT_PUBLISHED", "Title", "Message", "/link", null, assignment);
+        batched.notifyStudents(recipients, "ANNOUNCEMENT", "Title", "Message", "/link", announcement, null);
+        @SuppressWarnings("unchecked")
+        var setter = org.mockito.ArgumentCaptor.forClass(
+                (Class<org.springframework.jdbc.core.ParameterizedPreparedStatementSetter<AccountEntity>>) (Class<?>)
+                        org.springframework.jdbc.core.ParameterizedPreparedStatementSetter.class);
+        verify(jdbc, times(2)).batchUpdate(contains("INSERT INTO tbl_notification"), eq(recipients), eq(100), setter.capture());
+        var ps = mock(java.sql.PreparedStatement.class);
+        setter.getAllValues().get(0).setValues(ps, recipients.getFirst());
+        verify(ps).setObject(eq(1), any(UUID.class));
+        verify(ps).setObject(2, recipients.getFirst().getId());
+        verify(ps).setString(3, "ASSIGNMENT_PUBLISHED");
+        verify(ps).setString(4, "Title");
+        verify(ps).setString(5, "Message");
+        verify(ps).setString(6, "/link");
+        verify(ps).setNull(7, java.sql.Types.OTHER);
+        verify(ps).setObject(8, assignment);
+        verify(ps).setTimestamp(9, java.sql.Timestamp.from(clock.instant()));
+        verify(ps).setTimestamp(10, java.sql.Timestamp.from(clock.instant()));
+        var secondPs = mock(java.sql.PreparedStatement.class);
+        setter.getAllValues().get(1).setValues(secondPs, recipients.getLast());
+        verify(secondPs).setObject(7, announcement);
+        verify(secondPs).setNull(8, java.sql.Types.OTHER);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void notifyStudentsSkipsNullAndEmptyRecipientsForBothStoragePaths() {
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        var batched = new NotificationService(notifications, accounts, clock, jdbc);
+        for (var target : List.of(service, batched)) {
+            target.notifyStudents(null, "ANNOUNCEMENT", "Title", "Message", "/link", null, null);
+            target.notifyStudents(List.of(), "ANNOUNCEMENT", "Title", "Message", "/link", null, null);
+        }
+        verifyNoInteractions(jdbc, notifications, accounts);
+    }
+
     private AccountEntity account(AccountRole role) {
         var account = new AccountEntity(); account.setId(UUID.randomUUID());
         account.setRole(role); account.setStatus(AccountStatus.ACTIVE); return account;

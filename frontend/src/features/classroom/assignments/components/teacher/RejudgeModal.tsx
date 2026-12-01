@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import React, { useState } from 'react';
 import { X, RefreshCw, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -85,17 +86,16 @@ export const RejudgeModal: React.FC<RejudgeModalProps> = ({
             <label htmlFor="rejudge-target" className="block text-xs font-bold text-slate-700 mb-1">
               Testcase & Weight Snapshot Target
             </label>
-            <select
+            <Select
               id="rejudge-target"
               value={target}
-              onChange={(e) => setTarget(e.target.value as 'ORIGINAL' | 'LATEST_PUBLISHED')}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+              onValueChange={(value) => setTarget(value as 'ORIGINAL' | 'LATEST_PUBLISHED')}
             >
               <option value="ORIGINAL">Original Snapshot (Re-runs with the exact testcases at time of submission)</option>
               <option value="LATEST_PUBLISHED">
                 Latest Published Revision (Applies updated testcases from the newest published revision)
               </option>
-            </select>
+            </Select>
           </div>
 
           <div>

@@ -1,0 +1,29 @@
+.notification-page-list { list-style: none; margin: 0; padding: 0; }
+.notification-page-row { display: grid; grid-template-columns: 6px minmax(0, 1fr); gap: 14px; padding: 18px 14px; border-bottom: 1px solid #e7e7e3; }
+.notification-page-row[data-unread='true'] { background: #f0f1ec; }
+.notification-page-indicator { width: 5px; height: 5px; margin-top: 7px; border-radius: 50%; background: transparent; }
+.notification-page-row[data-unread='true'] .notification-page-indicator { background: #343832; }
+.notification-page-body { min-width: 0; }
+.notification-page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.notification-page-title { min-width: 0; color: #62665f; font-size: 13px; line-height: 1.5; text-decoration: none; overflow-wrap: anywhere; }
+.notification-page-title strong { font-weight: 500; }
+.notification-page-row[data-unread='true'] .notification-page-title { color: #242824; }
+.notification-page-row[data-unread='true'] .notification-page-title strong { font-weight: 700; }
+.notification-page-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.notification-page-head time { flex-shrink: 0; color: #62665f; font-size: 11px; line-height: 1.5; }
+.notification-page-message { margin: 4px 0 0; color: #62665f; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.notification-page-actions { margin-top: 7px; font-size: 11px; line-height: 1.5; }
+.notification-page-actions:empty { display: none; }
+.notification-page-actions button { padding: 0; border: 0; background: transparent; color: #444b42; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.notification-page-actions button:disabled { cursor: wait; }
+.notification-page-read { color: #62665f; }
+.notification-page-error { color: #9f2f2d; font-size: 12px; }
+.notification-page-pagination { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 0; color: #62665f; font-size: 12px; }
+.notification-page-pagination button { padding: 7px 12px; border: 1px solid #d5d7d0; border-radius: 5px; background: transparent; color: #343832; font: inherit; cursor: pointer; }
+.notification-page-pagination button:disabled { opacity: .5; cursor: not-allowed; }
+.notification-page-section :is(a, button):focus-visible { outline: 2px solid #444b42; outline-offset: 3px; }
+
+@media (max-width: 480px) {
+  .notification-page-row { gap: 10px; padding-inline: 10px; }
+  .notification-page-head { align-items: flex-start; flex-direction: column; gap: 4px; }
+}

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
-  Bell,
   BookOpen,
   ChevronRight,
   ClipboardCheck,
@@ -17,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { NotificationDropdown } from '@/features/notification/components/NotificationDropdown';
 import logoMark from '@/assets/logo-mark.svg';
 import { getWorkspaceNavItems, type WorkspaceNavIconKey, type WorkspaceRole } from './workspaceNav';
 import '@/features/dashboard/styles/dashboard.css';
@@ -45,7 +45,7 @@ function getDefaultBreadcrumbLabel(role: WorkspaceRole, pathname: string): strin
   if (pathname.includes('/classrooms')) return 'Classrooms';
   if (pathname === '/student/courses') return 'Public courses';
   if (pathname === '/practice') return 'Coding practice';
-  if (pathname === '/teacher/assignments') return 'Assignments';
+  if (pathname === '/teacher/assessments' || pathname === '/teacher/assignments') return 'Assessments';
   if (pathname === '/teacher/review-queue') return 'Review queue';
   if (pathname === '/admin/submissions') return 'Submissions';
   if (pathname === '/admin/system-logs') return 'System log';
@@ -189,16 +189,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
             {topbarActions ?? (
               <>
                 {activeRole !== 'ADMIN' && (
-                  <>
-                    <Link
-                      className="dashboard-icon-link"
-                      to="/notifications"
-                      aria-label={unreadCount ? `${unreadCount} unread notifications` : 'Notifications'}
-                    >
-                      <Bell size={18} strokeWidth={1.8} aria-hidden="true" />
-                      {unreadCount > 0 && <span className="dashboard-notification-dot" />}
-                    </Link>
-                  </>
+                  <NotificationDropdown unreadCount={unreadCount} />
                 )}
 
                 <details className="dashboard-profile">

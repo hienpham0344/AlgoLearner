@@ -1,0 +1,9 @@
+/* Pending text uses the same inherited font and line box as the value it replaces. */
+.dashboard-loading .loading-value > .loading-value-bone {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.dashboard-loading .dashboard-learning-card {
+  --loading-placeholder: rgb(255 255 255 / 18%);
+}

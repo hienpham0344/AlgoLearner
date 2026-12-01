@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,15 @@ public interface AssignmentAttemptRepository extends JpaRepository<AssignmentAtt
 
     @EntityGraph(attributePaths = {"answers", "student"})
     List<AssignmentAttemptEntity> findByAssignmentIdAndStudentIdOrderByAttemptNumberDesc(UUID assignmentId, UUID studentId);
+
+    @Query("""
+            select a from AssignmentAttemptEntity a
+            where a.assignment.id in :assignmentIds and a.student.id = :studentId
+            order by a.assignment.id, a.attemptNumber desc
+            """)
+    List<AssignmentAttemptEntity> findByAssignmentIdInAndStudentIdOrderByAttemptNumberDesc(
+            @Param("assignmentIds") Collection<UUID> assignmentIds,
+            @Param("studentId") UUID studentId);
 
     @EntityGraph(attributePaths = {"answers"})
     Optional<AssignmentAttemptEntity> findFirstByAssignmentIdAndStudentIdAndStatus(UUID assignmentId, UUID studentId, AttemptStatus status);
