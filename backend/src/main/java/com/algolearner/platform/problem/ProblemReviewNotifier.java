@@ -20,9 +20,11 @@ public class ProblemReviewNotifier {
     public void notifyAuthor(UUID authorId, UUID problemId, String outcome, String reason) {
         var author = accounts.findById(authorId).orElseThrow();
         String title =
-                "APPROVED".equals(outcome)
-                        ? "Problem contribution approved"
-                        : "Problem contribution rejected";
+                switch (outcome) {
+                    case "APPROVED" -> "Problem contribution approved";
+                    case "CHANGES_REQUESTED" -> "Changes requested for problem contribution";
+                    default -> "Problem contribution rejected";
+                };
         String message =
                 reason == null ? title : reason.substring(0, Math.min(reason.length(), 1000));
         notifications.notifyStudent(

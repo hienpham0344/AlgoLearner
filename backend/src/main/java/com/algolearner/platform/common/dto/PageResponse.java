@@ -1,5 +1,6 @@
 package com.algolearner.platform.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
@@ -52,11 +53,23 @@ public class PageResponse<T> {
         @Schema(description = "Total number of pages", example = "5")
         private final int totalPages;
 
+        @JsonProperty("isFirst")
         @Schema(description = "Is current page the first page?", example = "true")
         private final boolean isFirst;
 
+        @JsonProperty("isLast")
         @Schema(description = "Is current page the last page?", example = "false")
         private final boolean isLast;
+
+        @JsonProperty("isFirst")
+        public boolean isFirst() {
+            return isFirst;
+        }
+
+        @JsonProperty("isLast")
+        public boolean isLast() {
+            return isLast;
+        }
     }
 
     public static <T> PageResponse<T> fromPage(Page<T> springPage) {

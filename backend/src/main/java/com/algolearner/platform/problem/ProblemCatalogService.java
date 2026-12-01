@@ -190,24 +190,39 @@ FROM vw_public_submission_outcome WHERE resource_id=p.id AND status='ACCEPTED') 
         var params = Map.of("limit", size, "offset", (long) page.getPageNumber() * size);
         var rows =
                 jdbc.query(
-                        "SELECT"
-                            + " id,problem_id,reporter_id,reason,description,status,created_at,image_type"
-                            + " IS NOT NULL AS has_image FROM tbl_problem_report ORDER BY"
-                            + " created_at DESC,id LIMIT :limit OFFSET :offset",
+                        """
+SELECT pr.id,pr.problem_id,rev.title AS problem_title,pr.reporter_id,acc.username AS reporter_username,
+       pr.reason,pr.description,pr.status,(pr.image_type IS NOT NULL OR pr.image_file_id IS NOT NULL) AS has_image,
+       pr.created_at,pr.updated_at
+FROM tbl_problem_report pr
+JOIN tbl_public_problem p ON p.id=pr.problem_id
+LEFT JOIN tbl_problem_revision rev ON rev.id=p.current_revision_id
+JOIN tbl_account acc ON acc.id=pr.reporter_id
+ORDER BY pr.created_at DESC,pr.id LIMIT :limit OFFSET :offset
+""",
                         params,
-                        (rs, n) ->
-                                new Report(
-                                        rs.getObject("id", UUID.class),
-                                        rs.getObject("problem_id", UUID.class),
-                                        rs.getObject("reporter_id", UUID.class),
-                                        ReportReason.valueOf(rs.getString("reason")),
-                                        rs.getString("description"),
-                                        ReportStatus.valueOf(rs.getString("status")),
-                                        rs.getBoolean("has_image"),
-                                        rs.getTimestamp("created_at").toInstant()));
+                        (rs, n) -> {
+                            var createdAt = rs.getTimestamp("created_at").toInstant();
+                            var updatedTs = rs.getTimestamp("updated_at");
+                            var updatedAt = updatedTs == null ? createdAt : updatedTs.toInstant();
+                            return new Report(
+                                    rs.getObject("id", UUID.class),
+                                    rs.getObject("problem_id", UUID.class),
+                                    rs.getString("problem_title"),
+                                    rs.getObject("reporter_id", UUID.class),
+                                    rs.getString("reporter_username"),
+                                    ReportReason.valueOf(rs.getString("reason")),
+                                    rs.getString("description"),
+                                    ReportStatus.valueOf(rs.getString("status")),
+                                    rs.getBoolean("has_image"),
+                                    createdAt,
+                                    updatedAt);
+                        });
         long count =
-                jdbc.queryForObject(
-                        "SELECT count(*) FROM tbl_problem_report", Map.of(), Long.class);
+                Objects.requireNonNullElse(
+                        jdbc.queryForObject(
+                                "SELECT count(*) FROM tbl_problem_report", Map.of(), Long.class),
+                        0L);
         return PageResponse.fromPage(
                 new PageImpl<>(rows, PageRequest.of(page.getPageNumber(), size), count));
     }

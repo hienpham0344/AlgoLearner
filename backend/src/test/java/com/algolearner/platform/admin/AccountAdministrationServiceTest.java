@@ -3,9 +3,19 @@ package com.algolearner.platform.admin;
 import com.algolearner.platform.audit.AccountAuditRepository;
 import com.algolearner.platform.auth.*;
 import com.algolearner.platform.common.exception.ApiException;
+import com.algolearner.platform.common.exception.ErrorCode;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.assertj.core.api.Assertions.*;
@@ -59,6 +69,123 @@ class AccountAdministrationServiceTest {
         assertThat(target.getSuspensionReason()).isNull();
         verify(audits).save(argThat(event -> event.getActor() == null
                 && event.getAction().equals("AUTO_UNSUSPEND")));
+    }
+
+    @Test
+    void unsuspendAndReactivateAuditOptionalReasonWhenProvided() {
+        var admin = account(AccountRole.ADMIN);
+        var suspended = account(AccountRole.STUDENT);
+        suspended.setFullName("Student One");
+        suspended.setStatus(AccountStatus.SUSPENDED);
+        suspended.setSuspensionReason("Violation");
+        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
+        when(accounts.findForUpdateById(suspended.getId())).thenReturn(Optional.of(suspended));
+
+        var unsuspended = service.unsuspend(admin.getId(), suspended.getId(), "  Cleared on review  ");
+        assertThat(unsuspended.status()).isEqualTo("ACTIVE");
+        assertThat(unsuspended.fullName()).isEqualTo("Student One");
+        verify(audits).save(argThat(event -> event.getAction().equals("UNSUSPEND")
+                && "Cleared on review".equals(event.getReason())));
+
+        var deactivated = account(AccountRole.TEACHER);
+        deactivated.setStatus(AccountStatus.DEACTIVATED);
+        when(accounts.findForUpdateById(deactivated.getId())).thenReturn(Optional.of(deactivated));
+
+        var reactivated = service.reactivate(admin.getId(), deactivated.getId(), "  Verified request  ");
+        assertThat(reactivated.status()).isEqualTo("ACTIVE");
+        verify(audits).save(argThat(event -> event.getAction().equals("REACTIVATE")
+                && "Verified request".equals(event.getReason())));
+    }
+
+    @Test
+    void listWithoutFiltersPreservesRepositoryPathAndHydratesActiveViolationCounts() {
+        var jdbc = mock(NamedParameterJdbcTemplate.class);
+        var serviceWithJdbc = new AccountAdministrationService(accounts, sessions, audits, passwords, clock, jdbc);
+        var admin = account(AccountRole.ADMIN);
+        var student = account(AccountRole.STUDENT);
+        student.setUsername("alice");
+        student.setFullName("Alice Tran");
+        student.setEmail("alice@example.edu");
+        var pageable = PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "createdAt"));
+
+        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
+        when(accounts.findByStatusAndSuspensionEndsAtLessThanEqual(AccountStatus.SUSPENDED, clock.instant()))
+                .thenReturn(List.of());
+        when(accounts.findAll(pageable)).thenReturn(new PageImpl<>(List.of(student), pageable, 1));
+        doAnswer(inv -> {
+            RowCallbackHandler handler = inv.getArgument(2);
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.getObject("target_account_id", UUID.class)).thenReturn(student.getId());
+            when(rs.getLong("cnt")).thenReturn(3L);
+            handler.processRow(rs);
+            return null;
+        }).when(jdbc).query(contains("tbl_account_violation"), anyMap(), any(RowCallbackHandler.class));
+
+        var page = serviceWithJdbc.list(admin.getId(), null, null, null, pageable);
+
+        assertThat(page.getData().getItems()).hasSize(1);
+        var row = page.getData().getItems().getFirst();
+        assertThat(row.fullName()).isEqualTo("Alice Tran");
+        assertThat(row.activeViolationCount()).isEqualTo(3L);
+        verify(accounts).findAll(pageable);
+    }
+
+    @Test
+    void listWithFiltersQueriesJdbcWithSearchRoleAndTemporarilyLockedStatus() throws Exception {
+        var jdbc = mock(NamedParameterJdbcTemplate.class);
+        var serviceWithJdbc = new AccountAdministrationService(accounts, sessions, audits, passwords, clock, jdbc);
+        var admin = account(AccountRole.ADMIN);
+        var studentId = UUID.randomUUID();
+        var pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "username"));
+
+        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
+        when(accounts.findByStatusAndSuspensionEndsAtLessThanEqual(AccountStatus.SUSPENDED, clock.instant()))
+                .thenReturn(List.of());
+        when(jdbc.queryForObject(contains("SELECT COUNT(*) FROM tbl_account"), anyMap(), eq(Long.class)))
+                .thenReturn(1L);
+        when(jdbc.query(contains("FROM tbl_account a"), anyMap(), any(RowMapper.class))).thenAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            RowMapper<AccountAdminDtos.AccountView> mapper = inv.getArgument(2);
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.getObject("id", UUID.class)).thenReturn(studentId);
+            when(rs.getString("username")).thenReturn("bob");
+            when(rs.getString("full_name")).thenReturn("Bob Le");
+            when(rs.getString("email")).thenReturn("bob@example.edu");
+            when(rs.getString("role")).thenReturn("STUDENT");
+            when(rs.getString("status")).thenReturn("ACTIVE");
+            when(rs.getString("suspension_reason")).thenReturn(null);
+            when(rs.getTimestamp("suspension_ends_at")).thenReturn(null);
+            when(rs.getTimestamp("login_locked_until")).thenReturn(Timestamp.from(clock.instant().plusSeconds(600)));
+            when(rs.getLong("active_violation_count")).thenReturn(1L);
+            when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(clock.instant().minusSeconds(3600)));
+            return List.of(mapper.mapRow(rs, 0));
+        });
+
+        var page = serviceWithJdbc.list(admin.getId(), "bob", AccountRole.STUDENT, "TEMPORARILY_LOCKED", pageable);
+
+        assertThat(page.getData().getItems()).hasSize(1);
+        var item = page.getData().getItems().getFirst();
+        assertThat(item.status()).isEqualTo("TEMPORARILY_LOCKED");
+        assertThat(item.fullName()).isEqualTo("Bob Le");
+        assertThat(item.activeViolationCount()).isEqualTo(1L);
+
+        var sqlCaptor = ArgumentCaptor.forClass(String.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> paramsCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(jdbc).query(sqlCaptor.capture(), paramsCaptor.capture(), any(RowMapper.class));
+        assertThat(sqlCaptor.getValue())
+                .contains("strpos(lower(a.username), lower(:q)) > 0")
+                .contains("strpos(lower(a.email), lower(:q)) > 0")
+                .contains("strpos(lower(COALESCE(a.full_name, '')), lower(:q)) > 0")
+                .contains("a.role = :role")
+                .contains("a.login_locked_until > :now")
+                .contains("ORDER BY a.username ASC, a.id");
+        assertThat(paramsCaptor.getValue()).containsEntry("q", "bob").containsEntry("role", "STUDENT");
+
+        assertThatThrownBy(() -> serviceWithJdbc.list(admin.getId(), null, null, "UNKNOWN_STATUS", pageable))
+                .isInstanceOf(ApiException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.VALIDATION_FAILED.name());
     }
 
     private AccountEntity account(AccountRole role) {

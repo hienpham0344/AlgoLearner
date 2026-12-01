@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -40,6 +41,7 @@ public class ProblemReportImageController {
     }
 
     @GetMapping("/admin/problems/reports/{id}/image")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Read the screenshot attached to a problem report")
     public ResponseEntity<byte[]> image(Authentication auth, @PathVariable UUID id)
             throws IOException {

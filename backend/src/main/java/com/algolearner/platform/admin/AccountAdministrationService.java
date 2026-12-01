@@ -6,11 +6,14 @@ import com.algolearner.platform.auth.*;
 import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.UUID;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.*;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -22,26 +25,62 @@ import static com.algolearner.platform.admin.AccountAdminDtos.*;
 @Profile("internal-auth")
 @Transactional(readOnly = true)
 public class AccountAdministrationService {
+    private static final Set<String> VALID_STATUS_FILTERS = Set.of(
+            "PENDING_VERIFICATION", "ACTIVE", "TEMPORARILY_LOCKED", "SUSPENDED", "DEACTIVATED");
+    private static final Map<String, String> SORT_COLUMNS = Map.of(
+            "createdAt", "a.created_at",
+            "username", "a.username",
+            "fullName", "a.full_name",
+            "email", "a.email",
+            "role", "a.role",
+            "status", "a.status");
+
     private final AccountRepository accounts;
     private final AuthSessionService sessions;
     private final AccountAuditRepository audits;
     private final PasswordEncoder passwords;
     private final Clock clock;
+    private final NamedParameterJdbcTemplate jdbc;
 
+    @Autowired
     public AccountAdministrationService(AccountRepository accounts, AuthSessionService sessions,
-            AccountAuditRepository audits, PasswordEncoder passwords, Clock clock) {
+            AccountAuditRepository audits, PasswordEncoder passwords, Clock clock,
+            NamedParameterJdbcTemplate jdbc) {
         this.accounts = accounts;
         this.sessions = sessions;
         this.audits = audits;
         this.passwords = passwords;
         this.clock = clock;
+        this.jdbc = jdbc;
+    }
+
+    public AccountAdministrationService(AccountRepository accounts, AuthSessionService sessions,
+            AccountAuditRepository audits, PasswordEncoder passwords, Clock clock) {
+        this(accounts, sessions, audits, passwords, clock, null);
     }
 
     @Transactional
     public PageResponse<AccountView> list(UUID actorId, Pageable pageable) {
+        return list(actorId, null, null, null, pageable);
+    }
+
+    @Transactional
+    public PageResponse<AccountView> list(UUID actorId, String q, AccountRole role, String status,
+            Pageable pageable) {
         admin(actorId);
         releaseExpiredSuspensions();
-        return PageResponse.fromPage(accounts.findAll(pageable).map(this::view));
+        String query = normalizeQuery(q);
+        String normalizedStatus = normalizeStatusFilter(status);
+        if (query == null && role == null && normalizedStatus == null) {
+            Page<AccountEntity> page = accounts.findAll(pageable);
+            Map<UUID, Long> violationCounts = activeViolationCounts(
+                    page.getContent().stream().map(AccountEntity::getId).toList());
+            return PageResponse.fromPage(page.map(account -> view(account, violationCounts.getOrDefault(account.getId(), 0L))));
+        }
+        if (jdbc == null) {
+            return listFilteredInMemory(query, role, normalizedStatus, pageable);
+        }
+        return listFilteredJdbc(query, role, normalizedStatus, pageable);
     }
 
     @Transactional
@@ -63,25 +102,37 @@ public class AccountAdministrationService {
 
     @Transactional
     public AccountView unsuspend(UUID actorId, UUID targetId) {
+        return unsuspend(actorId, targetId, null);
+    }
+
+    @Transactional
+    public AccountView unsuspend(UUID actorId, UUID targetId, String reason) {
         var actor = admin(actorId);
         var target = target(targetId);
         if (target.getStatus() != AccountStatus.SUSPENDED)
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Account is not suspended.");
+        String cleanReason = normalizeOptionalReason(reason);
         target.setStatus(AccountStatus.ACTIVE);
         target.setSuspensionReason(null);
         target.setSuspensionEndsAt(null);
-        audit(actor, target, "UNSUSPEND", null);
+        audit(actor, target, "UNSUSPEND", cleanReason);
         return view(target);
     }
 
     @Transactional
     public AccountView reactivate(UUID actorId, UUID targetId) {
+        return reactivate(actorId, targetId, null);
+    }
+
+    @Transactional
+    public AccountView reactivate(UUID actorId, UUID targetId, String reason) {
         var actor = admin(actorId);
         var target = target(targetId);
         if (target.getStatus() != AccountStatus.DEACTIVATED)
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Account is not deactivated.");
+        String cleanReason = normalizeOptionalReason(reason);
         target.setStatus(AccountStatus.ACTIVE);
-        audit(actor, target, "REACTIVATE", null);
+        audit(actor, target, "REACTIVATE", cleanReason);
         return view(target);
     }
 
@@ -106,8 +157,11 @@ public class AccountAdministrationService {
     @Transactional
     public void releaseExpiredSuspensions() {
         Instant now = clock.instant();
-        for (var account : accounts.findByStatusAndSuspensionEndsAtLessThanEqual(AccountStatus.SUSPENDED, now))
+        var expired = accounts.findByStatusAndSuspensionEndsAtLessThanEqual(AccountStatus.SUSPENDED, now);
+        if (expired.isEmpty()) return;
+        for (var account : expired)
             releaseIfExpired(account, now);
+        accounts.flush();
     }
 
     private void releaseIfExpired(AccountEntity account, Instant now) {
@@ -118,6 +172,149 @@ public class AccountAdministrationService {
             account.setSuspensionEndsAt(null);
             audit(null, account, "AUTO_UNSUSPEND", "Suspension expired");
         }
+    }
+
+    private PageResponse<AccountView> listFilteredJdbc(String q, AccountRole role, String status,
+            Pageable pageable) {
+        Instant now = clock.instant();
+        var params = new HashMap<String, Object>();
+        params.put("now", Timestamp.from(now));
+        var where = new StringBuilder(" WHERE 1=1");
+        if (q != null) {
+            where.append(" AND (strpos(lower(a.username), lower(:q)) > 0")
+                    .append(" OR strpos(lower(a.email), lower(:q)) > 0")
+                    .append(" OR strpos(lower(COALESCE(a.full_name, '')), lower(:q)) > 0)");
+            params.put("q", q);
+        }
+        if (role != null) {
+            where.append(" AND a.role = :role");
+            params.put("role", role.name());
+        }
+        if (status != null) {
+            switch (status) {
+                case "ACTIVE" -> where.append(" AND a.status = 'ACTIVE' AND (a.login_locked_until IS NULL OR a.login_locked_until <= :now)");
+                case "TEMPORARILY_LOCKED" -> where.append(" AND a.status = 'ACTIVE' AND a.login_locked_until IS NOT NULL AND a.login_locked_until > :now");
+                default -> {
+                    where.append(" AND a.status = :status");
+                    params.put("status", status);
+                }
+            }
+        }
+        long total = Objects.requireNonNullElse(
+                jdbc.queryForObject("SELECT COUNT(*) FROM tbl_account a" + where, params, Long.class), 0L);
+        int size = Math.min(Math.max(pageable.getPageSize(), 1), 100);
+        int pageNumber = Math.max(pageable.getPageNumber(), 0);
+        params.put("limit", size);
+        params.put("offset", (long) pageNumber * size);
+        String orderBy = buildOrderBy(pageable.getSort());
+        List<AccountView> rows = jdbc.query(
+                """
+                SELECT a.id, a.username, a.full_name, a.email, a.role, a.status,
+                       a.suspension_reason, a.suspension_ends_at, a.login_locked_until, a.created_at,
+                       COALESCE(v.active_count, 0) AS active_violation_count
+                FROM tbl_account a
+                LEFT JOIN LATERAL (
+                    SELECT COUNT(*) AS active_count
+                    FROM tbl_account_violation av
+                    WHERE av.target_account_id = a.id AND av.revoked_at IS NULL
+                ) v ON true
+                """ + where + " ORDER BY " + orderBy + " LIMIT :limit OFFSET :offset",
+                params,
+                (rs, rowNum) -> {
+                    Timestamp suspensionEnds = rs.getTimestamp("suspension_ends_at");
+                    Timestamp loginLocked = rs.getTimestamp("login_locked_until");
+                    Instant loginLockedUntil = loginLocked == null ? null : loginLocked.toInstant();
+                    String dbStatus = rs.getString("status");
+                    String effectiveStatus = computeEffectiveStatus(dbStatus, loginLockedUntil, now);
+                    return new AccountView(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("username"),
+                            rs.getString("full_name"),
+                            rs.getString("email"),
+                            AccountRole.valueOf(rs.getString("role")),
+                            effectiveStatus,
+                            rs.getString("suspension_reason"),
+                            suspensionEnds == null ? null : suspensionEnds.toInstant(),
+                            loginLockedUntil,
+                            rs.getLong("active_violation_count"),
+                            rs.getTimestamp("created_at").toInstant());
+                });
+        return PageResponse.fromPage(new PageImpl<>(rows, PageRequest.of(pageNumber, size, pageable.getSort()), total));
+    }
+
+    private PageResponse<AccountView> listFilteredInMemory(String q, AccountRole role, String status,
+            Pageable pageable) {
+        String lowerQ = q == null ? null : q.toLowerCase(Locale.ROOT);
+        List<AccountView> filtered = accounts.findAll(pageable.getSort()).stream()
+                .map(account -> view(account, 0L))
+                .filter(v -> role == null || v.role() == role)
+                .filter(v -> status == null || v.status().equals(status))
+                .filter(v -> lowerQ == null
+                        || (v.username() != null && v.username().toLowerCase(Locale.ROOT).contains(lowerQ))
+                        || (v.email() != null && v.email().toLowerCase(Locale.ROOT).contains(lowerQ))
+                        || (v.fullName() != null && v.fullName().toLowerCase(Locale.ROOT).contains(lowerQ)))
+                .toList();
+        int size = Math.min(Math.max(pageable.getPageSize(), 1), 100);
+        int pageNumber = Math.max(pageable.getPageNumber(), 0);
+        int start = Math.min(pageNumber * size, filtered.size());
+        int end = Math.min(start + size, filtered.size());
+        return PageResponse.fromPage(new PageImpl<>(
+                filtered.subList(start, end), PageRequest.of(pageNumber, size, pageable.getSort()), filtered.size()));
+    }
+
+    private Map<UUID, Long> activeViolationCounts(Collection<UUID> ids) {
+        if (jdbc == null || ids == null || ids.isEmpty()) return Map.of();
+        var counts = new HashMap<UUID, Long>();
+        jdbc.query(
+                "SELECT target_account_id, COUNT(*) AS cnt FROM tbl_account_violation "
+                        + "WHERE revoked_at IS NULL AND target_account_id IN (:ids) GROUP BY target_account_id",
+                Map.of("ids", ids),
+                rs -> {
+                    counts.put(rs.getObject("target_account_id", UUID.class), rs.getLong("cnt"));
+                });
+        return counts;
+    }
+
+    private static String buildOrderBy(Sort sort) {
+        if (sort == null || sort.isUnsorted()) return "a.created_at DESC, a.id";
+        var clauses = new ArrayList<String>();
+        for (Sort.Order order : sort) {
+            String column = SORT_COLUMNS.get(order.getProperty());
+            if (column != null) {
+                clauses.add(column + (order.isAscending() ? " ASC" : " DESC"));
+            }
+        }
+        if (clauses.isEmpty()) return "a.created_at DESC, a.id";
+        clauses.add("a.id");
+        return String.join(", ", clauses);
+    }
+
+    private static String normalizeQuery(String q) {
+        if (q == null || q.isBlank()) return null;
+        String trimmed = q.trim();
+        if (trimmed.length() > 255) throw new ApiException(ErrorCode.VALIDATION_FAILED, "Search query is too long.");
+        return trimmed;
+    }
+
+    private static String normalizeStatusFilter(String status) {
+        if (status == null || status.isBlank()) return null;
+        String normalized = status.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_STATUS_FILTERS.contains(normalized)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Unsupported account status filter.");
+        }
+        return normalized;
+    }
+
+    private static String normalizeOptionalReason(String reason) {
+        if (reason == null || reason.isBlank()) return null;
+        String clean = reason.trim();
+        if (clean.length() > 500) throw new ApiException(ErrorCode.VALIDATION_FAILED, "Reason must not exceed 500 characters.");
+        return clean;
+    }
+
+    private static String computeEffectiveStatus(String dbStatus, Instant loginLockedUntil, Instant now) {
+        return loginLockedUntil != null && loginLockedUntil.isAfter(now) && "ACTIVE".equals(dbStatus)
+                ? "TEMPORARILY_LOCKED" : dbStatus;
     }
 
     private AccountEntity admin(UUID actorId) {
@@ -143,12 +340,15 @@ public class AccountAdministrationService {
     }
 
     private AccountView view(AccountEntity account) {
-        String status = account.getLoginLockedUntil() != null
-                && account.getLoginLockedUntil().isAfter(clock.instant())
-                && account.getStatus() == AccountStatus.ACTIVE
-                ? "TEMPORARILY_LOCKED" : account.getStatus().name();
-        return new AccountView(account.getId(), account.getUsername(), account.getEmail(), account.getRole(),
-                status, account.getSuspensionReason(), account.getSuspensionEndsAt(),
-                account.getLoginLockedUntil(), account.getCreatedAt());
+        long activeViolations = activeViolationCounts(List.of(account.getId()))
+                .getOrDefault(account.getId(), 0L);
+        return view(account, activeViolations);
+    }
+
+    private AccountView view(AccountEntity account, long activeViolationCount) {
+        String status = computeEffectiveStatus(account.getStatus().name(), account.getLoginLockedUntil(), clock.instant());
+        return new AccountView(account.getId(), account.getUsername(), account.getFullName(), account.getEmail(),
+                account.getRole(), status, account.getSuspensionReason(), account.getSuspensionEndsAt(),
+                account.getLoginLockedUntil(), activeViolationCount, account.getCreatedAt());
     }
 }

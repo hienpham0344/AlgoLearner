@@ -1,5 +1,6 @@
 package com.algolearner.platform.admin;
 
+import com.algolearner.platform.auth.AccountRole;
 import com.algolearner.platform.common.dto.ApiResponse;
 import com.algolearner.platform.common.dto.PageResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,8 +29,14 @@ public class AccountAdministrationController {
 
     @GetMapping
     @Operation(summary = "List accounts for moderation")
-    public PageResponse<AccountView> list(Authentication auth, @PageableDefault(size = 20, sort = "createdAt",
-            direction = Sort.Direction.DESC) Pageable pageable) { return service.list(actor(auth), pageable); }
+    public PageResponse<AccountView> list(
+            Authentication auth,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) AccountRole role,
+            @RequestParam(required = false) String status,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        return service.list(actor(auth), q, role, status, pageable);
+    }
 
     @PostMapping("/{id}/suspend")
     @Operation(summary = "Suspend an active Student or Teacher with a reason and optional end time")
@@ -40,14 +47,20 @@ public class AccountAdministrationController {
 
     @PostMapping("/{id}/unsuspend")
     @Operation(summary = "Remove an account suspension")
-    public ApiResponse<AccountView> unsuspend(Authentication auth, @PathVariable UUID id) {
-        return ApiResponse.success(service.unsuspend(actor(auth), id));
+    public ApiResponse<AccountView> unsuspend(
+            Authentication auth,
+            @PathVariable UUID id,
+            @Valid @RequestBody(required = false) ReasonRequest input) {
+        return ApiResponse.success(service.unsuspend(actor(auth), id, input == null ? null : input.reason()));
     }
 
     @PostMapping("/{id}/reactivate")
     @Operation(summary = "Reactivate a deactivated Student or Teacher account")
-    public ApiResponse<AccountView> reactivate(Authentication auth, @PathVariable UUID id) {
-        return ApiResponse.success(service.reactivate(actor(auth), id));
+    public ApiResponse<AccountView> reactivate(
+            Authentication auth,
+            @PathVariable UUID id,
+            @Valid @RequestBody(required = false) ReasonRequest input) {
+        return ApiResponse.success(service.reactivate(actor(auth), id, input == null ? null : input.reason()));
     }
 
     private UUID actor(Authentication auth) { return UUID.fromString(auth.getName()); }
