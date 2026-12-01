@@ -1,24 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import {
   Activity,
+  AlertCircle,
   AlertTriangle,
+  ArrowLeft,
   Check,
+  ChevronLeft,
   ChevronRight,
   Cpu,
   Filter,
   Info,
   Link2,
+  RefreshCw,
   RotateCcw,
   Search,
   Server,
   ShieldAlert,
+  Terminal,
   X,
 } from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth';
+import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
+import type { ApiErrorResponse } from '@/types/api';
+import {
+  adminAuditApi,
+  adminAuditKeys,
+  type AdminAuditLogQueryParams,
+} from '../api/adminAuditApi';
 import type {
   AuditCategory,
-  AuditLogEntry,
   AuditOutcome,
   TechnicalLogLevel,
 } from '../types/admin';
@@ -30,7 +44,10 @@ import {
   AdminPrototypeBanner,
   AdminStatusPill,
 } from '../components/AdminEditorialPrimitives';
-import { AuditDetailDrawer } from '../components/AuditDetailDrawer';
+import {
+  AuditDetailDrawer,
+  type AuditDetailEntry,
+} from '../components/AuditDetailDrawer';
 import '../../dashboard/styles/role-dashboard.css';
 import '../../classroom/styles/classroom.css';
 
@@ -53,7 +70,34 @@ const AUDIT_CATEGORIES: readonly AuditCategory[] = [
 const ACTOR_ROLES = ['ALL', 'ADMIN', 'TEACHER', 'STUDENT', 'SYSTEM'] as const;
 const OUTCOME_OPTIONS: readonly ('ALL' | AuditOutcome)[] = ['ALL', 'SUCCESS', 'FAILURE'];
 const TECH_LEVELS: readonly ('ALL' | TechnicalLogLevel)[] = ['ALL', 'INFO', 'WARN', 'ERROR'];
-const SECURITY_QUERY_KEYS = ['from', 'to', 'category', 'actorRole', 'outcome', 'action', 'q'] as const;
+const SECURITY_QUERY_KEYS = [
+  'from',
+  'to',
+  'category',
+  'actorRole',
+  'outcome',
+  'action',
+  'classroomId',
+  'q',
+] as const;
+
+const LIVE_PAGE_SIZE = 20;
+
+const KNOWN_LIVE_AUDIT_ACTIONS: readonly string[] = [
+  'SUSPEND',
+  'UNSUSPEND',
+  'REACTIVATE',
+  'CONFIRM_VIOLATION',
+  'REVOKE_VIOLATION',
+  'PUBLIC_COURSE_REVIEWED',
+  'PUBLIC_COURSE_PUBLICATION_CHANGED',
+  'PUBLIC_PROBLEM_REVIEWED',
+  'PUBLIC_PROBLEM_PUBLICATION_CHANGED',
+  'PROBLEM_REPORT_STATUS_CHANGED',
+  'FILE_POLICY_UPDATED',
+  'GRADE_OVERRIDE',
+  'REJUDGE',
+];
 
 function parseTabParam(raw: string | null, fallback: AuditWorkspaceTab): AuditWorkspaceTab {
   if (raw === 'security' || raw === 'technical') return raw;
@@ -64,6 +108,13 @@ function getTechnicalLevelTone(level: TechnicalLogLevel): 'neutral' | 'amber' | 
   if (level === 'ERROR') return 'crimson';
   if (level === 'WARN') return 'amber';
   return 'neutral';
+}
+
+function getApiErrorMessage(error: unknown): string {
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    return error.response?.data?.message || error.message || 'Unable to load security audit logs.';
+  }
+  return error instanceof Error ? error.message : 'Unable to load security audit logs.';
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -93,6 +144,8 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
+  const isDemoMode = useIsDemoMode();
+  const { user } = useAuth();
   const { auditLogs, technicalLogs } = useAdminMockStore();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -114,14 +167,20 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
   const outcomeFilter: 'ALL' | AuditOutcome =
     rawOutcome === 'SUCCESS' || rawOutcome === 'FAILURE' ? rawOutcome : 'ALL';
   const actionFilter = searchParams.get('action') ?? 'ALL';
+  const classroomIdFilter = searchParams.get('classroomId') ?? '';
   const queryFilter = searchParams.get('q') ?? '';
+
+  // Live server-side pagination & debounced search query
+  const [page, setPage] = useState(0);
+  const [debouncedQuery, setDebouncedQuery] = useState(queryFilter);
 
   // Drawer & Copy confirmation state
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const [selectedLiveEntry, setSelectedLiveEntry] = useState<AuditDetailEntry | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
-  // Technical logs filters
+  // Technical logs filters (Demo mode)
   const [techLevel, setTechLevel] = useState<'ALL' | TechnicalLogLevel>('ALL');
   const [techModule, setTechModule] = useState<string>('ALL');
   const [techQuery, setTechQuery] = useState<string>('');
@@ -133,6 +192,31 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!queryFilter.trim()) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(queryFilter);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [queryFilter]);
+
+  // Reset server-side page whenever any filter changes
+  useEffect(() => {
+    setPage(0);
+  }, [
+    fromDate,
+    toDate,
+    categoryFilter,
+    actorRoleFilter,
+    outcomeFilter,
+    actionFilter,
+    classroomIdFilter,
+    debouncedQuery,
+  ]);
 
   const updateParam = (key: string, value: string) => {
     setSearchParams(
@@ -162,6 +246,8 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
   };
 
   const handleResetSecurityFilters = () => {
+    setDebouncedQuery('');
+    setPage(0);
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -176,11 +262,15 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
   };
 
   const handleFilterCorrelation = (correlationId: string) => {
+    const trimmed = correlationId.trim();
+    if (!trimmed) return;
+    setDebouncedQuery(trimmed);
+    setPage(0);
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('tab', 'security');
-        next.set('q', correlationId);
+        next.set('q', trimmed);
         return next;
       },
       { replace: true },
@@ -200,14 +290,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
     }, 2500);
   };
 
-  const actionOptions = useMemo(() => {
-    const unique = new Set(auditLogs.map((entry) => entry.action));
-    if (actionFilter !== 'ALL' && actionFilter.trim()) {
-      unique.add(actionFilter);
-    }
-    return Array.from(unique).sort((a, b) => a.localeCompare(b));
-  }, [auditLogs, actionFilter]);
-
   const { fromUtc, toUtc } = useMemo(
     () => vnDateToUtcRange(fromDate || null, toDate || null),
     [fromDate, toDate],
@@ -217,12 +299,76 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
     fromUtc && toUtc && Date.parse(fromUtc) > Date.parse(toUtc),
   );
 
-  const filteredAuditLogs = useMemo(() => {
-    if (hasInvalidDateRange) return [];
+  const liveQueryParams = useMemo<AdminAuditLogQueryParams>(() => {
+    const params: AdminAuditLogQueryParams = {
+      page,
+      size: LIVE_PAGE_SIZE,
+    };
+    if (debouncedQuery.trim()) params.q = debouncedQuery.trim();
+    if (categoryFilter !== 'ALL') params.category = categoryFilter;
+    if (actionFilter !== 'ALL' && actionFilter.trim()) params.action = actionFilter.trim();
+    if (outcomeFilter !== 'ALL') params.outcome = outcomeFilter;
+    if (actorRoleFilter !== 'ALL') params.actorRole = actorRoleFilter;
+    if (classroomIdFilter.trim()) params.classroomId = classroomIdFilter.trim();
+    if (fromUtc) params.from = fromUtc;
+    if (toUtc) params.to = toUtc;
+    return params;
+  }, [
+    page,
+    debouncedQuery,
+    categoryFilter,
+    actionFilter,
+    outcomeFilter,
+    actorRoleFilter,
+    classroomIdFilter,
+    fromUtc,
+    toUtc,
+  ]);
+
+  const liveAuditQuery = useQuery({
+    queryKey: adminAuditKeys.list(liveQueryParams),
+    queryFn: ({ signal }) => adminAuditApi.list(liveQueryParams, signal),
+    enabled:
+      !isDemoMode &&
+      activeTab === 'security' &&
+      !hasInvalidDateRange &&
+      user?.role === 'ADMIN',
+    placeholderData: keepPreviousData,
+  });
+
+  const liveItems = useMemo(
+    () => liveAuditQuery.data?.items ?? [],
+    [liveAuditQuery.data],
+  );
+
+  const livePagination = liveAuditQuery.data?.pagination ?? {
+    page,
+    size: LIVE_PAGE_SIZE,
+    totalElements: 0,
+    totalPages: 0,
+    isFirst: page <= 0,
+    isLast: true,
+  };
+
+  const actionOptions = useMemo(() => {
+    const unique = new Set<string>(
+      isDemoMode
+        ? auditLogs.map((entry) => entry.action)
+        : [...KNOWN_LIVE_AUDIT_ACTIONS, ...liveItems.map((entry) => entry.action)],
+    );
+    if (actionFilter !== 'ALL' && actionFilter.trim()) {
+      unique.add(actionFilter);
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [isDemoMode, auditLogs, liveItems, actionFilter]);
+
+  const filteredDemoAuditLogs = useMemo(() => {
+    if (!isDemoMode || hasInvalidDateRange) return [];
 
     const fromMs = fromUtc ? Date.parse(fromUtc) : null;
     const toMs = toUtc ? Date.parse(toUtc) : null;
     const normalizedQuery = queryFilter.trim().toLowerCase();
+    const normalizedClassroomId = classroomIdFilter.trim().toLowerCase();
 
     return [...auditLogs]
       .filter((entry) => {
@@ -232,6 +378,12 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
         }
         if (outcomeFilter !== 'ALL' && entry.outcome !== outcomeFilter) return false;
         if (actionFilter !== 'ALL' && entry.action !== actionFilter) return false;
+        if (
+          normalizedClassroomId &&
+          (entry.classroomId ?? '').toLowerCase() !== normalizedClassroomId
+        ) {
+          return false;
+        }
 
         if (fromMs !== null || toMs !== null) {
           const createdMs = Date.parse(entry.createdAt);
@@ -258,16 +410,24 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
       })
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   }, [
+    isDemoMode,
     auditLogs,
     categoryFilter,
     actorRoleFilter,
     outcomeFilter,
     actionFilter,
+    classroomIdFilter,
     fromUtc,
     toUtc,
     hasInvalidDateRange,
     queryFilter,
   ]);
+
+  const displayedAuditLogs: readonly AuditDetailEntry[] = isDemoMode
+    ? filteredDemoAuditLogs
+    : hasInvalidDateRange
+      ? []
+      : liveItems;
 
   const hasActiveSecurityFilters = Boolean(
     fromDate ||
@@ -276,24 +436,45 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
       actorRoleFilter !== 'ALL' ||
       outcomeFilter !== 'ALL' ||
       actionFilter !== 'ALL' ||
+      classroomIdFilter.trim() ||
       queryFilter.trim(),
   );
 
   const activeCorrelationMatch = useMemo(() => {
     const trimmed = queryFilter.trim();
     if (!trimmed) return null;
-    const found = auditLogs.find(
-      (entry) => entry.correlationId.toLowerCase() === trimmed.toLowerCase(),
+    const sourceList: readonly AuditDetailEntry[] = isDemoMode ? auditLogs : liveItems;
+    const found = sourceList.find(
+      (entry) =>
+        entry.correlationId.trim().length > 0 &&
+        entry.correlationId.toLowerCase() === trimmed.toLowerCase(),
     );
     return found ? found.correlationId : null;
-  }, [auditLogs, queryFilter]);
+  }, [isDemoMode, auditLogs, liveItems, queryFilter]);
 
-  const selectedEntry: AuditLogEntry | null = useMemo(
-    () => (selectedEntryId ? auditLogs.find((item) => item.id === selectedEntryId) ?? null : null),
-    [auditLogs, selectedEntryId],
-  );
+  const selectedEntry: AuditDetailEntry | null = useMemo(() => {
+    if (isDemoMode) {
+      return selectedEntryId
+        ? auditLogs.find((item) => item.id === selectedEntryId) ?? null
+        : null;
+    }
+    return selectedLiveEntry;
+  }, [isDemoMode, auditLogs, selectedEntryId, selectedLiveEntry]);
 
-  // Technical logs derived metrics and filters
+  const handleSelectEntry = (entry: AuditDetailEntry) => {
+    if (isDemoMode) {
+      setSelectedEntryId(entry.id);
+    } else {
+      setSelectedLiveEntry(entry);
+    }
+  };
+
+  const handleCloseDrawer = () => {
+    setSelectedEntryId(null);
+    setSelectedLiveEntry(null);
+  };
+
+  // Technical logs derived metrics and filters (Demo mode)
   const techModules = useMemo(() => {
     return Array.from(new Set(technicalLogs.map((log) => log.module))).sort((a, b) =>
       a.localeCompare(b),
@@ -355,6 +536,20 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
     ];
   }, [technicalLogs]);
 
+  const securityTabLabel = isDemoMode
+    ? `Security Audit Log (${auditLogs.length})`
+    : liveAuditQuery.data
+      ? `Security Audit Log (${livePagination.totalElements.toLocaleString('en-US')})`
+      : 'Security Audit Log';
+
+  const technicalTabLabel = isDemoMode
+    ? `Technical Logs (${technicalLogs.length})`
+    : 'Technical Logs';
+
+  const totalLivePages = Math.max(1, livePagination.totalPages);
+  const isLiveLoading = !isDemoMode && liveAuditQuery.isLoading && !hasInvalidDateRange;
+  const isLiveError = !isDemoMode && liveAuditQuery.isError && !hasInvalidDateRange;
+
   return (
     <WorkspaceLayout
       role="ADMIN"
@@ -367,7 +562,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
       }
     >
       <div className="admin-page">
-        <AdminPrototypeBanner />
+        {isDemoMode && <AdminPrototypeBanner />}
 
         {/* Editorial Tab Switcher synced with ?tab=security|technical */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
@@ -386,7 +581,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               className="classroom-tab-btn"
               onClick={() => handleTabChange('security')}
             >
-              Security Audit Log ({auditLogs.length})
+              {securityTabLabel}
             </button>
             <button
               type="button"
@@ -398,7 +593,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               className="classroom-tab-btn"
               onClick={() => handleTabChange('technical')}
             >
-              Technical Logs ({technicalLogs.length})
+              {technicalTabLabel}
             </button>
           </div>
           <span
@@ -426,6 +621,23 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               subtitle="Immutable administrative & security trail · Displayed in UTC+7 (Asia/Ho_Chi_Minh)"
               actions={
                 <>
+                  {!isDemoMode && (
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-secondary"
+                      disabled={liveAuditQuery.isFetching || hasInvalidDateRange}
+                      onClick={() => {
+                        void liveAuditQuery.refetch();
+                      }}
+                    >
+                      <RefreshCw
+                        size={14}
+                        aria-hidden="true"
+                        className={liveAuditQuery.isFetching ? 'animate-spin' : undefined}
+                      />
+                      Refresh
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`admin-btn ${copiedLink ? 'admin-btn-sage' : 'admin-btn-secondary'}`}
@@ -583,14 +795,14 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                     }}
                   />
                   <label htmlFor="audit-filter-query" className="sr-only">
-                    Search correlation ID, target ID, action, actor ID, or reason
+                    Search correlation ID, target ID, action, actor, or reason
                   </label>
                   <input
                     id="audit-filter-query"
                     type="search"
                     className="admin-input"
                     style={{ width: '100%', paddingLeft: '32px' }}
-                    placeholder="Search correlationId, targetId, action, actorId, or reason..."
+                    placeholder="Search correlationId, targetId, action, actor, or reason..."
                     value={queryFilter}
                     onChange={(event) => updateParam('q', event.target.value)}
                   />
@@ -626,26 +838,62 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                 }}
               >
                 <span aria-live="polite">
-                  Showing <strong style={{ color: 'var(--dash-ink)' }}>{filteredAuditLogs.length}</strong> of{' '}
-                  {auditLogs.length} audit events
+                  {isDemoMode ? (
+                    <>
+                      Showing <strong style={{ color: 'var(--dash-ink)' }}>{displayedAuditLogs.length}</strong> of{' '}
+                      {auditLogs.length} audit events
+                    </>
+                  ) : isLiveLoading ? (
+                    'Querying live audit trail…'
+                  ) : (
+                    <>
+                      Showing{' '}
+                      <strong style={{ color: 'var(--dash-ink)' }}>
+                        {displayedAuditLogs.length}
+                      </strong>{' '}
+                      of {livePagination.totalElements.toLocaleString('en-US')} audit events · Page{' '}
+                      {livePagination.page + 1} of {totalLivePages}
+                      {liveAuditQuery.isFetching ? ' · Updating…' : ''}
+                    </>
+                  )}
                 </span>
-                {activeCorrelationMatch && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <AdminStatusPill tone="ink" mono>
-                      <Filter size={11} aria-hidden="true" />
-                      Trace: {activeCorrelationMatch}
-                    </AdminStatusPill>
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-ghost"
-                      style={{ minHeight: '24px', padding: '2px 6px', fontSize: '11px' }}
-                      onClick={() => updateParam('q', '')}
-                    >
-                      <X size={12} aria-hidden="true" />
-                      Clear trace
-                    </button>
-                  </span>
-                )}
+
+                <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  {classroomIdFilter.trim() && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <AdminStatusPill tone="sage" mono>
+                        Classroom: {classroomIdFilter.trim()}
+                      </AdminStatusPill>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-ghost"
+                        style={{ minHeight: '24px', padding: '2px 6px', fontSize: '11px' }}
+                        onClick={() => updateParam('classroomId', '')}
+                      >
+                        <X size={12} aria-hidden="true" />
+                        Clear
+                      </button>
+                    </span>
+                  )}
+
+                  {activeCorrelationMatch && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <AdminStatusPill tone="ink" mono>
+                        <Filter size={11} aria-hidden="true" />
+                        Trace: {activeCorrelationMatch}
+                      </AdminStatusPill>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-ghost"
+                        style={{ minHeight: '24px', padding: '2px 6px', fontSize: '11px' }}
+                        onClick={() => updateParam('q', '')}
+                      >
+                        <X size={12} aria-hidden="true" />
+                        Clear trace
+                      </button>
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -674,7 +922,78 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                 </span>
               </div>
 
-              {filteredAuditLogs.length === 0 ? (
+              {isLiveLoading ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  style={{ display: 'grid', gap: '10px', padding: '12px 0' }}
+                >
+                  <span className="sr-only">Loading security audit events…</span>
+                  {[0, 1, 2, 3, 4].map((idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        border: '1px solid var(--dash-line)',
+                        borderRadius: '8px',
+                        padding: '12px 14px',
+                        background: 'var(--admin-paper)',
+                        display: 'grid',
+                        gap: '8px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: '14px',
+                          width: '42%',
+                          borderRadius: '4px',
+                          background: '#e5e5e1',
+                        }}
+                      />
+                      <div
+                        style={{
+                          height: '12px',
+                          width: '74%',
+                          borderRadius: '4px',
+                          background: '#ecece8',
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : isLiveError ? (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: '10px',
+                    padding: '16px',
+                    borderRadius: '8px',
+                    border: '1px solid #eed2d8',
+                    background: '#fae9ec',
+                    color: '#8c2635',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, fontSize: '13px' }}>
+                    <AlertCircle size={16} aria-hidden="true" />
+                    <span>Failed to load security audit events</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: '12.5px', lineHeight: 1.5 }}>
+                    {getApiErrorMessage(liveAuditQuery.error)}
+                  </p>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    onClick={() => {
+                      void liveAuditQuery.refetch();
+                    }}
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                    Retry
+                  </button>
+                </div>
+              ) : displayedAuditLogs.length === 0 ? (
                 <div className="admin-empty-state">
                   <ShieldAlert size={22} aria-hidden="true" />
                   <h3>No matching audit events</h3>
@@ -695,140 +1014,214 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                   )}
                 </div>
               ) : (
-                <div className="role-ledger-list" role="list" aria-label="Security audit events">
-                  {filteredAuditLogs.map((entry) => {
-                    const isActiveTrace =
-                      queryFilter.trim().toLowerCase() === entry.correlationId.toLowerCase();
+                <>
+                  <div className="role-ledger-list" role="list" aria-label="Security audit events">
+                    {displayedAuditLogs.map((entry) => {
+                      const entryCorrelationId = entry.correlationId.trim();
+                      const isActiveTrace =
+                        entryCorrelationId.length > 0 &&
+                        queryFilter.trim().toLowerCase() === entryCorrelationId.toLowerCase();
 
-                    return (
-                      <div
-                        key={entry.id}
-                        role="listitem"
-                        className="role-ledger-row"
-                        style={{ cursor: 'pointer', alignItems: 'flex-start' }}
-                        onClick={() => setSelectedEntryId(entry.id)}
-                      >
-                        <div className="role-ledger-main">
-                          <div className="role-ledger-head" style={{ flexWrap: 'wrap', rowGap: '4px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', minWidth: 0 }}>
+                      return (
+                        <div
+                          key={entry.id}
+                          role="listitem"
+                          className="role-ledger-row"
+                          style={{ cursor: 'pointer', alignItems: 'flex-start' }}
+                          onClick={() => handleSelectEntry(entry)}
+                        >
+                          <div className="role-ledger-main">
+                            <div className="role-ledger-head" style={{ flexWrap: 'wrap', rowGap: '4px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', minWidth: 0 }}>
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    handleSelectEntry(entry);
+                                  }}
+                                  style={{
+                                    border: 'none',
+                                    padding: 0,
+                                    background: 'transparent',
+                                    textAlign: 'left',
+                                    cursor: 'pointer',
+                                    font: 'inherit',
+                                  }}
+                                  aria-label={`Inspect ${entry.action} on ${entry.targetType} ${entry.targetId}`}
+                                >
+                                  <strong style={{ fontFamily: 'var(--admin-mono)', fontSize: '12.5px' }}>
+                                    {entry.action}
+                                  </strong>
+                                </button>
+                                <span className="role-ledger-tag">{entry.category}</span>
+                                <span
+                                  className="role-mono-code"
+                                  style={{ color: 'var(--admin-secondary-ink)', fontWeight: 500 }}
+                                >
+                                  {entry.targetType} / {entry.targetId}
+                                </span>
+                              </div>
+                              <time dateTime={entry.createdAt} title={`UTC: ${entry.createdAt}`}>
+                                {formatUtcToVn(entry.createdAt)}
+                              </time>
+                            </div>
+
+                            <p
+                              style={{
+                                margin: '5px 0 0',
+                                fontSize: '12.5px',
+                                color: entry.reason ? 'var(--dash-ink)' : 'var(--admin-secondary-ink)',
+                                lineHeight: 1.45,
+                              }}
+                            >
+                              {entry.reason || 'No reason recorded.'}
+                            </p>
+
+                            <div className="role-ledger-meta">
+                              <span>
+                                Actor:{' '}
+                                {entry.actorUsername && entry.actorUsername !== entry.actorId ? (
+                                  <>
+                                    <strong style={{ color: 'var(--dash-ink)', fontWeight: 600 }}>
+                                      @{entry.actorUsername}
+                                    </strong>{' '}
+                                    <span className="role-mono-code" style={{ opacity: 0.78 }}>
+                                      ({entry.actorId})
+                                    </span>{' '}
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="role-mono-code">{entry.actorId}</span>{' '}
+                                  </>
+                                )}
+                                <span className="role-ledger-tag" data-emphasis={entry.actorRole === 'ADMIN' ? 'true' : undefined}>
+                                  {entry.actorRole}
+                                </span>
+                              </span>
+                              {entry.classroomId && (
+                                <span>
+                                  Classroom: <span className="role-mono-code">{entry.classroomId}</span>
+                                </span>
+                              )}
+                              {entry.clientIp && (
+                                <span>
+                                  IP: <span className="role-mono-code">{entry.clientIp}</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'flex-end',
+                              gap: '6px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <AdminStatusPill
+                              tone={entry.outcome === 'SUCCESS' ? 'sage' : 'crimson'}
+                              dot
+                              mono
+                            >
+                              {entry.outcome}
+                            </AdminStatusPill>
+
+                            {entryCorrelationId && (
                               <button
                                 type="button"
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  setSelectedEntryId(entry.id);
+                                  handleFilterCorrelation(entryCorrelationId);
                                 }}
+                                aria-label={`Filter audit log by correlation trace ${entryCorrelationId}`}
+                                title={`Filter by trace ${entryCorrelationId}`}
                                 style={{
-                                  border: 'none',
-                                  padding: 0,
-                                  background: 'transparent',
-                                  textAlign: 'left',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                  border: isActiveTrace
+                                    ? '1px solid var(--admin-sage)'
+                                    : '1px solid var(--dash-line)',
+                                  background: isActiveTrace
+                                    ? 'var(--admin-sage-surface)'
+                                    : 'var(--admin-paper)',
+                                  color: isActiveTrace
+                                    ? 'var(--admin-sage)'
+                                    : 'var(--admin-secondary-ink)',
+                                  fontFamily: 'var(--admin-mono)',
+                                  fontSize: '10px',
+                                  fontWeight: 600,
                                   cursor: 'pointer',
-                                  font: 'inherit',
+                                  whiteSpace: 'nowrap',
                                 }}
-                                aria-label={`Inspect ${entry.action} on ${entry.targetType} ${entry.targetId}`}
                               >
-                                <strong style={{ fontFamily: 'var(--admin-mono)', fontSize: '12.5px' }}>
-                                  {entry.action}
-                                </strong>
+                                <Filter size={10} aria-hidden="true" />
+                                {entryCorrelationId}
                               </button>
-                              <span className="role-ledger-tag">{entry.category}</span>
-                              <span
-                                className="role-mono-code"
-                                style={{ color: 'var(--admin-secondary-ink)', fontWeight: 500 }}
-                              >
-                                {entry.targetType} / {entry.targetId}
-                              </span>
-                            </div>
-                            <time dateTime={entry.createdAt} title={`UTC: ${entry.createdAt}`}>
-                              {formatUtcToVn(entry.createdAt)}
-                            </time>
-                          </div>
-
-                          <p
-                            style={{
-                              margin: '5px 0 0',
-                              fontSize: '12.5px',
-                              color: 'var(--dash-ink)',
-                              lineHeight: 1.45,
-                            }}
-                          >
-                            {entry.reason}
-                          </p>
-
-                          <div className="role-ledger-meta">
-                            <span>
-                              Actor:{' '}
-                              <span className="role-mono-code">{entry.actorId}</span>{' '}
-                              <span className="role-ledger-tag" data-emphasis={entry.actorRole === 'ADMIN' ? 'true' : undefined}>
-                                {entry.actorRole}
-                              </span>
-                            </span>
-                            {entry.classroomId && (
-                              <span>
-                                Classroom: <span className="role-mono-code">{entry.classroomId}</span>
-                              </span>
                             )}
-                            <span>
-                              IP: <span className="role-mono-code">{entry.clientIp}</span>
-                            </span>
                           </div>
                         </div>
+                      );
+                    })}
+                  </div>
 
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'flex-end',
-                            gap: '6px',
-                            flexShrink: 0,
-                          }}
+                  {/* Live Server-Side Pagination Controls */}
+                  {!isDemoMode && livePagination.totalElements > 0 && (
+                    <nav
+                      aria-label="Audit log pagination"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                        marginTop: '16px',
+                        paddingTop: '14px',
+                        borderTop: '1px solid var(--dash-line)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontFamily: 'var(--admin-mono)',
+                          fontSize: '11.5px',
+                          color: 'var(--admin-secondary-ink)',
+                        }}
+                      >
+                        Page {livePagination.page + 1} of {totalLivePages} ·{' '}
+                        {livePagination.totalElements.toLocaleString('en-US')} total events
+                      </span>
+
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <button
+                          type="button"
+                          className="admin-btn admin-btn-secondary"
+                          disabled={livePagination.isFirst || page <= 0 || liveAuditQuery.isFetching}
+                          onClick={() => setPage((prev) => Math.max(0, prev - 1))}
                         >
-                          <AdminStatusPill
-                            tone={entry.outcome === 'SUCCESS' ? 'sage' : 'crimson'}
-                            dot
-                            mono
-                          >
-                            {entry.outcome}
-                          </AdminStatusPill>
-
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              handleFilterCorrelation(entry.correlationId);
-                            }}
-                            aria-label={`Filter audit log by correlation trace ${entry.correlationId}`}
-                            title={`Filter by trace ${entry.correlationId}`}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '2px 7px',
-                              borderRadius: '999px',
-                              border: isActiveTrace
-                                ? '1px solid var(--admin-sage)'
-                                : '1px solid var(--dash-line)',
-                              background: isActiveTrace
-                                ? 'var(--admin-sage-surface)'
-                                : 'var(--admin-paper)',
-                              color: isActiveTrace
-                                ? 'var(--admin-sage)'
-                                : 'var(--admin-secondary-ink)',
-                              fontFamily: 'var(--admin-mono)',
-                              fontSize: '10px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            <Filter size={10} aria-hidden="true" />
-                            {entry.correlationId}
-                          </button>
-                        </div>
+                          <ChevronLeft size={14} aria-hidden="true" />
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-btn admin-btn-secondary"
+                          disabled={
+                            livePagination.isLast ||
+                            page + 1 >= totalLivePages ||
+                            liveAuditQuery.isFetching
+                          }
+                          onClick={() => setPage((prev) => prev + 1)}
+                        >
+                          Next
+                          <ChevronRight size={14} aria-hidden="true" />
+                        </button>
                       </div>
-                    );
-                  })}
-                </div>
+                    </nav>
+                  )}
+                </>
               )}
             </div>
           </section>
@@ -871,212 +1264,307 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               </span>
             </aside>
 
-            {/* 3 Compact Health Cards */}
-            <AdminKpiStrip items={technicalHealthKpis} columns={3} />
-
-            {/* Technical Log Filters */}
-            <div className="admin-card" style={{ padding: '16px 18px' }}>
-              <div
-                className="admin-toolbar"
-                style={{ paddingBottom: 0, justifyContent: 'space-between', rowGap: '10px' }}
-              >
-                <div
-                  role="group"
-                  aria-label="Filter technical logs by severity level"
-                  style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}
-                >
-                  {TECH_LEVELS.map((level) => {
-                    const active = techLevel === level;
-                    const activeBtnClass =
-                      level === 'ERROR'
-                        ? 'admin-btn-danger'
-                        : level === 'WARN'
-                          ? 'admin-btn-amber'
-                          : level === 'INFO'
-                            ? 'admin-btn-sage'
-                            : 'admin-btn-primary';
-                    return (
-                      <button
-                        key={level}
-                        type="button"
-                        aria-pressed={active}
-                        className={`admin-btn ${active ? activeBtnClass : 'admin-btn-secondary'}`}
-                        style={{ minHeight: '30px', padding: '4px 10px', fontSize: '11.5px' }}
-                        onClick={() => setTechLevel(level)}
-                      >
-                        {level}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', flex: '1 1 320px', justifyContent: 'flex-end' }}>
-                  <label htmlFor="tech-module-filter" className="sr-only">
-                    Filter by service module
-                  </label>
-                  <select
-                    id="tech-module-filter"
-                    className="admin-select"
-                    value={techModule}
-                    onChange={(event) => setTechModule(event.target.value)}
+            {!isDemoMode ? (
+              <div className="admin-card" style={{ padding: '24px 22px', display: 'grid', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '8px',
+                      border: '1px solid #d6e2d1',
+                      background: '#eaf0e5',
+                      color: '#315641',
+                      flexShrink: 0,
+                    }}
                   >
-                    <option value="ALL">All Modules</option>
-                    {techModules.map((mod) => (
-                      <option key={mod} value={mod}>
-                        {mod}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: '340px', minWidth: '180px' }}>
-                    <Search
-                      size={14}
-                      aria-hidden="true"
+                    <Terminal size={17} />
+                  </span>
+                  <div style={{ display: 'grid', gap: '6px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                      <h2 className="admin-card-title" style={{ fontSize: '15.5px' }}>
+                        Collected in Server &amp; Observability Logs
+                      </h2>
+                      <AdminStatusPill tone="neutral" mono>
+                        Server-Side Only · MVP
+                      </AdminStatusPill>
+                    </div>
+                    <p
                       style={{
-                        position: 'absolute',
-                        left: '10px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
+                        margin: 0,
+                        fontSize: '13px',
+                        lineHeight: 1.6,
                         color: 'var(--admin-secondary-ink)',
-                        pointerEvents: 'none',
-                      }}
-                    />
-                    <label htmlFor="tech-log-search" className="sr-only">
-                      Search by request ID or message
-                    </label>
-                    <input
-                      id="tech-log-search"
-                      type="search"
-                      className="admin-input"
-                      style={{ width: '100%', paddingLeft: '32px' }}
-                      placeholder="Search requestId or message..."
-                      value={techQuery}
-                      onChange={(event) => setTechQuery(event.target.value)}
-                    />
-                  </div>
-
-                  {hasActiveTechFilters && (
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-secondary"
-                      onClick={() => {
-                        setTechLevel('ALL');
-                        setTechModule('ALL');
-                        setTechQuery('');
+                        maxWidth: '72ch',
                       }}
                     >
-                      <RotateCcw size={13} aria-hidden="true" />
-                      Reset
-                    </button>
+                      In live backend environments, Technical Runtime Logs (<code style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>FR-AUD-002</code>) — including Spring Boot application diagnostics, HTTP traces, and isolated Judge Sandbox worker logs — are streamed to server stdout and infrastructure observability storage rather than exposed through the <code style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>tbl_audit_log</code> MVP endpoint.
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: '10px',
+                    paddingTop: '12px',
+                    borderTop: '1px solid var(--dash-line)',
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--dash-line)',
+                      background: 'var(--admin-paper)',
+                    }}
+                  >
+                    <div className="admin-eyebrow">SECURITY &amp; GOVERNANCE (FR-AUD-001)</div>
+                    <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: 'var(--dash-ink)', lineHeight: 1.5 }}>
+                      Queryable live in the <strong>Security Audit Log</strong> tab across account moderation, grading, classroom, publication, and policy changes.
+                    </p>
+                  </div>
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--dash-line)',
+                      background: 'var(--admin-paper)',
+                    }}
+                  >
+                    <div className="admin-eyebrow">RUNTIME DIAGNOSTICS (FR-AUD-002)</div>
+                    <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: 'var(--dash-ink)', lineHeight: 1.5 }}>
+                      Inspect backend container logs or structured observability streams using a request <code style={{ fontFamily: 'var(--admin-mono)', fontSize: '11.5px' }}>correlationId</code> from the Security Audit Log.
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-sage"
+                    onClick={() => handleTabChange('security')}
+                  >
+                    <ArrowLeft size={14} aria-hidden="true" />
+                    Back to Security Audit Log
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* 3 Compact Health Cards (Demo Mode) */}
+                <AdminKpiStrip items={technicalHealthKpis} columns={3} />
+
+                {/* Technical Log Filters */}
+                <div className="admin-card" style={{ padding: '16px 18px' }}>
+                  <div
+                    className="admin-toolbar"
+                    style={{ paddingBottom: 0, justifyContent: 'space-between', rowGap: '10px' }}
+                  >
+                    <div
+                      role="group"
+                      aria-label="Filter technical logs by severity level"
+                      style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}
+                    >
+                      {TECH_LEVELS.map((level) => {
+                        const active = techLevel === level;
+                        const activeBtnClass =
+                          level === 'ERROR'
+                            ? 'admin-btn-danger'
+                            : level === 'WARN'
+                              ? 'admin-btn-amber'
+                              : level === 'INFO'
+                                ? 'admin-btn-sage'
+                                : 'admin-btn-primary';
+                        return (
+                          <button
+                            key={level}
+                            type="button"
+                            aria-pressed={active}
+                            className={`admin-btn ${active ? activeBtnClass : 'admin-btn-secondary'}`}
+                            style={{ minHeight: '30px', padding: '4px 10px', fontSize: '11.5px' }}
+                            onClick={() => setTechLevel(level)}
+                          >
+                            {level}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', flex: '1 1 320px', justifyContent: 'flex-end' }}>
+                      <label htmlFor="tech-module-filter" className="sr-only">
+                        Filter by service module
+                      </label>
+                      <select
+                        id="tech-module-filter"
+                        className="admin-select"
+                        value={techModule}
+                        onChange={(event) => setTechModule(event.target.value)}
+                      >
+                        <option value="ALL">All Modules</option>
+                        {techModules.map((mod) => (
+                          <option key={mod} value={mod}>
+                            {mod}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: '340px', minWidth: '180px' }}>
+                        <Search
+                          size={14}
+                          aria-hidden="true"
+                          style={{
+                            position: 'absolute',
+                            left: '10px',
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            color: 'var(--admin-secondary-ink)',
+                            pointerEvents: 'none',
+                          }}
+                        />
+                        <label htmlFor="tech-log-search" className="sr-only">
+                          Search by request ID or message
+                        </label>
+                        <input
+                          id="tech-log-search"
+                          type="search"
+                          className="admin-input"
+                          style={{ width: '100%', paddingLeft: '32px' }}
+                          placeholder="Search requestId or message..."
+                          value={techQuery}
+                          onChange={(event) => setTechQuery(event.target.value)}
+                        />
+                      </div>
+
+                      {hasActiveTechFilters && (
+                        <button
+                          type="button"
+                          className="admin-btn admin-btn-secondary"
+                          onClick={() => {
+                            setTechLevel('ALL');
+                            setTechModule('ALL');
+                            setTechQuery('');
+                          }}
+                        >
+                          <RotateCcw size={13} aria-hidden="true" />
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Monospace Technical Log Table */}
+                <div className="admin-card" style={{ padding: '14px 18px 18px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: '12px',
+                      gap: '8px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <h2 className="admin-card-title" style={{ fontSize: '15px' }}>
+                      Runtime Stream
+                    </h2>
+                    <span
+                      aria-live="polite"
+                      style={{ fontSize: '12px', color: 'var(--admin-secondary-ink)' }}
+                    >
+                      {filteredTechnicalLogs.length} of {technicalLogs.length} entries
+                    </span>
+                  </div>
+
+                  {filteredTechnicalLogs.length === 0 ? (
+                    <div className="admin-empty-state">
+                      <AlertTriangle size={20} aria-hidden="true" />
+                      <h3>No technical logs matched</h3>
+                      <p>Adjust level, module, or search criteria to inspect runtime events.</p>
+                    </div>
+                  ) : (
+                    <div className="admin-table-wrap">
+                      <table className="admin-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Timestamp (UTC+7)</th>
+                            <th scope="col">Level</th>
+                            <th scope="col">Module</th>
+                            <th scope="col">Message</th>
+                            <th scope="col">Request ID</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredTechnicalLogs.map((log) => (
+                            <tr key={log.id}>
+                              <td
+                                style={{
+                                  fontFamily: 'var(--admin-mono)',
+                                  fontSize: '11.5px',
+                                  whiteSpace: 'nowrap',
+                                  color: 'var(--admin-secondary-ink)',
+                                }}
+                              >
+                                <time dateTime={log.createdAt} title={`UTC: ${log.createdAt}`}>
+                                  {formatUtcToVn(log.createdAt)}
+                                </time>
+                              </td>
+                              <td>
+                                <AdminStatusPill tone={getTechnicalLevelTone(log.level)} dot mono>
+                                  {log.level}
+                                </AdminStatusPill>
+                              </td>
+                              <td
+                                style={{
+                                  fontFamily: 'var(--admin-mono)',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {log.module}
+                              </td>
+                              <td
+                                style={{
+                                  fontFamily: 'var(--admin-mono)',
+                                  fontSize: '12px',
+                                  lineHeight: 1.5,
+                                  color: 'var(--dash-ink)',
+                                }}
+                              >
+                                {log.message}
+                              </td>
+                              <td
+                                style={{
+                                  fontFamily: 'var(--admin-mono)',
+                                  fontSize: '11.5px',
+                                  whiteSpace: 'nowrap',
+                                  color: 'var(--admin-secondary-ink)',
+                                }}
+                              >
+                                {log.requestId}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
-              </div>
-            </div>
-
-            {/* Monospace Technical Log Table */}
-            <div className="admin-card" style={{ padding: '14px 18px 18px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: '12px',
-                  gap: '8px',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <h2 className="admin-card-title" style={{ fontSize: '15px' }}>
-                  Runtime Stream
-                </h2>
-                <span
-                  aria-live="polite"
-                  style={{ fontSize: '12px', color: 'var(--admin-secondary-ink)' }}
-                >
-                  {filteredTechnicalLogs.length} of {technicalLogs.length} entries
-                </span>
-              </div>
-
-              {filteredTechnicalLogs.length === 0 ? (
-                <div className="admin-empty-state">
-                  <AlertTriangle size={20} aria-hidden="true" />
-                  <h3>No technical logs matched</h3>
-                  <p>Adjust level, module, or search criteria to inspect runtime events.</p>
-                </div>
-              ) : (
-                <div className="admin-table-wrap">
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Timestamp (UTC+7)</th>
-                        <th scope="col">Level</th>
-                        <th scope="col">Module</th>
-                        <th scope="col">Message</th>
-                        <th scope="col">Request ID</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredTechnicalLogs.map((log) => (
-                        <tr key={log.id}>
-                          <td
-                            style={{
-                              fontFamily: 'var(--admin-mono)',
-                              fontSize: '11.5px',
-                              whiteSpace: 'nowrap',
-                              color: 'var(--admin-secondary-ink)',
-                            }}
-                          >
-                            <time dateTime={log.createdAt} title={`UTC: ${log.createdAt}`}>
-                              {formatUtcToVn(log.createdAt)}
-                            </time>
-                          </td>
-                          <td>
-                            <AdminStatusPill tone={getTechnicalLevelTone(log.level)} dot mono>
-                              {log.level}
-                            </AdminStatusPill>
-                          </td>
-                          <td
-                            style={{
-                              fontFamily: 'var(--admin-mono)',
-                              fontSize: '11.5px',
-                              fontWeight: 600,
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {log.module}
-                          </td>
-                          <td
-                            style={{
-                              fontFamily: 'var(--admin-mono)',
-                              fontSize: '12px',
-                              lineHeight: 1.5,
-                              color: 'var(--dash-ink)',
-                            }}
-                          >
-                            {log.message}
-                          </td>
-                          <td
-                            style={{
-                              fontFamily: 'var(--admin-mono)',
-                              fontSize: '11.5px',
-                              whiteSpace: 'nowrap',
-                              color: 'var(--admin-secondary-ink)',
-                            }}
-                          >
-                            {log.requestId}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+              </>
+            )}
           </section>
         )}
 
         <AuditDetailDrawer
           entry={selectedEntry}
-          onClose={() => setSelectedEntryId(null)}
+          onClose={handleCloseDrawer}
           onFilterCorrelation={handleFilterCorrelation}
         />
       </div>

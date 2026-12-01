@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import {
+  AlertCircle,
   AlertTriangle,
   BarChart3,
   CheckCircle2,
@@ -7,9 +10,15 @@ import {
   Eye,
   FileCheck2,
   GraduationCap,
+  Info,
+  RefreshCw,
   Table2,
   TrendingUp,
 } from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth';
+import { useIsDemoMode } from '@/components/BackendStatusBanner';
+import type { ApiErrorResponse } from '@/types/api';
+import { adminReportKeys, adminReportsApi } from '../api/adminReportsApi';
 import {
   AdminKpiStrip,
   AdminStatusPill,
@@ -17,7 +26,10 @@ import {
   type AdminStatusPillProps,
 } from './AdminEditorialPrimitives';
 import { useAdminMockStore } from '../store/adminMockStore';
-import type { AdminClassAssessmentCompletion } from '../types/admin';
+import type {
+  AdminClassAnalyticsSnapshot,
+  AdminClassAssessmentCompletion,
+} from '../types/admin';
 import { formatUtcToVn, formatVnDateOnly } from '../utils/adminFormatters';
 import '../styles/admin-editorial.css';
 import '../../dashboard/styles/role-dashboard.css';
@@ -31,6 +43,19 @@ export interface AdminClassAnalyticsPanelProps {
 }
 
 type DistributionViewMode = 'chart' | 'table';
+
+function getAnalyticsErrorMessage(error: unknown): string {
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    return (
+      error.response?.data?.message ||
+      error.message ||
+      'Unable to load read-only classroom analytics.'
+    );
+  }
+  return error instanceof Error
+    ? error.message
+    : 'Unable to load read-only classroom analytics.';
+}
 
 function assessmentTypeTone(
   type: AdminClassAssessmentCompletion['type'],
@@ -54,19 +79,31 @@ export function AdminClassAnalyticsPanel({
   teacherName,
   studentCount,
 }: AdminClassAnalyticsPanelProps) {
+  const isDemoMode = useIsDemoMode();
+  const { user } = useAuth();
   const { getClassAnalyticsSnapshot } = useAdminMockStore();
   const [distributionView, setDistributionView] = useState<DistributionViewMode>('chart');
   const [activeBucketIndex, setActiveBucketIndex] = useState<number | null>(null);
 
-  const snapshot = useMemo(
+  const liveAnalyticsQuery = useQuery({
+    queryKey: adminReportKeys.classAnalytics(classroomId),
+    queryFn: ({ signal }) => adminReportsApi.getClassAnalytics(classroomId, signal),
+    enabled: !isDemoMode && Boolean(classroomId) && user?.role === 'ADMIN',
+    retry: 1,
+  });
+
+  const demoSnapshot = useMemo(
     () =>
-      getClassAnalyticsSnapshot(classroomId, {
-        classroomName,
-        classroomCode,
-        teacherName,
-        studentCount,
-      }),
+      isDemoMode
+        ? getClassAnalyticsSnapshot(classroomId, {
+            classroomName,
+            classroomCode,
+            teacherName,
+            studentCount,
+          })
+        : null,
     [
+      isDemoMode,
       getClassAnalyticsSnapshot,
       classroomId,
       classroomName,
@@ -76,20 +113,40 @@ export function AdminClassAnalyticsPanel({
     ],
   );
 
+  const snapshot: AdminClassAnalyticsSnapshot | null = useMemo(() => {
+    if (isDemoMode) return demoSnapshot;
+    const live = liveAnalyticsQuery.data;
+    if (!live) return null;
+    return {
+      ...live,
+      classroomName: live.classroomName || classroomName || 'Classroom',
+      classroomCode:
+        live.classroomCode && live.classroomCode !== '—'
+          ? live.classroomCode
+          : classroomCode || '—',
+      teacherName:
+        live.teacherName && live.teacherName !== '—'
+          ? live.teacherName
+          : teacherName || '—',
+    };
+  }, [isDemoMode, demoSnapshot, liveAnalyticsQuery.data, classroomName, classroomCode, teacherName]);
+
   const maxBucketCount = useMemo(() => {
-    if (!snapshot.scoreDistribution.length) return 1;
+    if (!snapshot || !snapshot.scoreDistribution.length) return 1;
     return Math.max(1, ...snapshot.scoreDistribution.map((bucket) => bucket.count));
-  }, [snapshot.scoreDistribution]);
+  }, [snapshot]);
 
   const activeBucket =
+    snapshot &&
     activeBucketIndex !== null &&
     activeBucketIndex >= 0 &&
     activeBucketIndex < snapshot.scoreDistribution.length
       ? snapshot.scoreDistribution[activeBucketIndex]
       : null;
 
-  const kpiItems = useMemo<readonly AdminKpiItem[]>(
-    () => [
+  const kpiItems = useMemo<readonly AdminKpiItem[]>(() => {
+    if (!snapshot) return [];
+    return [
       {
         label: 'Completion Rate',
         value: `${snapshot.completionRate}%`,
@@ -116,9 +173,103 @@ export function AdminClassAnalyticsPanel({
         detail: 'Late submissions do not automatically deduct grade (SRS)',
         icon: <Clock size={15} aria-hidden="true" />,
       },
-    ],
-    [snapshot],
-  );
+    ];
+  }, [snapshot]);
+
+  // Live loading skeleton state
+  if (!isDemoMode && liveAnalyticsQuery.isLoading) {
+    return (
+      <section
+        aria-label="Read-only Admin Class Analytics"
+        className="admin-page"
+        style={{ padding: 0, background: 'transparent' }}
+      >
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#d6e2d1] bg-[#f4f8f1] px-4 py-3 text-[12.5px] text-[#315641]"
+        >
+          <div className="flex items-center gap-2.5">
+            <span
+              className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full border border-[#c8dcc0] bg-[#eaf0e5] text-[#315641]"
+              aria-hidden="true"
+            >
+              <Eye size={14} />
+            </span>
+            <p className="m-0 font-medium leading-snug">
+              Loading read-only Admin Class Analytics…
+            </p>
+          </div>
+          {classroomCode && (
+            <AdminStatusPill tone="sage" mono>
+              {classroomCode}
+            </AdminStatusPill>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+          {[0, 1, 2, 3].map((idx) => (
+            <div key={idx} className="admin-card space-y-3 p-4">
+              <div className="h-3 w-24 rounded bg-[#e7e7e5]" />
+              <div className="h-7 w-20 rounded bg-[#efefec]" />
+              <div className="h-3 w-36 rounded bg-[#efefec]" />
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2" aria-hidden="true">
+          <div className="admin-card space-y-3 p-5">
+            <div className="h-3 w-32 rounded bg-[#e7e7e5]" />
+            <div className="h-40 w-full rounded bg-[#f6f6f4]" />
+          </div>
+          <div className="admin-card space-y-3 p-5">
+            <div className="h-3 w-36 rounded bg-[#e7e7e5]" />
+            <div className="h-40 w-full rounded bg-[#f6f6f4]" />
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // Live error + retry state
+  if (!isDemoMode && liveAnalyticsQuery.isError && !snapshot) {
+    return (
+      <section
+        aria-label="Read-only Admin Class Analytics"
+        className="admin-page"
+        style={{ padding: 0, background: 'transparent' }}
+      >
+        <div
+          role="alert"
+          className="admin-card flex flex-col items-start gap-3 border-[#eed2d8] bg-[#fae9ec] p-5 text-[#8c2635]"
+        >
+          <div className="flex items-center gap-2 text-[14px] font-bold">
+            <AlertCircle size={16} aria-hidden="true" />
+            <span>Unable to load read-only class analytics</span>
+          </div>
+          <p className="m-0 text-[12.5px] leading-relaxed">
+            {getAnalyticsErrorMessage(liveAnalyticsQuery.error)}
+          </p>
+          <button
+            type="button"
+            className="admin-btn admin-btn-secondary"
+            onClick={() => {
+              void liveAnalyticsQuery.refetch();
+            }}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            <span>Retry</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!snapshot) {
+    return null;
+  }
+
+  const isEmptyClassroom = snapshot.studentCount === 0;
 
   return (
     <section
@@ -154,8 +305,41 @@ export function AdminClassAnalyticsPanel({
           >
             Updated {formatUtcToVn(snapshot.updatedAt)} UTC+7
           </span>
+          {!isDemoMode && (
+            <button
+              type="button"
+              className="admin-btn admin-btn-ghost"
+              style={{ minHeight: '26px', padding: '2px 8px', fontSize: '11px' }}
+              disabled={liveAnalyticsQuery.isFetching}
+              onClick={() => {
+                void liveAnalyticsQuery.refetch();
+              }}
+            >
+              <RefreshCw
+                size={12}
+                aria-hidden="true"
+                className={liveAnalyticsQuery.isFetching ? 'animate-spin' : undefined}
+              />
+              <span>Refresh</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Empty-Classroom Editorial Callout */}
+      {isEmptyClassroom && (
+        <aside
+          role="note"
+          className="flex items-center gap-2.5 rounded-[10px] border border-[#e7e7e5] bg-white px-4 py-3 text-[12.5px] text-[#60646a]"
+        >
+          <Info size={15} aria-hidden="true" className="flex-none text-[#315641]" />
+          <span>
+            <strong className="font-semibold text-[#222427]">{snapshot.classroomName}</strong>{' '}
+            currently has 0 active enrolled students. Completion percentages, score bands, and
+            at-risk indicators will populate automatically as learners join and submit coursework.
+          </span>
+        </aside>
+      )}
 
       {/* 4 Editorial KPI Cards */}
       <AdminKpiStrip items={kpiItems} columns={4} />
@@ -260,10 +444,14 @@ export function AdminClassAnalyticsPanel({
                   })}
                 </div>
               ) : (
-                <p className="role-empty-inline">No score distribution records available yet.</p>
+                <p className="role-empty-inline">
+                  {isEmptyClassroom
+                    ? 'No active students enrolled yet.'
+                    : 'No score distribution records available yet.'}
+                </p>
               )}
             </div>
-          ) : (
+          ) : snapshot.scoreDistribution.length > 0 ? (
             <div className="admin-table-wrap">
               <table className="admin-table">
                 <caption className="sr-only">
@@ -292,6 +480,15 @@ export function AdminClassAnalyticsPanel({
                   ))}
                 </tbody>
               </table>
+            </div>
+          ) : (
+            <div className="admin-empty-state">
+              <h3>No grade bands recorded</h3>
+              <p>
+                {isEmptyClassroom
+                  ? 'Score distribution bands appear once active students receive graded coursework.'
+                  : 'No evaluated student scores are available for this classroom yet.'}
+              </p>
             </div>
           )}
         </article>
@@ -460,10 +657,15 @@ export function AdminClassAnalyticsPanel({
           </div>
         ) : (
           <div className="admin-empty-state">
-            <h3>All enrolled students are on track</h3>
+            <h3>
+              {isEmptyClassroom
+                ? 'No enrolled students to evaluate'
+                : 'All enrolled students are on track'}
+            </h3>
             <p>
-              No students currently fall below completion or score thresholds in{' '}
-              {snapshot.classroomName}.
+              {isEmptyClassroom
+                ? `Enroll students into ${snapshot.classroomName} to monitor completion and intervention signals.`
+                : `No students currently fall below completion or score thresholds in ${snapshot.classroomName}.`}
             </p>
           </div>
         )}

@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Code2, Filter, ShieldCheck } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
+import { AlertCircle, Code2, Filter, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useIsDemoMode } from '@/components/BackendStatusBanner';
+import type { ApiErrorResponse } from '@/types/api';
+import { adminAuditApi, adminAuditKeys } from '../api/adminAuditApi';
 import type { AuditLogEntry } from '../types/admin';
 import {
   formatUtcToVn,
@@ -7,8 +12,18 @@ import {
 } from '../utils/adminFormatters';
 import { AdminSlideDrawer, AdminStatusPill } from './AdminEditorialPrimitives';
 
+export type AuditStateInput = Record<string, unknown> | string | null;
+
+export interface AuditDetailEntry extends Omit<AuditLogEntry, 'beforeState' | 'afterState'> {
+  actorUsername?: string | null;
+  beforeState: AuditStateInput;
+  afterState: AuditStateInput;
+  rawBeforeState?: string | null;
+  rawAfterState?: string | null;
+}
+
 export interface AuditDetailDrawerProps {
-  entry: AuditLogEntry | null;
+  entry: AuditDetailEntry | null;
   onClose: () => void;
   onFilterCorrelation?: (correlationId: string) => void;
 }
@@ -21,7 +36,19 @@ interface DiffLine {
   text: string;
 }
 
+type ResolvedState =
+  | { kind: 'empty' }
+  | { kind: 'record'; record: Record<string, unknown>; redactedCount: number }
+  | { kind: 'text'; text: string };
+
 const REDACTED_VALUE = '[REDACTED]';
+
+function getErrorMessage(error: unknown): string {
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    return error.response?.data?.message || error.message || 'Unable to load full audit record.';
+  }
+  return error instanceof Error ? error.message : 'Unable to load full audit record.';
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -90,6 +117,46 @@ function redactRecord(record: Record<string, unknown> | null): {
   };
 }
 
+function resolveStateInput(
+  state: AuditStateInput | undefined,
+  rawText?: string | null,
+): ResolvedState {
+  const tryParseString = (input: string): ResolvedState => {
+    const trimmed = input.trim();
+    if (!trimmed) return { kind: 'empty' };
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (isPlainRecord(parsed)) {
+        const redacted = redactRecord(parsed);
+        return redacted.sanitized
+          ? { kind: 'record', record: redacted.sanitized, redactedCount: redacted.redactedCount }
+          : { kind: 'empty' };
+      }
+      if (Array.isArray(parsed)) {
+        const redacted = redactSensitiveValue(parsed);
+        return { kind: 'text', text: JSON.stringify(redacted.sanitized, null, 2) };
+      }
+      return { kind: 'text', text: String(parsed) };
+    } catch {
+      return { kind: 'text', text: trimmed };
+    }
+  };
+
+  if (typeof rawText === 'string' && rawText.trim().length > 0) {
+    return tryParseString(rawText);
+  }
+  if (typeof state === 'string') {
+    return tryParseString(state);
+  }
+  if (isPlainRecord(state)) {
+    const redacted = redactRecord(state);
+    return redacted.sanitized
+      ? { kind: 'record', record: redacted.sanitized, redactedCount: redacted.redactedCount }
+      : { kind: 'empty' };
+  }
+  return { kind: 'empty' };
+}
+
 function formatFieldLines(key: string, value: unknown): string[] {
   const serialized = JSON.stringify(value, null, 2);
   if (serialized === undefined) return [`"${key}": null`];
@@ -98,7 +165,7 @@ function formatFieldLines(key: string, value: unknown): string[] {
   return [`"${key}": ${parts[0]}`, ...parts.slice(1).map((line) => `  ${line}`)];
 }
 
-function buildStateDiffLines(
+function buildRecordDiffLines(
   beforeState: Record<string, unknown> | null,
   afterState: Record<string, unknown> | null,
 ): DiffLine[] {
@@ -155,6 +222,71 @@ function buildStateDiffLines(
   return lines;
 }
 
+function stateToDisplayLines(state: ResolvedState): string[] {
+  if (state.kind === 'empty') return [];
+  if (state.kind === 'text') return state.text.split('\n');
+  return JSON.stringify(state.record, null, 2).split('\n');
+}
+
+function buildStateDiff(beforeState: ResolvedState, afterState: ResolvedState): {
+  lines: DiffLine[];
+  plainTransition: { before: string; after: string } | null;
+} {
+  if (beforeState.kind === 'empty' && afterState.kind === 'empty') {
+    return { lines: [], plainTransition: null };
+  }
+
+  if (
+    (beforeState.kind === 'record' || beforeState.kind === 'empty') &&
+    (afterState.kind === 'record' || afterState.kind === 'empty')
+  ) {
+    return {
+      lines: buildRecordDiffLines(
+        beforeState.kind === 'record' ? beforeState.record : null,
+        afterState.kind === 'record' ? afterState.record : null,
+      ),
+      plainTransition: null,
+    };
+  }
+
+  const beforeLines = stateToDisplayLines(beforeState);
+  const afterLines = stateToDisplayLines(afterState);
+  const beforeJoined = beforeLines.join('\n');
+  const afterJoined = afterLines.join('\n');
+
+  const lines: DiffLine[] = [];
+  let index = 0;
+
+  if (beforeLines.length > 0 && beforeJoined === afterJoined) {
+    for (const line of afterLines) {
+      lines.push({ id: `context-${index}`, kind: 'context', text: `  ${line}` });
+      index += 1;
+    }
+  } else {
+    for (const line of beforeLines) {
+      lines.push({ id: `removed-${index}`, kind: 'removed', text: `- ${line}` });
+      index += 1;
+    }
+    for (const line of afterLines) {
+      lines.push({ id: `added-${index}`, kind: 'added', text: `+ ${line}` });
+      index += 1;
+    }
+  }
+
+  const plainTransition =
+    beforeState.kind === 'text' &&
+    afterState.kind === 'text' &&
+    !beforeState.text.includes('\n') &&
+    !afterState.text.includes('\n') &&
+    beforeState.text.length <= 48 &&
+    afterState.text.length <= 48 &&
+    beforeState.text !== afterState.text
+      ? { before: beforeState.text, after: afterState.text }
+      : null;
+
+  return { lines, plainTransition };
+}
+
 function formatStructuredValue(value: unknown): string {
   if (value === null) return 'null';
   if (value === undefined) return '—';
@@ -175,69 +307,90 @@ export function AuditDetailDrawer({
   onClose,
   onFilterCorrelation,
 }: AuditDetailDrawerProps) {
+  const isDemoMode = useIsDemoMode();
   const [showRawJson, setShowRawJson] = useState(false);
+
+  const entryId = entry?.id ?? '';
+
+  const detailQuery = useQuery({
+    queryKey: adminAuditKeys.detail(entryId),
+    queryFn: ({ signal }) => adminAuditApi.detail(entryId, signal),
+    enabled: Boolean(!isDemoMode && entryId),
+    staleTime: 30_000,
+    retry: 1,
+  });
+
+  const activeEntry: AuditDetailEntry | null = !isDemoMode && detailQuery.data
+    ? detailQuery.data
+    : entry;
 
   useEffect(() => {
     setShowRawJson(false);
   }, [entry?.id]);
 
   const diffData = useMemo(() => {
-    if (!entry) {
-      return { lines: [] as DiffLine[], addedCount: 0, removedCount: 0 };
+    if (!activeEntry) {
+      return {
+        lines: [] as DiffLine[],
+        addedCount: 0,
+        removedCount: 0,
+        plainTransition: null as { before: string; after: string } | null,
+      };
     }
-    const cleanBefore = redactRecord(entry.beforeState).sanitized;
-    const cleanAfter = redactRecord(entry.afterState).sanitized;
-    const lines = buildStateDiffLines(cleanBefore, cleanAfter);
+    const resolvedBefore = resolveStateInput(activeEntry.beforeState, activeEntry.rawBeforeState);
+    const resolvedAfter = resolveStateInput(activeEntry.afterState, activeEntry.rawAfterState);
+    const { lines, plainTransition } = buildStateDiff(resolvedBefore, resolvedAfter);
     const addedCount = lines.filter((line) => line.kind === 'added').length;
     const removedCount = lines.filter((line) => line.kind === 'removed').length;
-    return { lines, addedCount, removedCount };
-  }, [entry]);
+    return { lines, addedCount, removedCount, plainTransition };
+  }, [activeEntry]);
 
   const metadataResult = useMemo(() => {
-    if (!entry) {
+    if (!activeEntry) {
       return { sanitized: {} as Record<string, unknown>, redactedCount: 0 };
     }
-    const result = redactRecord(entry.metadata);
+    const result = redactRecord(activeEntry.metadata ?? null);
     return {
       sanitized: result.sanitized ?? {},
       redactedCount: result.redactedCount,
     };
-  }, [entry]);
+  }, [activeEntry]);
 
   const metadataEntries = Object.entries(metadataResult.sanitized);
+  const correlationId = activeEntry?.correlationId?.trim() ?? '';
 
   return (
     <AdminSlideDrawer
-      open={Boolean(entry)}
+      open={Boolean(activeEntry)}
       onClose={onClose}
       width="lg"
-      eyebrow={entry ? `${entry.category} · ${entry.id}` : undefined}
+      eyebrow={activeEntry ? `${activeEntry.category} · ${activeEntry.id}` : undefined}
       headerBadge={
-        entry ? (
+        activeEntry ? (
           <AdminStatusPill
-            tone={entry.outcome === 'SUCCESS' ? 'sage' : 'crimson'}
+            tone={activeEntry.outcome === 'SUCCESS' ? 'sage' : 'crimson'}
             dot
             mono
           >
-            {entry.outcome}
+            {activeEntry.outcome}
           </AdminStatusPill>
         ) : undefined
       }
-      title={entry?.action ?? 'Audit Event'}
-      subtitle={entry ? `${entry.targetType} / ${entry.targetId}` : undefined}
+      title={activeEntry?.action ?? 'Audit Event'}
+      subtitle={activeEntry ? `${activeEntry.targetType} / ${activeEntry.targetId}` : undefined}
       footer={
         <>
-          {entry && onFilterCorrelation && (
+          {activeEntry && correlationId && onFilterCorrelation && (
             <button
               type="button"
               className="admin-btn admin-btn-secondary"
               onClick={() => {
-                onFilterCorrelation(entry.correlationId);
+                onFilterCorrelation(correlationId);
                 onClose();
               }}
             >
               <Filter size={14} aria-hidden="true" />
-              Filter Trace ({entry.correlationId})
+              Filter Trace ({correlationId})
             </button>
           )}
           <button type="button" className="admin-btn admin-btn-primary" onClick={onClose}>
@@ -246,8 +399,65 @@ export function AuditDetailDrawer({
         </>
       }
     >
-      {entry && (
+      {activeEntry && (
         <div style={{ display: 'grid', gap: '24px' }}>
+          {!isDemoMode && detailQuery.isFetching && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '8px 12px',
+                borderRadius: '8px',
+                border: '1px solid var(--dash-line)',
+                background: 'var(--admin-paper)',
+                fontSize: '12px',
+                color: 'var(--admin-secondary-ink)',
+              }}
+            >
+              <RefreshCw size={13} aria-hidden="true" className="animate-spin" />
+              <span>Refreshing full audit record from backend…</span>
+            </div>
+          )}
+
+          {!isDemoMode && detailQuery.isError && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                padding: '10px 12px',
+                borderRadius: '8px',
+                border: '1px solid #eed2d8',
+                background: '#fae9ec',
+                fontSize: '12px',
+                color: '#8c2635',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>
+                  Showing cached list summary ({getErrorMessage(detailQuery.error)})
+                </span>
+              </span>
+              <button
+                type="button"
+                className="admin-btn admin-btn-secondary"
+                style={{ minHeight: '26px', padding: '2px 8px', fontSize: '11.5px' }}
+                onClick={() => {
+                  void detailQuery.refetch();
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* 1. Summary Grid */}
           <section aria-labelledby="audit-summary-heading">
             <h3
@@ -261,11 +471,16 @@ export function AuditDetailDrawer({
               <div className="admin-detail-item">
                 <dt>Actor</dt>
                 <dd style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                  {activeEntry.actorUsername && activeEntry.actorUsername !== activeEntry.actorId && (
+                    <span style={{ fontWeight: 600, fontSize: '12.5px', color: 'var(--dash-ink)' }}>
+                      @{activeEntry.actorUsername}
+                    </span>
+                  )}
                   <span style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>
-                    {entry.actorId}
+                    {activeEntry.actorId}
                   </span>
-                  <AdminStatusPill tone={getActorRoleTone(entry.actorRole)} mono>
-                    {entry.actorRole}
+                  <AdminStatusPill tone={getActorRoleTone(activeEntry.actorRole)} mono>
+                    {activeEntry.actorRole}
                   </AdminStatusPill>
                 </dd>
               </div>
@@ -273,15 +488,15 @@ export function AuditDetailDrawer({
               <div className="admin-detail-item">
                 <dt>Target</dt>
                 <dd style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>
-                  {entry.targetType} / {entry.targetId}
+                  {activeEntry.targetType} / {activeEntry.targetId}
                 </dd>
               </div>
 
-              {entry.classroomId && (
+              {activeEntry.classroomId && (
                 <div className="admin-detail-item">
                   <dt>Classroom ID</dt>
                   <dd style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>
-                    {entry.classroomId}
+                    {activeEntry.classroomId}
                   </dd>
                 </div>
               )}
@@ -289,8 +504,8 @@ export function AuditDetailDrawer({
               <div className="admin-detail-item">
                 <dt>Timestamp (UTC+7)</dt>
                 <dd>
-                  <time dateTime={entry.createdAt} title={`UTC: ${entry.createdAt}`}>
-                    {formatUtcToVn(entry.createdAt)}
+                  <time dateTime={activeEntry.createdAt} title={`UTC: ${activeEntry.createdAt}`}>
+                    {formatUtcToVn(activeEntry.createdAt)}
                   </time>
                   <div
                     style={{
@@ -301,7 +516,7 @@ export function AuditDetailDrawer({
                       fontWeight: 500,
                     }}
                   >
-                    UTC: {entry.createdAt}
+                    UTC: {activeEntry.createdAt || '—'}
                   </div>
                 </dd>
               </div>
@@ -309,29 +524,35 @@ export function AuditDetailDrawer({
               <div className="admin-detail-item">
                 <dt>Correlation ID</dt>
                 <dd>
-                  {onFilterCorrelation ? (
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-ghost"
-                      style={{
-                        minHeight: '24px',
-                        padding: '2px 7px',
-                        fontFamily: 'var(--admin-mono)',
-                        fontSize: '11px',
-                        border: '1px solid var(--dash-line)',
-                        background: 'var(--admin-paper)',
-                      }}
-                      onClick={() => {
-                        onFilterCorrelation(entry.correlationId);
-                        onClose();
-                      }}
-                      title={`Filter Security Audit Log by ${entry.correlationId}`}
-                    >
-                      {entry.correlationId}
-                    </button>
+                  {correlationId ? (
+                    onFilterCorrelation ? (
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-ghost"
+                        style={{
+                          minHeight: '24px',
+                          padding: '2px 7px',
+                          fontFamily: 'var(--admin-mono)',
+                          fontSize: '11px',
+                          border: '1px solid var(--dash-line)',
+                          background: 'var(--admin-paper)',
+                        }}
+                        onClick={() => {
+                          onFilterCorrelation(correlationId);
+                          onClose();
+                        }}
+                        title={`Filter Security Audit Log by ${correlationId}`}
+                      >
+                        {correlationId}
+                      </button>
+                    ) : (
+                      <span style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>
+                        {correlationId}
+                      </span>
+                    )
                   ) : (
-                    <span style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>
-                      {entry.correlationId}
+                    <span style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px', color: 'var(--admin-secondary-ink)' }}>
+                      —
                     </span>
                   )}
                 </dd>
@@ -340,7 +561,7 @@ export function AuditDetailDrawer({
               <div className="admin-detail-item">
                 <dt>Client IP</dt>
                 <dd style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>
-                  {entry.clientIp || '—'}
+                  {activeEntry.clientIp || '—'}
                 </dd>
               </div>
 
@@ -354,14 +575,14 @@ export function AuditDetailDrawer({
                     color: 'var(--admin-secondary-ink)',
                   }}
                 >
-                  {entry.userAgent || '—'}
+                  {activeEntry.userAgent || '—'}
                 </dd>
               </div>
 
               <div className="admin-detail-item" style={{ gridColumn: '1 / -1' }}>
                 <dt>Reason</dt>
                 <dd style={{ fontWeight: 550, lineHeight: 1.5 }}>
-                  {entry.reason || '—'}
+                  {activeEntry.reason || '—'}
                 </dd>
               </div>
             </dl>
@@ -382,7 +603,12 @@ export function AuditDetailDrawer({
               <h3 id="audit-diff-heading" className="admin-eyebrow">
                 State Diff (Before → After)
               </h3>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                {diffData.plainTransition && (
+                  <AdminStatusPill tone="ink" mono>
+                    {diffData.plainTransition.before} → {diffData.plainTransition.after}
+                  </AdminStatusPill>
+                )}
                 {diffData.removedCount > 0 && (
                   <AdminStatusPill tone="crimson" mono>
                     -{diffData.removedCount} removed
