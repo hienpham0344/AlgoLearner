@@ -9,6 +9,12 @@ export function useGradebookDialog(onClose: () => void) {
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
+    const previousPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+    if (scrollbarWidth > 0) {
+      const computedPadding = Number.parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
+      document.body.style.paddingRight = `${computedPadding + scrollbarWidth}px`;
+    }
     document.body.style.overflow = 'hidden';
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
@@ -16,7 +22,7 @@ export function useGradebookDialog(onClose: () => void) {
       if (event.key !== 'Tab' || !panelRef.current) return;
       const focusable = [...panelRef.current.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
-      )].filter(element => element.offsetParent !== null);
+      )].filter(element => element.offsetParent !== null || element.getClientRects().length > 0);
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
@@ -27,7 +33,10 @@ export function useGradebookDialog(onClose: () => void) {
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
-      before?.focus();
+      document.body.style.paddingRight = previousPaddingRight;
+      if (before?.isConnected) {
+        before.focus();
+      }
     };
   }, []);
 

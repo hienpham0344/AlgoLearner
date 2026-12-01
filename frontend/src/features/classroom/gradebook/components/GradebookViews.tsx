@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown } from 'lucide-react';
 import { formatGrade, formatPercentage, gradeItemKey } from '../gradebookUtils';
 import { cellFor, gradePresentation, matrixColors, matrixScore, progressFor, type ColumnVisibility, type GradebookSelection } from '../workspaceModel';
@@ -27,7 +28,7 @@ function CellStatus({ cell }: { cell: TeacherGradeCell | null }) {
 
 function StudentButton({ row, onSelect }: { row: TeacherGradebookRow; onSelect: GradebookViewsProps['onSelect'] }) {
   return <button type="button" className="gb-student-button" onClick={() => onSelect({ kind: 'student', student: row.student })}
-    aria-label={`Inspect ${row.student.username}`}>
+    aria-label={`Inspect ${row.student.username}`} title={row.student.username}>
     <strong>{row.student.username}</strong>
   </button>;
 }
@@ -122,6 +123,21 @@ export function AcademicLedgerTable({ rows, items, columns, selection, onSelect 
 
 export function PerformanceMatrix({ rows, items, columns, selection, onSelect }: GradebookViewsProps) {
   const { ref, scroll, move } = useGridScroll();
+  const [tooltip, setTooltip] = useState<{ key: string; text: string; left: number; top: number } | null>(null);
+  useEffect(() => {
+    if (!tooltip) return;
+    const dismiss = () => setTooltip(null);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    return () => { window.removeEventListener('scroll', dismiss, true); window.removeEventListener('resize', dismiss); };
+  }, [tooltip]);
+  const showTooltip = (target: HTMLButtonElement, key: string, text: string) => {
+    const rect = target.getBoundingClientRect();
+    const halfWidth = Math.min(70, Math.max(32, text.length * 3.5 + 9));
+    setTooltip({ key, text,
+      left: Math.min(window.innerWidth - halfWidth - 8, Math.max(halfWidth + 8, rect.left + rect.width / 2)),
+      top: rect.top >= 42 ? rect.top - 36 : rect.bottom + 7 });
+  };
   return <>
     <div className="gb-matrix-intro"><p>Compare results across assessments. Shading uses each assessment’s own maximum score.</p>
       <div className="gb-matrix-legend" aria-label="Matrix scale"><span>0%</span><i /><i /><i /><i /><span>100%</span></div>
@@ -143,11 +159,18 @@ export function PerformanceMatrix({ rows, items, columns, selection, onSelect }:
             : formatPercentage(score);
           const selected = selection?.kind === 'assessment' && selection.student.studentId === row.student.studentId
             && gradeItemKey(selection.item.sourceType, selection.item.sourceId) === gradeItemKey(item.sourceType, item.sourceId);
+          const tooltipKey = `${row.student.studentId}:${gradeItemKey(item.sourceType, item.sourceId)}`;
+          const rawScore = score === null ? null : formatGrade(cell?.earnedPoints ?? null, cell?.possiblePoints ?? null);
           return <td key={gradeItemKey(item.sourceType, item.sourceId)} className="gb-col-assessment" data-selected={selected}>
             <button type="button" className="gb-matrix-button" data-state={cell?.status ?? 'MISSING'}
-              style={score === null ? undefined : matrixColors(score)} title={`${row.student.username} · ${item.title} · ${formatGrade(cell?.earnedPoints ?? null, cell?.possiblePoints ?? null)}`}
+              style={score === null ? undefined : matrixColors(score)}
               aria-label={`${row.student.username}, ${item.title}: ${value}${cell?.rejudgePending ? ', rejudge pending' : ''}`}
-              onClick={() => onSelect({ kind: 'assessment', student: row.student, item, cell })}>
+              aria-describedby={tooltip?.key === tooltipKey ? 'gb-matrix-tooltip' : undefined}
+              onPointerEnter={event => { if (rawScore !== null) showTooltip(event.currentTarget, tooltipKey, rawScore); }}
+              onPointerLeave={event => { if (document.activeElement !== event.currentTarget) setTooltip(null); }}
+              onFocus={event => { if (rawScore !== null) showTooltip(event.currentTarget, tooltipKey, rawScore); }}
+              onBlur={() => setTooltip(null)}
+              onClick={() => { setTooltip(null); onSelect({ kind: 'assessment', student: row.student, item, cell }); }}>
               <strong>{value}</strong>{cell?.rejudgePending && <small>Rejudge pending</small>}
             </button>
           </td>;
@@ -156,6 +179,8 @@ export function PerformanceMatrix({ rows, items, columns, selection, onSelect }:
     </div>
     <GridFooter scroll={scroll} move={move} />
     {columns.current || columns.final || columns.submissions || columns.late ? <p className="gb-matrix-note">Optional detail columns appear in Table view.</p> : null}
+    {tooltip && createPortal(<div id="gb-matrix-tooltip" role="tooltip" className="gb-matrix-tooltip"
+      style={{ left: tooltip.left, top: tooltip.top }}>{tooltip.text}</div>, document.body)}
   </>;
 }
 
@@ -178,7 +203,7 @@ export function GradebookMobileList({ rows, items, onSelect }: Pick<GradebookVie
           {items.map(item => <button type="button" key={gradeItemKey(item.sourceType, item.sourceId)}
             onClick={() => onSelect({ kind: 'assessment', student: row.student, item, cell: cellFor(row, item) })}>
             <span><strong>{item.title}</strong><small>{item.sourceType === 'QUIZ' ? 'Quiz' : 'Assignment'}</small></span>
-            <CellStatus cell={cellFor(row, item)} />
+            <span className="gb-mobile-result"><CellStatus cell={cellFor(row, item)} /></span>
           </button>)}
           {items.length === 0 && <p>No matching assessments.</p>}
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Search, Settings2 } from 'lucide-react';
@@ -105,47 +105,65 @@ export function TeacherGradebookWorkspace() {
   const visibleOptions = options.filter(item => (sourceFilter === 'ALL' || item.sourceType === sourceFilter)
     && item.title.toLowerCase().includes(itemSearch.trim().toLowerCase()));
   const rosterRows = roster.data?.items || [];
-  const studentCount = summary.data?.students ?? roster.data?.pagination.totalElements;
   const totalCells = summary.data ? summary.data.students * summary.data.items : 0;
   const completion = totalCells > 0 && summary.data ? summary.data.completedCells / totalCells * 100 : null;
   const isArchived = classroom.data?.status === 'ARCHIVED';
   const persona = { id: user?.id || '', username: user?.username || '', email: user?.email || '',
     fullName: user?.fullName || user?.username || 'Teacher', role: 'TEACHER' as const };
-  const method = scheme.data?.mode === 'WEIGHTED' ? 'Weighted' : scheme.data?.mode === 'RAW' ? 'Raw total' : 'No scheme applied';
   const resetFilters = () => { setSearchInput(''); setSearch(''); setPage(0); setSourceFilter('ALL'); setItemSearch(''); };
   const activeFilters = Boolean(searchInput || itemSearch || sourceFilter !== 'ALL');
+  const handleViewKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next: GradebookView = event.key === 'Home' ? 'table' : event.key === 'End' ? 'matrix'
+      : view === 'table' ? 'matrix' : 'table';
+    setView(next);
+    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-view="${next}"]`)?.focus();
+  };
 
   return <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Gradebook" className="gb-workspace">
     <div className="gb-page">
       <Link className="gb-back" to={`/teacher/classrooms/${encodeURIComponent(classId)}`}><ArrowLeft size={15} /> Back to classroom</Link>
-      <header className="gb-hero">
-        <div><p className="gb-class-context">{classroom.data?.name || 'Classroom'}</p><h1>Gradebook</h1>
-          <p className="gb-hero-description">Class performance and assessment results</p>
-          <div className="gb-hero-meta"><span>{studentCount ?? '—'} {studentCount === 1 ? 'student' : 'students'}</span><span>{method}</span>
-            {scheme.data?.revisionNumber && <span>Revision {scheme.data.revisionNumber}</span>}</div>
-        </div>
+      <div className="gb-overview">
+        <header className="gb-hero">
+          <div><p className="gb-class-context">{classroom.data?.name || 'Classroom'}</p><h1>Gradebook<span className="gb-title-period">.</span></h1>
+            {summary.data && <div className="gb-hero-meta"><span>{summary.data.items} {summary.data.items === 1 ? 'assessment' : 'assessments'}</span></div>}
+          </div>
+        </header>
+        <section className="gb-summary" aria-label="Class gradebook summary">
+          <div className="gb-summary-average"><span>Class average</span><strong>{formatPercentage(summary.data?.averageCurrentPercentage ?? null)}</strong>
+            <small>Mean of calculated current grades</small></div>
+          <div className="gb-summary-completion"><span>Completion</span><strong>{formatPercentage(completion)}</strong>
+            {completion !== null && <span className="gb-summary-progress" role="progressbar" aria-label="Class assessment completion"
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(completion)}><i style={{ width: `${completion}%` }} /></span>}
+            <small className="gb-summary-detail">{summary.data ? `${summary.data.completedCells} of ${totalCells} student × assessment cells` : 'Across the class'}</small>
+            <small className="gb-summary-mobile-detail">{summary.data ? `${summary.data.completedCells} / ${totalCells} cells` : 'Across the class'}</small></div>
+          <div className="gb-summary-late"><span>Late submissions</span><strong>{summary.data?.lateSubmissions ?? '—'}</strong>
+            <small>{summary.data ? `${summary.data.submissions} official submissions` : 'Official submissions only'}</small></div>
+        </section>
         <div className="gb-hero-actions">
           <button className="gb-action-secondary" type="button" disabled={!scheme.data || isArchived} onClick={() => setSchemeOpen(true)}><Settings2 size={15} /> Settings</button>
-          <div className="gb-export"><GradebookPopover label="Export" icon={<Download size={15} />} align="end">
+          <div className="gb-export"><GradebookPopover label="Export" icon={<Download size={15} />} align="end" className="gb-export-trigger">
             <button type="button" role="menuitem" data-close-popover disabled={exportMutation.isPending} onClick={() => exportMutation.mutate('csv')}>Download CSV</button>
             <button type="button" role="menuitem" data-close-popover disabled={exportMutation.isPending} onClick={() => exportMutation.mutate('xlsx')}>Download Excel</button>
           </GradebookPopover></div>
         </div>
-      </header>
+      </div>
       {isArchived && <p className="gb-notice" role="status">This class is archived. Grades remain available to read and export; scheme changes are disabled.</p>}
       {classroom.isError && <p className="gb-error" role="alert">{classroomError(classroom.error)} <button type="button" onClick={() => void classroom.refetch()}>Retry</button></p>}
       {exportError && <p className="gb-error" role="alert">{exportError} <button type="button" onClick={() => setExportError('')}>Dismiss</button></p>}
 
-      <section className="gb-summary" aria-label="Class gradebook summary">
-        <div><span>Class average</span><strong>{formatPercentage(summary.data?.averageCurrentPercentage ?? null)}</strong><small>Mean of calculated current grades</small></div>
-        <div><span>Completion</span><strong>{formatPercentage(completion)}</strong><small>{summary.data ? `${summary.data.completedCells} of ${totalCells} student × assessment cells` : 'Across the class'}</small></div>
-        <div><span>Late submissions</span><strong>{summary.data?.lateSubmissions ?? '—'}</strong><small>{summary.data ? `${summary.data.submissions} official submissions` : 'Official submissions only'}</small></div>
-      </section>
       {summary.isError && <p className="gb-inline-error" role="alert">Class statistics could not be loaded. <button type="button" onClick={() => void summary.refetch()}>Retry</button></p>}
 
-      <section className="gb-ledger" aria-labelledby="gb-ledger-title">
-        <div className="gb-ledger-head"><div><h2 id="gb-ledger-title">Student performance</h2><p>Grades and progress across class assessments</p></div>
-          <span className="gb-row-count">{roster.data?.pagination.totalElements ?? '—'} matching</span></div>
+      <div className="gb-workbook-tabs" role="tablist" aria-label="Gradebook views">
+        <button id="gb-tab-table" type="button" role="tab" data-view="table" aria-selected={view === 'table'}
+          aria-controls="gb-workbook-panel" tabIndex={view === 'table' ? 0 : -1} onClick={() => setView('table')} onKeyDown={handleViewKeyDown}>Grade table</button>
+        <button id="gb-tab-matrix" type="button" role="tab" data-view="matrix" aria-selected={view === 'matrix'}
+          aria-controls="gb-workbook-panel" tabIndex={view === 'matrix' ? 0 : -1} onClick={() => setView('matrix')} onKeyDown={handleViewKeyDown}>Performance matrix</button>
+      </div>
+      <section className="gb-ledger" id="gb-workbook-panel" role="tabpanel" aria-labelledby={`gb-tab-${view}`}>
+        <div className="gb-ledger-head"><h2 id="gb-ledger-title">Student performance</h2>
+          <span className="gb-row-count">{roster.data?.pagination.totalElements ?? '—'} {activeFilters ? 'matching' : roster.data?.pagination.totalElements === 1 ? 'student' : 'students'}</span></div>
         <div className="gb-toolbar">
           <label className="gb-roster-search"><Search size={15} aria-hidden="true" /><span className="sr-only">Search students in this class</span>
             <input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder="Search students" /></label>
@@ -157,17 +175,16 @@ export function TeacherGradebookWorkspace() {
             </GradebookPopover>
             <label className="gb-item-search"><span className="sr-only">Search assessment columns</span>
               <input value={itemSearch} onChange={event => setItemSearch(event.target.value)} placeholder="Find assessment" /></label>
-            <GradebookPopover label="Columns" icon={<Columns3 size={15} />} align="end" className="gb-columns-trigger">
-              <p className="gb-popover-heading">Visible columns</p><p className="gb-popover-caption">Student, Grade and Progress are always shown.</p>
+            <GradebookPopover label="Columns" icon={<Columns3 size={15} />} align="end" className="gb-columns-trigger" width={288}>
+              <p className="gb-popover-heading">Visible columns</p>
+              <p className="gb-popover-group-label">Required columns</p>
+              <div className="gb-required-columns" role="presentation"><span>Student</span><span>Grade</span><span>Progress</span></div>
+              <p className="gb-popover-group-label">Additional columns</p>
               {columnOptions.map(option => <button type="button" role="menuitemcheckbox" aria-checked={columns[option.id]} key={option.id}
                 onClick={() => updateColumns({ ...columns, [option.id]: !columns[option.id] })}>
                 <span className="gb-column-check">{columns[option.id] && <Check size={13} />}</span>{option.label}</button>)}
               <button type="button" role="menuitem" className="gb-popover-reset" onClick={() => updateColumns({ ...DEFAULT_COLUMNS })}>Reset columns</button>
             </GradebookPopover>
-            <div className="gb-view-switch" role="group" aria-label="Gradebook view">
-              <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>Table</button>
-              <button type="button" aria-pressed={view === 'matrix'} onClick={() => setView('matrix')}>Matrix</button>
-            </div>
           </div>
         </div>
         {activeFilters && <div className="gb-active-filters"><span>Filtering {searchInput ? 'students' : 'assessments'}</span>
@@ -184,21 +201,21 @@ export function TeacherGradebookWorkspace() {
           {options.length === 0 && <p className="gb-inline-state">No assessments in this class yet. Student records remain available.</p>}
           {options.length > 0 && visibleOptions.length === 0 && <div className="gb-inline-state">No assessments match this filter.
             <button type="button" onClick={() => { setItemSearch(''); setSourceFilter('ALL'); }}>Show all assessments</button></div>}
-          <div className="gb-desktop-view">{view === 'table'
+          <div className="gb-desktop-view" data-view={view}>{view === 'table'
             ? <AcademicLedgerTable rows={rosterRows} items={visibleOptions} columns={columns} selection={selection} onSelect={setSelection} />
             : <PerformanceMatrix rows={rosterRows} items={visibleOptions} columns={columns} selection={selection} onSelect={setSelection} />}</div>
-          <GradebookMobileList rows={rosterRows} items={visibleOptions} onSelect={setSelection} />
+          {view === 'table' && <GradebookMobileList rows={rosterRows} items={visibleOptions} onSelect={setSelection} />}
         </>}
         {roster.data && roster.data.pagination.totalPages > 1 && <nav className="gb-pagination" aria-label="Gradebook pages">
           <button type="button" disabled={page === 0} onClick={() => setPage(value => value - 1)} aria-label="Previous gradebook page"><ChevronLeft size={17} /></button>
           <span>Page {page + 1} of {roster.data.pagination.totalPages}</span>
           <button type="button" disabled={roster.data.pagination.isLast} onClick={() => setPage(value => value + 1)} aria-label="Next gradebook page"><ChevronRight size={17} /></button>
         </nav>}
+        <div className="gb-footer-note"><span>Showing {rosterRows.length} of {roster.data?.pagination.totalElements ?? '—'} students</span>
+          <Link to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments`}>Manage assignments</Link></div>
       </section>
-      <div className="gb-footer-note"><span>Showing {rosterRows.length} of {roster.data?.pagination.totalElements ?? '—'} students · Grade totals come from the class scheme.</span>
-        <Link to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments`}>Manage assignments</Link></div>
     </div>
-    {selection && <GradebookInspector key={`${selection.kind}-${selection.student.studentId}-${selection.kind === 'assessment' ? gradeItemKey(selection.item.sourceType, selection.item.sourceId) : ''}`}
+    {selection && <GradebookInspector key="gradebook-inspector"
       classId={classId} selection={selection} options={options} scheme={scheme.data ?? null} onClose={() => setSelection(null)} onSelect={setSelection} />}
     {schemeOpen && scheme.data && <SchemeEditor classId={classId} scheme={scheme.data} options={options} onClose={() => setSchemeOpen(false)}
       onReload={() => { void scheme.refetch(); setSchemeOpen(false); }} />}

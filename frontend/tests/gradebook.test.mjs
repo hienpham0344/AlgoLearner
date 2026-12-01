@@ -51,3 +51,29 @@ test('gradebook client uses scoped, paginated backend contracts and binary expor
   assert.equal(await blob.text(), 'student,grade\nalpha,80\n');
   assert.deepEqual(gradebookKeys.roster('class-1', 2, 'alpha'), ['gradebook', 'class-1', 'roster', 2, 'alpha']);
 });
+
+test('workspaceModel helpers format inspector scores, weights, and statuses accurately', async () => {
+  const compiled = await build({
+    entryPoints: ['./src/features/classroom/gradebook/workspaceModel.ts'],
+    bundle: true, platform: 'node', format: 'esm', write: false,
+  });
+  const model = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+
+  assert.deepEqual(model.splitFormattedGrade(7.5, 10), { earned: '7.5', possible: '10' });
+  assert.deepEqual(model.splitFormattedGrade(0, 10), { earned: '0', possible: '10' });
+  assert.deepEqual(model.splitFormattedGrade(null, 10), { earned: '—', possible: null });
+  assert.deepEqual(model.splitFormattedGrade(8, null), { earned: '8', possible: '—' });
+
+  assert.equal(model.formatWeightPercent(40), '40%');
+  assert.equal(model.formatWeightPercent(33.3333), '33.3333%');
+  assert.equal(model.formatWeightPercent(null), null);
+
+  assert.equal(model.formatGradeStatusLabel('GRADED'), 'Graded');
+  assert.equal(model.formatGradeStatusLabel('PENDING'), 'Pending');
+  assert.equal(model.formatGradeStatusLabel('NOT_SUBMITTED'), 'Not submitted');
+  assert.equal(model.formatGradeStatusLabel('UNGRADED'), 'Ungraded');
+  assert.equal(model.formatGradeStatusLabel(null), 'Not available');
+
+  assert.equal(model.formatAttemptStatusLabel('SUBMITTED'), 'Submitted');
+  assert.equal(model.formatAttemptStatusLabel('TIMED_OUT'), 'Timed out');
+});

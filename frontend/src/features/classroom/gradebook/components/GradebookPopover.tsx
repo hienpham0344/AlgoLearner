@@ -7,9 +7,10 @@ interface GradebookPopoverProps {
   icon?: ReactNode;
   align?: 'start' | 'end';
   className?: string;
+  width?: number;
 }
 
-export function GradebookPopover({ label, children, icon, align = 'start', className = '' }: GradebookPopoverProps) {
+export function GradebookPopover({ label, children, icon, align = 'start', className = '', width: preferredWidth = 260 }: GradebookPopoverProps) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 240 });
   const panelId = useId();
@@ -26,7 +27,7 @@ export function GradebookPopover({ label, children, icon, align = 'start', class
     const place = () => {
       const anchor = triggerRef.current?.getBoundingClientRect();
       if (!anchor) return;
-      const width = Math.min(260, window.innerWidth - 24);
+      const width = Math.min(preferredWidth, window.innerWidth - 24);
       const preferredLeft = align === 'end' ? anchor.right - width : anchor.left;
       const height = panelRef.current?.offsetHeight ?? 0;
       const below = anchor.bottom + 6;
@@ -40,7 +41,7 @@ export function GradebookPopover({ label, children, icon, align = 'start', class
     window.addEventListener('scroll', place, true);
     requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('button, input')?.focus());
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
-  }, [open, align]);
+  }, [open, align, preferredWidth]);
 
   useEffect(() => {
     if (!open) return;
