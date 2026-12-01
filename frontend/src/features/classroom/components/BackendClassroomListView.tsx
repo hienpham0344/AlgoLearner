@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BookOpen, CheckCircle2, Clock, Plus, Search } from 'lucide-react';
 import type { PaginatedData } from '@/types/api';
+import { notificationHref } from '@/features/notification/notificationLinks';
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import { Button } from '@/components/ui/Button';
 import { classroomError, type ClassroomRecord, type InvitationNotificationRecord } from '../api/classroomApi';
@@ -11,6 +12,7 @@ import { JoinClassroomModal } from './JoinClassroomModal';
 import { ClassroomCardSkeleton, ClassroomCardView } from './ClassroomCardView';
 import { ClassroomPageHeader } from './ClassroomPageHeader';
 import { ClassroomStatsGrid, type StatCardItem } from './ClassroomStatsGrid';
+import './classroom-notifications.css';
 
 type StatusFilter = 'ALL' | 'ACTIVE' | 'ARCHIVED';
 
@@ -39,6 +41,7 @@ interface BackendClassroomListViewProps {
   ) => void;
   onJoinByCode: (classCode: string, onJoined?: () => void) => void;
   onMarkNotificationRead: (notificationId: string) => void;
+  markingNotificationId?: string;
   onAcceptInvitation: (invitationId: string, classroomId: string | null) => void;
   onDeclineInvitation: (invitationId: string) => void;
   onClearFeedback: () => void;
@@ -106,6 +109,7 @@ export function BackendClassroomListView({
   onCreateClassroom,
   onJoinByCode,
   onMarkNotificationRead,
+  markingNotificationId,
   onAcceptInvitation,
   onDeclineInvitation,
   onClearFeedback,
@@ -237,7 +241,31 @@ export function BackendClassroomListView({
                 { id: 'ALL', label: role === 'STUDENT' ? 'Enrolled Classes' : 'All Classes', count: items.length },
                 { id: 'ACTIVE', label: 'Active', count: activeCount },
                 { id: 'ARCHIVED', label: 'Archived', count: archivedCount },
-              ] as const).map(tabItem => <button key={tabItem.id} type="button" role="tab" aria-selected={statusFilter === tabItem.id} data-active={statusFilter === tabItem.id} onClick={() => setStatusFilter(tabItem.id)} className="classroom-tab-btn">{tabItem.label} ({listData ? tabItem.count : <span className="loading-bone inline-block! w-2 h-[1em]! align-middle" aria-hidden="true" />})</button>)}
+              ] as const).map((tabItem, index, listTabs) => (
+                <button
+                  key={tabItem.id}
+                  type="button"
+                  role="tab"
+                  tabIndex={statusFilter === tabItem.id ? 0 : -1}
+                  aria-selected={statusFilter === tabItem.id}
+                  data-active={statusFilter === tabItem.id}
+                  onClick={() => setStatusFilter(tabItem.id)}
+                  onKeyDown={event => {
+                    let nextIndex: number | null = null;
+                    if (event.key === 'ArrowRight') nextIndex = (index + 1) % listTabs.length;
+                    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + listTabs.length) % listTabs.length;
+                    else if (event.key === 'Home') nextIndex = 0;
+                    else if (event.key === 'End') nextIndex = listTabs.length - 1;
+                    if (nextIndex === null) return;
+                    event.preventDefault();
+                    setStatusFilter(listTabs[nextIndex].id);
+                    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
+                  }}
+                  className="classroom-tab-btn"
+                >
+                  {tabItem.label} ({listData ? tabItem.count : <span className="loading-bone inline-block! w-2 h-[1em]! align-middle" aria-hidden="true" />})
+                </button>
+              ))}
             </div>
             <div className="classroom-search-box">
               <Search size={14} className="classroom-search-icon" aria-hidden="true" />
@@ -326,14 +354,14 @@ export function BackendClassroomListView({
           {notificationsPending && !notificationsData && (
             <div role="status">
               <span className="sr-only">Loading notifications…</span>
-              <ul className="divide-y divide-[#EAEAEA]" aria-busy="true" aria-hidden="true">
-                {[0, 1, 2].map(row => <li key={row} className="flex flex-col justify-between gap-3 py-3.5 text-xs sm:flex-row sm:items-center">
-                  <div className="space-y-1 min-w-0">
-                    <strong className="font-semibold text-[#111111]"><LoadingValue width="24ch" /></strong>
-                    <p className="text-[#787774]"><LoadingValue width="32ch" /></p>
-                    <p className="font-mono text-[11px] text-[#787774]">Status: <LoadingValue width="8ch" /> · Expires: <LoadingValue width="15ch" /></p>
+              <ul className="classroom-notification-list" aria-busy="true" aria-hidden="true">
+                {[0, 1, 2].map(row => <li key={row} className="classroom-notification-item">
+                  <span className="classroom-notification-indicator" />
+                  <div className="classroom-notification-copy">
+                    <strong className="classroom-notification-title"><LoadingValue width="24ch" /></strong>
+                    <p className="classroom-notification-message"><LoadingValue width="32ch" /></p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2"><LoadingValue width="18ch" /></div>
+                  <div className="classroom-notification-actions"><LoadingValue width="18ch" /></div>
                 </li>)}
               </ul>
             </div>
@@ -348,17 +376,21 @@ export function BackendClassroomListView({
               {notificationsData.items.length === 0 && (
                 <p className="pt-4 text-xs text-[#787774]">No notifications yet.</p>
               )}
-              <ul className="divide-y divide-[#EAEAEA]">
+              <ul className="classroom-notification-list" aria-label="Classroom notifications">
                 {notificationsData.items.map(item => (
                   <li
                     key={item.id}
-                    className="flex flex-col justify-between gap-3 py-3.5 text-xs sm:flex-row sm:items-center"
+                    className="classroom-notification-item"
+                    data-unread={!item.readAt}
+                    data-notification-id={item.id}
                   >
-                    <div className="space-y-1">
-                      <strong className="font-semibold text-[#111111]">
+                    <span className="classroom-notification-indicator" aria-hidden="true" />
+                    <div className="classroom-notification-copy">
+                      <span className="sr-only">{item.readAt ? 'Read notification: ' : 'Unread notification: '}</span>
+                      <strong className="classroom-notification-title">
                         {item.title ?? item.classroomName}
                       </strong>
-                      {item.message && <p className="text-[#787774]">{item.message}</p>}
+                      {item.message && <p className="classroom-notification-message">{item.message}</p>}
                       {item.expiresAt && (
                         <p className="font-mono text-[11px] text-[#787774]">
                           Status: {item.status} · Expires:{' '}
@@ -374,13 +406,13 @@ export function BackendClassroomListView({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!item.readAt && (
+                    <div className="classroom-notification-actions">
+                      {item.readAt ? <span className="classroom-notification-read-label">Read</span> : (
                         <button
                           type="button"
-                          disabled={pending}
+                          disabled={markingNotificationId === item.id}
                           onClick={() => onMarkNotificationRead(item.id)}
-                          className="text-xs font-medium text-[#787774] underline underline-offset-2 hover:text-[#111111]"
+                          className="classroom-notification-mark"
                         >
                           Mark as read
                         </button>
@@ -407,7 +439,7 @@ export function BackendClassroomListView({
                       )}
                       {item.type !== 'CLASS_INVITATION' && item.actionUrl && (
                         <Link
-                          to={item.actionUrl}
+                          to={notificationHref(item.actionUrl, role)}
                           className="text-xs font-medium text-[#111111] underline underline-offset-2"
                         >
                           View details

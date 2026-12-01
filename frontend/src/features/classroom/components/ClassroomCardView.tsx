@@ -15,7 +15,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Skeleton } from '@/components/ui/LoadingScreen';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 
 interface ClassroomCardLayoutProps {
   titleId?: string;
@@ -52,14 +52,14 @@ export function ClassroomCardSkeleton({ showClassCode = false, isEnrolled = fals
       loading
       header={<>
         <div className="flex items-center gap-1.5 flex-wrap">
-          <Skeleton className="!h-[20px] w-16" />
-          <Skeleton className="!h-[20px] w-24" />
+          <span className="inline-flex items-center text-[10.5px] font-bold px-2.5 py-0.5 rounded-md"><LoadingValue width="6ch" /></span>
+          <span className="inline-flex items-center text-[10.5px] font-medium px-2 py-0.5 rounded-md bg-white/80 text-slate-600 border border-slate-200/80"><LoadingValue width="8ch" /></span>
           {isEnrolled && <span className="inline-flex items-center text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-slate-900 text-white">Enrolled</span>}
         </div>
-        {showClassCode && <Skeleton className="!h-[23px] w-24 shrink-0" />}
+        {showClassCode && <span className="classroom-code-chip"><LoadingValue width="8ch" /><Copy size={11} className="text-slate-400" aria-hidden="true" /></span>}
       </>}
-      title={<span className="loading-bone block h-[1.35em]! w-3/4" aria-hidden="true" />}
-      description={<Skeleton className="!h-[1.55em] w-full" />}
+      title={<LoadingValue width="75%" />}
+      description={<LoadingValue width="100%" />}
       actions={<><span /> <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 px-3 py-1.5 rounded-lg bg-white/80 border border-slate-200/80 shadow-2xs"><span>Open Classroom</span><ArrowRight size={13} aria-hidden="true" /></span></>}
     />
   );

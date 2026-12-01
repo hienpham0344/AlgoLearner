@@ -1,10 +1,9 @@
-import { Skeleton } from '@/components/ui/LoadingScreen';
+import { LoadingValue, Skeleton } from '@/components/ui/LoadingScreen';
 
 /** Keeps the parent's font line box while only the value is pending. */
 export function ClassroomPendingText({ className = 'w-28' }: { className?: string }) {
-  return <span className={`relative inline-block align-middle ${className}`} aria-hidden="true">
-    <span className="invisible">—</span>
-    <Skeleton className="absolute inset-x-0 top-[.2em] h-[.7em]!" />
+  return <span className={`inline-block align-baseline max-w-full ${className}`} aria-hidden="true">
+    <LoadingValue width="100%" />
   </span>;
 }
 

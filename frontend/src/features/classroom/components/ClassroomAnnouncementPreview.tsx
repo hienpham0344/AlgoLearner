@@ -15,7 +15,8 @@ interface ClassroomAnnouncementPreviewProps {
 /** A noticeboard with the same presentation for API records and prototype data. */
 export function ClassroomAnnouncementPreview({ announcements, totalCount, loading, error, onViewAll, onOpen, mode = 'teacher' }: ClassroomAnnouncementPreviewProps) {
   const student = mode === 'student';
-  const count = totalCount ?? announcements.length;
+  const count = totalCount ?? (error ? undefined : announcements.length);
+  const showCount = !error || totalCount !== undefined;
   const items = announcements.slice(0, student ? 1 : 2);
   if (student && !loading && !error && count === 0) return null;
 
@@ -28,7 +29,7 @@ export function ClassroomAnnouncementPreview({ announcements, totalCount, loadin
         </h2>
       </div>
       <button type="button" onClick={onViewAll} className="text-xs font-bold text-slate-900 hover:underline">
-        {student ? <>View All ({loading ? <ClassroomPendingText className="w-4" /> : count}) →</> : 'Open →'}
+        {student ? <>View All{showCount && <> ({loading ? <ClassroomPendingText className="w-4" /> : count})</>} →</> : 'Open →'}
       </button>
     </div>
     {loading ? <div role="status">

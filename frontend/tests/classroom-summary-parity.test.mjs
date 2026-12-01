@@ -43,3 +43,9 @@ test('demo summary retains its existing member and pending request counts', () =
   assert.match(html, />1<\/strong>/);
   assert.match(html, /1 pending join request/);
 });
+
+test('summary banner mounts shared interactive course canvas instead of legacy svg star layers', () => {
+  const html = render({ classroom: record, currentRole: 'TEACHER', memberCount: 3 });
+  assert.match(html, /<canvas[^>]*dashboard-course-canvas[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(html, /classroom-star-layer/);
+});

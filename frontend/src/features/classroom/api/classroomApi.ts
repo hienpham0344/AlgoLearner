@@ -69,6 +69,8 @@ export interface InvitationNotificationRecord {
 
 export const classroomKeys = {
   all: ['classrooms'] as const,
+  cloneTargets: (ownerId: string) => [...classroomKeys.all, 'clone-targets', ownerId] as const,
+  assessmentHub: (ownerId: string) => [...classroomKeys.all, 'assessment-hub', ownerId] as const,
   list: (pageNumber: number) => [...classroomKeys.all, 'list', pageNumber] as const,
   detail: (id: string) => [...classroomKeys.all, 'detail', id] as const,
   members: (id: string, pageNumber: number) => [...classroomKeys.all, 'members', id, pageNumber] as const,
@@ -90,6 +92,7 @@ export const classroomApi = {
   update: async (id: string, input: { name: string; description: string }) =>
     unwrap(await apiClient.patch<ApiResponse<ClassroomRecord>>(`/classrooms/${id}`, input)),
   archive: async (id: string) => { await apiClient.post(`/classrooms/${id}/archive`); },
+  unarchive: async (id: string) => { await apiClient.post(`/classrooms/${id}/unarchive`); },
   remove: async (id: string) => { await apiClient.delete(`/classrooms/${id}`); },
   configure: async (id: string, input: { codeExpiresAt: string | null; codeLocked: boolean; joiningOpen: boolean; joinMode: JoinMode }) =>
     unwrap(await apiClient.patch<ApiResponse<ClassroomRecord>>(`/classrooms/${id}/join-configuration`, input)),

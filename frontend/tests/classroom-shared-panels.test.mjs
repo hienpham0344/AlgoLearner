@@ -18,6 +18,7 @@ const compiled = await build({
   `, resolveDir: process.cwd(), loader: 'tsx' },
   alias: { '@': './src' }, bundle: true, platform: 'node', format: 'cjs', write: false,
   jsx: 'automatic', external: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react-router-dom'],
+  loader: { '.css': 'empty' },
 });
 const mod = { exports: {} };
 new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(mod, mod.exports, require);
@@ -89,7 +90,64 @@ test('join configuration does not announce success when the API rejects the save
   });
   try {
     await act(async () => container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-    assert.doesNotMatch(container.textContent, /Settings Saved/i);
+    assert.doesNotMatch(container.textContent, /Settings saved/i);
+  } finally { await cleanup(); }
+});
+
+test('join expiry keeps its original instant, converts Vietnam dates and can be cleared', async () => {
+  const calls = [];
+  const originalExpiry = '2027-01-05T10:30:00.000Z';
+  const { container, cleanup } = await mount('ClassroomCodePanel', {
+    classroom: { classCode: 'ABCD1234', status: 'ACTIVE', codeLocked: false, joiningOpen: true,
+      joinMode: 'AUTO_JOIN', codeExpiresAt: originalExpiry },
+    isOwnerOrAdmin: true, onRegenerateCode() {}, onUpdateConfig: async config => { calls.push(config); return true; },
+  });
+  try {
+    const form = container.querySelector('form');
+    const date = container.querySelector('input[type="date"]');
+    assert.equal(date.value, '2027-01-05');
+    const submit = async () => act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await submit();
+    assert.equal(calls.at(-1).codeExpiresAt, originalExpiry);
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    for (const [value, expected] of [['2027-02-03', '2027-02-03T16:59:59.000Z'], ['', null]]) {
+      await act(async () => {
+        set.call(date, value);
+        date.dispatchEvent(new Event('input', { bubbles: true }));
+        date.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await submit();
+      assert.equal(calls.at(-1).codeExpiresAt, expected);
+    }
+  } finally { await cleanup(); }
+});
+
+test('archived and pending class access cannot submit configuration', async () => {
+  for (const state of [{ status: 'ARCHIVED', pending: false }, { status: 'ACTIVE', pending: true }]) {
+    const calls = [];
+    const { container, cleanup } = await mount('ClassroomCodePanel', {
+      classroom: { classCode: 'ABCD1234', status: state.status, codeLocked: false, joiningOpen: true,
+        joinMode: 'AUTO_JOIN', codeExpiresAt: null },
+      pending: state.pending, isOwnerOrAdmin: true, onRegenerateCode() {}, onUpdateConfig: config => calls.push(config),
+    });
+    try {
+      assert.equal(container.querySelector('button[type="submit"]').disabled, true);
+      await act(async () => container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+      assert.equal(calls.length, 0);
+    } finally { await cleanup(); }
+  }
+});
+
+test('read-only class access exposes the code without enrollment mutations', async () => {
+  const { container, cleanup } = await mount('ClassroomCodePanel', {
+    classroom: { classCode: 'ABCD1234', status: 'ACTIVE', codeLocked: true, joiningOpen: false,
+      joinMode: 'REQUIRE_APPROVAL', codeExpiresAt: null },
+    isOwnerOrAdmin: false, onRegenerateCode() {}, onUpdateConfig() {},
+  });
+  try {
+    assert.equal(container.querySelector('code').textContent, 'ABCD1234');
+    assert.equal(container.querySelectorAll('form, input, .class-access-regenerate').length, 0);
+    assert.match(container.querySelector('.class-access-status').textContent, /Joining closedCode lockedNo expiry/);
   } finally { await cleanup(); }
 });
 

@@ -287,7 +287,7 @@ export const ClassroomAnnouncementsList: React.FC<ClassroomAnnouncementsListProp
                 type="button"
                 aria-pressed={filterMode === 'ALL'}
                 onClick={() => setFilterMode('ALL')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums transition-colors ${
                   filterMode === 'ALL'
                     ? 'bg-slate-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -299,7 +299,7 @@ export const ClassroomAnnouncementsList: React.FC<ClassroomAnnouncementsListProp
                 type="button"
                 aria-pressed={filterMode === 'PINNED'}
                 onClick={() => setFilterMode('PINNED')}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums transition-colors ${
                   filterMode === 'PINNED'
                     ? 'bg-amber-500 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'

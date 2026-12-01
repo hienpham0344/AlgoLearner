@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { classroomHref, normalizeClassroomSearch, resolveClassroomSection } from '../navigation/classroomNavigation';
 
 /**
  * Smart router for generic /classrooms, /classrooms/:id, and /classrooms/:id/announcements/:announcementId entrypoints.
@@ -20,26 +21,19 @@ export const ClassroomRouterPage: React.FC = () => {
       ? queryRole
       : user?.role || 'TEACHER';
 
-  let rolePrefix = 'teacher';
-  if (effectiveRole === 'ADMIN') {
-    rolePrefix = 'admin';
-  } else if (effectiveRole === 'STUDENT') {
-    rolePrefix = 'student';
-  }
-
   const nextParams = new URLSearchParams(searchParams);
   nextParams.delete('role');
   if (announcementId) {
     nextParams.set('tab', 'announcements');
     nextParams.set('announcementId', announcementId);
   }
-  const queryString = nextParams.toString();
-
-  const baseDestination = id
-    ? `/${rolePrefix}/classrooms/${encodeURIComponent(id)}`
-    : `/${rolePrefix}/classrooms`;
-
-  const destination = queryString ? `${baseDestination}?${queryString}` : baseDestination;
+  const pathname = `/${effectiveRole.toLowerCase()}/classrooms`;
+  const section = resolveClassroomSection({ pathname, search: nextParams, role: effectiveRole });
+  const params = normalizeClassroomSearch({ pathname, search: nextParams, role: effectiveRole, section });
+  const query = params.toString();
+  const destination = id
+    ? classroomHref({ role: effectiveRole, classId: id, section, search: params })
+    : `${pathname}${query ? `?${query}` : ''}`;
 
   return <Navigate to={destination} replace />;
 };
