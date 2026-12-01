@@ -1,0 +1,88 @@
+.form-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+}
+
+.form-select-trigger:hover:enabled { border-color: #64748b; }
+.form-select-trigger--sm {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 16px;
+  border-radius: 8px;
+  border-color: #e2e8f0;
+}
+.form-select-trigger[aria-expanded='true'] { border-color: #6366f1; }
+.form-select-trigger:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+}
+.form-select-trigger--sm[aria-expanded='true'] { border-color: #1e293b; }
+.form-select-trigger--sm:focus-visible { outline-color: #1e293b; }
+.form-select-trigger:disabled {
+  background: #f8fafc;
+  color: #64748b;
+  cursor: not-allowed;
+}
+.classroom-workspace button.form-select-trigger {
+  justify-content: space-between !important;
+}
+.form-select-trigger > .form-select-value {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.form-select-chevron { flex-shrink: 0; color: #64748b; }
+.form-select-trigger[aria-expanded='true'] .form-select-chevron { transform: rotate(180deg); }
+
+.form-select-menu {
+  position: fixed;
+  z-index: 1000;
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 5%);
+  color: #334155;
+  font-size: 14px;
+  line-height: 20px;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+.form-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.form-select-option svg { flex-shrink: 0; }
+.form-select-option[aria-selected='true'] { color: #4338ca; font-weight: 600; }
+.form-select-option[data-active='true'] { background: #eef2ff; color: #3730a3; }
+.form-select-option[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
+
+@media (forced-colors: active) {
+  .form-select-option[data-active='true'] { outline: 1px solid Highlight; }
+}

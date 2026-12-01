@@ -22,21 +22,13 @@ export const LoadingValue: FC<{ width?: CSSProperties['width']; className?: stri
   </span>
 );
 
+/** Pending work is announced here; visible placeholders belong to the actual page layout. */
 export const LoadingScreen: FC<LoadingScreenProps> = ({
-  variant = 'fullscreen',
   message = 'Preparing your workspace…',
   submessage,
   className,
 }) => (
-  <div
-    role="status"
-    aria-live="polite"
-    className={cn('loading-state', `loading-state--${variant}`, 'loading-state--line', className)}
-  >
-    <div className="loading-line-content">
-      <div className="loading-line" aria-hidden="true" />
-      <p className="loading-message">{message}</p>
-      {submessage && <p className="loading-submessage">{submessage}</p>}
-    </div>
-  </div>
+  <span role="status" aria-live="polite" className={cn('sr-only', className)}>
+    {message}{submessage ? ` ${submessage}` : ''}
+  </span>
 );

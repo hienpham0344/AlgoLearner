@@ -45,7 +45,7 @@ function getDefaultBreadcrumbLabel(role: WorkspaceRole, pathname: string): strin
   if (pathname.includes('/classrooms')) return 'Classrooms';
   if (pathname === '/student/courses') return 'Public courses';
   if (pathname === '/practice') return 'Coding practice';
-  if (pathname === '/teacher/assignments') return 'Assignments';
+  if (pathname === '/teacher/assessments' || pathname === '/teacher/assignments') return 'Assessments';
   if (pathname === '/teacher/review-queue') return 'Review queue';
   if (pathname === '/admin/submissions') return 'Submissions';
   if (pathname === '/admin/system-logs') return 'System log';
