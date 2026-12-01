@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Bell } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, CheckCheck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
-import { dashboardApi, dashboardKeys } from '../api/dashboardApi';
 import { dashboardDemoData } from '../dashboardDemoData';
 import '../styles/dashboard.css';
-import { useMarkNotificationRead, useNotifications } from '@/features/notification/hooks/useNotifications';
+import {
+  useMarkAllNotificationsRead,
+  useMarkNotificationRead,
+  useNotifications,
+} from '@/features/notification/hooks/useNotifications';
 import { notificationHref } from '@/features/notification/notificationLinks';
 import './notification-page.css';
 import { ClassroomPendingText } from '@/features/classroom/components/ClassroomContentSkeletons';
@@ -29,42 +31,60 @@ const formatTimestamp = (iso: string): string => {
 };
 
 export const NotificationsPage: React.FC = () => {
-  const { user, isLoading } = useAuth();
+  const { user } = useAuth();
   const isDemo = useIsDemoMode();
   const [pageNumber, setPageNumber] = useState(0);
   const [readError, setReadError] = useState('');
-  const studentQuery = useNotifications(pageNumber);
+  const [demoReadIds, setDemoReadIds] = useState<Set<string>>(() => new Set());
+  const query = useNotifications(pageNumber);
   const markRead = useMarkNotificationRead();
-  const teacherQuery = useQuery({
-    queryKey: dashboardKeys.teacher(),
-    queryFn: ({ signal }) => dashboardApi.teacher(signal),
-    enabled: !isLoading && user?.role === 'TEACHER',
-    staleTime: 30_000,
-    retry: false,
-  });
+  const markAllRead = useMarkAllNotificationsRead();
 
   if (!user) return <Navigate to="/login" replace />;
   if (user.role === 'ADMIN') return <Navigate to="/dashboard" replace />;
 
-  const items = user.role === 'STUDENT'
-    ? isDemo ? dashboardDemoData.notifications.map(item => ({
-        id: item.id, title: item.title, content: [item.content, item.course].filter(Boolean).join(' · '),
-        createdAt: item.createdAt, read: item.read, href: item.href,
-      })) : (studentQuery.data?.items ?? []).map(item => ({
-        id: item.id, title: item.title, content: item.message ?? '', createdAt: item.createdAt,
-        read: item.readAt !== null, href: item.actionUrl,
+  const items = isDemo
+    ? dashboardDemoData.notifications.map(item => ({
+        id: item.id,
+        title: item.title,
+        content: [item.content, item.course].filter(Boolean).join(' · '),
+        createdAt: item.createdAt,
+        read: item.read || demoReadIds.has(item.id),
+        href: item.href,
       }))
-    : (teacherQuery.data?.recentNotifications.items ?? []).map(item => ({
-        id: item.notificationId, title: item.title, content: item.message ?? '', createdAt: item.createdAt,
-        read: item.readAt !== null, href: item.actionUrl,
+    : (query.data?.items ?? []).map(item => ({
+        id: item.id,
+        title: item.title,
+        content: item.message ?? '',
+        createdAt: item.createdAt,
+        read: item.readAt !== null,
+        href: item.actionUrl,
       }));
-  const query = user.role === 'TEACHER' ? teacherQuery : studentQuery;
-  const loading = query.isPending && (user.role === 'TEACHER' || !isDemo);
-  const canMarkRead = user.role === 'STUDENT' && !isDemo;
-  const pagination = user.role === 'STUDENT' && !isDemo ? studentQuery.data?.pagination : undefined;
+  const loading = query.isPending && !isDemo;
+  const canMarkRead = user.role === 'STUDENT' || user.role === 'TEACHER';
+  const pagination = !isDemo ? query.data?.pagination : undefined;
+  const unreadCount = items.filter(item => !item.read).length;
+
   const markAsRead = (id: string) => {
+    if (!canMarkRead || markAllRead.isPending) return;
     setReadError('');
+    if (isDemo) {
+      setDemoReadIds(previous => new Set([...previous, id]));
+      return;
+    }
     markRead.mutate(id, { onError: () => setReadError('Could not mark this notification as read. Please try again.') });
+  };
+
+  const markAllAsRead = () => {
+    if (!canMarkRead || unreadCount === 0 || markAllRead.isPending) return;
+    setReadError('');
+    if (isDemo) {
+      setDemoReadIds(previous => new Set([...previous, ...items.map(item => item.id)]));
+      return;
+    }
+    markAllRead.mutate(undefined, {
+      onError: () => setReadError('Could not mark all notifications as read. Please try again.'),
+    });
   };
 
   return (
@@ -88,17 +108,30 @@ export const NotificationsPage: React.FC = () => {
             <span className="dashboard-eyebrow">STAY IN THE LOOP</span>
             <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Notifications.</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Updates across your enrolled classrooms, deadlines, and submissions.
+              Updates across your classrooms, deadlines, and submissions.
             </p>
           </div>
-          <Link
-            to={`/${user.role.toLowerCase()}/classrooms`}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
-          >
-            <Bell size={15} aria-hidden="true" />
-            <span>Open classrooms</span>
-            <ArrowRight size={14} aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {canMarkRead && (
+              <button
+                type="button"
+                disabled={unreadCount === 0 || markAllRead.isPending}
+                onClick={markAllAsRead}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <CheckCheck size={15} aria-hidden="true" />
+                <span>{markAllRead.isPending ? 'Marking all as read…' : 'Mark all as read'}</span>
+              </button>
+            )}
+            <Link
+              to={`/${user.role.toLowerCase()}/classrooms`}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+            >
+              <Bell size={15} aria-hidden="true" />
+              <span>Open classrooms</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
         <section className="notification-page-section" aria-label="All notifications">
@@ -114,7 +147,7 @@ export const NotificationsPage: React.FC = () => {
                 </div>
               </li>)}
             </ul>
-          </div> : query.isError && !query.data && (user.role === 'TEACHER' || !isDemo) ? (
+          </div> : query.isError && !query.data && !isDemo ? (
             <div className="dashboard-empty dashboard-empty-notifications" role="alert"><strong>Could not load notifications.</strong><button type="button" onClick={() => void query.refetch()}>Try again</button></div>
           ) : items.length ? (
             <ul className="notification-page-list">
@@ -133,7 +166,13 @@ export const NotificationsPage: React.FC = () => {
                     {item.content && item.content !== item.title && <p className="notification-page-message">{item.content}</p>}
                     <div className="notification-page-actions">
                       {item.read ? <span className="notification-page-read">Read</span> : canMarkRead && (
-                        <button type="button" disabled={markRead.isPending && markRead.variables === item.id} onClick={() => markAsRead(item.id)}>Mark as read</button>
+                        <button
+                          type="button"
+                          disabled={markAllRead.isPending || (markRead.isPending && markRead.variables === item.id)}
+                          onClick={() => markAsRead(item.id)}
+                        >
+                          Mark as read
+                        </button>
                       )}
                     </div>
                   </div>

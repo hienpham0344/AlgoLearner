@@ -3,6 +3,13 @@
  * Adheres strictly to project coding standards for hierarchical cache management and scoping.
  */
 
+export interface ReviewQueueKeyParams {
+  classroomId?: string;
+  q?: string;
+  page?: number;
+  size?: number;
+}
+
 export const assignmentKeys = {
   all: ['assignments'] as const,
   lists: () => [...assignmentKeys.all, 'list'] as const,
@@ -19,4 +26,16 @@ export const assignmentKeys = {
     [...assignmentKeys.all, 'evaluations', classId, assignmentId, attemptId] as const,
   jobResult: (classId: string, assignmentId: string, attemptId: string, jobId: string) =>
     [...assignmentKeys.all, 'job-result', classId, assignmentId, attemptId, jobId] as const,
+  reviewQueues: () => [...assignmentKeys.all, 'review-queue'] as const,
+  reviewQueue: (params?: ReviewQueueKeyParams) =>
+    [
+      ...assignmentKeys.all,
+      'review-queue',
+      {
+        classroomId: params?.classroomId?.trim() || '',
+        q: params?.q?.trim() || '',
+        page: params?.page ?? 0,
+        size: params?.size ?? 20,
+      },
+    ] as const,
 };
