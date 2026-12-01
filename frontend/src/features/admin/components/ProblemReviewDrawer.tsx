@@ -1,10 +1,28 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertTriangle, CheckCircle2, Code2, Cpu, Info, ShieldAlert } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Code2,
+  Cpu,
+  Info,
+  RefreshCw,
+  ShieldAlert,
+} from 'lucide-react';
+import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import {
   AdminSlideDrawer,
   AdminStatusPill,
 } from './AdminEditorialPrimitives';
+import {
+  adminModerationApi,
+  adminModerationKeys,
+  getModerationApiErrorMessage,
+  type BackendProblemContentPayload,
+  type BackendProblemPublicationTarget,
+  type BackendProblemReviewStatus,
+} from '../api/adminModerationApi';
 import { useAdminMockStore } from '../store/adminMockStore';
 import type {
   AdminProblemDifficulty,
@@ -12,7 +30,6 @@ import type {
   PublicationAction,
   PublicationStatus,
   ReviewDecision,
-  ReviewStatus,
 } from '../types/admin';
 import { formatUtcToVn } from '../utils/adminFormatters';
 
@@ -21,6 +38,8 @@ export interface ProblemReviewDrawerProps {
   open: boolean;
   onClose: () => void;
   onDeleted?: (problemTitle: string) => void;
+  isDemoMode?: boolean;
+  liveReviewStatus?: BackendProblemReviewStatus;
 }
 
 type PillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
@@ -36,7 +55,7 @@ function getDifficultyTone(difficulty: AdminProblemDifficulty): PillTone {
   }
 }
 
-function getReviewTone(status: ReviewStatus): PillTone {
+function getReviewTone(status: BackendProblemReviewStatus): PillTone {
   switch (status) {
     case 'APPROVED':
       return 'sage';
@@ -45,10 +64,12 @@ function getReviewTone(status: ReviewStatus): PillTone {
       return 'amber';
     case 'REJECTED':
       return 'crimson';
+    case 'DRAFT':
+      return 'neutral';
   }
 }
 
-function getReviewLabel(status: ReviewStatus): string {
+function getReviewLabel(status: BackendProblemReviewStatus): string {
   switch (status) {
     case 'PENDING_REVIEW':
       return 'Pending Review';
@@ -58,6 +79,8 @@ function getReviewLabel(status: ReviewStatus): string {
       return 'Changes Requested';
     case 'REJECTED':
       return 'Rejected';
+    case 'DRAFT':
+      return 'Draft';
   }
 }
 
@@ -92,7 +115,12 @@ export function ProblemReviewDrawer({
   open,
   onClose,
   onDeleted,
+  isDemoMode: isDemoModeProp,
+  liveReviewStatus: liveReviewStatusProp,
 }: ProblemReviewDrawerProps) {
+  const detectedDemoMode = useIsDemoMode();
+  const isDemoMode = isDemoModeProp ?? detectedDemoMode;
+  const queryClient = useQueryClient();
   const {
     auditLogs,
     reviewProblem,
@@ -101,17 +129,65 @@ export function ProblemReviewDrawer({
   } = useAdminMockStore();
   const baseId = useId();
 
-  const effectiveTimeLimitMs = problem?.timeLimitMs ?? 1500;
-  const effectiveMemoryLimitMb = problem?.memoryLimitMb ?? 256;
+  const detailQuery = useQuery({
+    queryKey: adminModerationKeys.problemDetail(problem?.id ?? ''),
+    queryFn: () => adminModerationApi.getProblemDetail(problem!.id),
+    enabled: !isDemoMode && open && problem !== null,
+  });
 
-  const latestConstraintAudit = problem
-    ? auditLogs.find(
-        (entry) =>
-          entry.action === 'PROBLEM_JUDGE_CONSTRAINTS_UPDATED' &&
-          entry.targetId === problem.id &&
-          entry.outcome === 'SUCCESS',
-      ) ?? null
-    : null;
+  const liveDetail = !isDemoMode ? detailQuery.data ?? null : null;
+  const liveContent = liveDetail?.content ?? null;
+
+  const liveTestCases = liveContent?.testCases ?? [];
+  const liveSampleCases = liveTestCases.filter((tc) => tc.sample);
+  const liveHiddenCount = liveTestCases.length - liveSampleCases.length;
+  const firstLiveSample = liveSampleCases[0] ?? null;
+
+  const displayTitle = liveContent?.title ?? problem?.title ?? 'Problem Review';
+  const displayDifficulty: AdminProblemDifficulty =
+    liveContent?.difficulty ?? problem?.difficulty ?? 'EASY';
+  const displayTags = liveContent?.tags ?? problem?.tags ?? [];
+  const displayLanguages = liveContent?.languages ?? problem?.languages ?? [];
+  const displayReviewStatus: BackendProblemReviewStatus = isDemoMode
+    ? (problem?.reviewStatus ?? 'PENDING_REVIEW')
+    : (liveDetail?.status ?? liveReviewStatusProp ?? problem?.reviewStatus ?? 'DRAFT');
+  const displayPubStatus: PublicationStatus = isDemoMode
+    ? (problem?.publicationStatus ?? 'DRAFT')
+    : (liveDetail?.publicationStatus ?? problem?.publicationStatus ?? 'DRAFT');
+  const displayReviewReason = liveDetail ? liveDetail.reviewReason : (problem?.reviewReason ?? null);
+  const displaySampleCount = liveContent ? liveSampleCases.length : (problem?.sampleCaseCount ?? 0);
+  const displayHiddenCount = liveContent ? liveHiddenCount : (problem?.hiddenCaseCount ?? 0);
+  const displayStatement = liveContent?.statement ?? problem?.statementPreview ?? '';
+  const displaySampleInput = liveContent
+    ? (firstLiveSample?.input ?? '(No sample input defined)')
+    : (problem?.sampleInput ?? '');
+  const displaySampleOutput = liveContent
+    ? (firstLiveSample?.expectedOutput ?? '(No sample output defined)')
+    : (problem?.sampleOutput ?? '');
+
+  const effectiveTimeLimitMs = isDemoMode
+    ? (problem?.timeLimitMs ?? 1500)
+    : (liveContent?.limits.runtimeMillis ?? 2000);
+  const effectiveMemoryLimitMb = problem?.memoryLimitMb ?? 256;
+  const effectiveCompileSeconds = liveContent?.limits.compileSeconds ?? 5;
+  const effectiveOutputBytes = liveContent?.limits.outputBytes ?? 65536;
+
+  const isLiveEditable =
+    !isDemoMode &&
+    liveDetail !== null &&
+    displayReviewStatus !== 'PENDING_REVIEW' &&
+    displayPubStatus !== 'ARCHIVED';
+  const isLivePendingReview = !isDemoMode && displayReviewStatus === 'PENDING_REVIEW';
+
+  const latestConstraintAudit =
+    isDemoMode && problem
+      ? auditLogs.find(
+          (entry) =>
+            entry.action === 'PROBLEM_JUDGE_CONSTRAINTS_UPDATED' &&
+            entry.targetId === problem.id &&
+            entry.outcome === 'SUCCESS',
+        ) ?? null
+      : null;
   const latestConstraintSummary =
     latestConstraintAudit &&
     typeof latestConstraintAudit.beforeState?.timeLimitMs === 'number' &&
@@ -130,6 +206,8 @@ export function ProblemReviewDrawer({
 
   const [timeLimitInput, setTimeLimitInput] = useState(String(effectiveTimeLimitMs));
   const [memoryLimitInput, setMemoryLimitInput] = useState(String(effectiveMemoryLimitMb));
+  const [compileSecondsInput, setCompileSecondsInput] = useState(String(effectiveCompileSeconds));
+  const [outputBytesInput, setOutputBytesInput] = useState(String(effectiveOutputBytes));
   const [constraintReason, setConstraintReason] = useState('');
   const [constraintError, setConstraintError] = useState<string | null>(null);
   const [constraintFeedback, setConstraintFeedback] = useState<string | null>(null);
@@ -161,12 +239,160 @@ export function ProblemReviewDrawer({
   useEffect(() => {
     setTimeLimitInput(String(effectiveTimeLimitMs));
     setMemoryLimitInput(String(effectiveMemoryLimitMb));
-  }, [problem?.id, effectiveTimeLimitMs, effectiveMemoryLimitMb]);
+    setCompileSecondsInput(String(effectiveCompileSeconds));
+    setOutputBytesInput(String(effectiveOutputBytes));
+  }, [
+    problem?.id,
+    open,
+    effectiveTimeLimitMs,
+    effectiveMemoryLimitMb,
+    effectiveCompileSeconds,
+    effectiveOutputBytes,
+  ]);
+
+  const updateLimitsMutation = useMutation({
+    mutationFn: async (payload: BackendProblemContentPayload) => {
+      if (!problem) throw new Error('No problem selected.');
+      await adminModerationApi.updateProblemContent(problem.id, payload);
+      return payload.limits;
+    },
+    onSuccess: (savedLimits) => {
+      void queryClient.invalidateQueries({ queryKey: adminModerationKeys.all });
+      setConstraintError(null);
+      setConstraintFeedback(
+        `Saved Judge Limits (${savedLimits.runtimeMillis} ms runtime · ${savedLimits.compileSeconds} s compile · ${savedLimits.outputBytes.toLocaleString('en-US')} B output) and audited.`,
+      );
+    },
+    onError: (error: unknown) => {
+      setConstraintError(
+        getModerationApiErrorMessage(error, 'Failed to update problem runtime limits.'),
+      );
+    },
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: async (input: { decision: ReviewDecision; reason: string | null; publish: boolean }) => {
+      if (!problem) throw new Error('No problem selected.');
+      await adminModerationApi.reviewProblem(problem.id, input);
+      return input;
+    },
+    onSuccess: (variables) => {
+      void queryClient.invalidateQueries({ queryKey: adminModerationKeys.all });
+      setReviewError(null);
+      setReviewReason('');
+      const actionLabel =
+        variables.decision === 'APPROVED'
+          ? variables.publish
+            ? 'Approved and published'
+            : displayPubStatus === 'PUBLISHED'
+              ? 'Approved (kept Published)'
+              : 'Approved (kept as Draft)'
+          : variables.decision === 'CHANGES_REQUESTED'
+            ? 'Changes requested'
+            : 'Rejected';
+      setReviewFeedback(`${actionLabel}. Decision saved and recorded in backend audit log.`);
+    },
+    onError: (error: unknown) => {
+      setReviewError(
+        getModerationApiErrorMessage(error, 'Failed to submit problem review decision.'),
+      );
+    },
+  });
+
+  const publicationMutation = useMutation({
+    mutationFn: async (targetStatus: BackendProblemPublicationTarget) => {
+      if (!problem) throw new Error('No problem selected.');
+      await adminModerationApi.changeProblemPublication(problem.id, targetStatus);
+      return targetStatus;
+    },
+    onSuccess: (targetStatus) => {
+      void queryClient.invalidateQueries({ queryKey: adminModerationKeys.all });
+      setPubError(null);
+      setPubFeedback(
+        `Publication updated to ${getPublicationLabel(targetStatus)} and recorded in backend audit log.`,
+      );
+    },
+    onError: (error: unknown) => {
+      setPubError(
+        getModerationApiErrorMessage(error, 'Failed to update problem publication status.'),
+      );
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      if (!problem) throw new Error('No problem selected.');
+      await adminModerationApi.deleteProblem(problem.id);
+      return displayTitle;
+    },
+    onSuccess: (deletedTitle) => {
+      void queryClient.invalidateQueries({ queryKey: adminModerationKeys.all });
+      setPubError(null);
+      onDeleted?.(deletedTitle);
+      onClose();
+    },
+    onError: (error: unknown) => {
+      setPubError(getModerationApiErrorMessage(error, 'Failed to delete problem.'));
+    },
+  });
+
+  const isLiveMutating =
+    updateLimitsMutation.isPending ||
+    reviewMutation.isPending ||
+    publicationMutation.isPending ||
+    deleteMutation.isPending;
 
   function handleSaveJudgeConstraints(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!problem) return;
     setConstraintFeedback(null);
+
+    if (!isDemoMode) {
+      if (!liveDetail || !liveContent) {
+        setConstraintError('Wait for problem details to finish loading before editing limits.');
+        return;
+      }
+      if (!isLiveEditable) {
+        setConstraintError(
+          'Problem limits cannot be edited while Pending Review or Archived (ProblemService rule).',
+        );
+        return;
+      }
+
+      const parsedRuntime = Number(timeLimitInput);
+      const parsedCompile = Number(compileSecondsInput);
+      const parsedOutput = Number(outputBytesInput);
+
+      if (!Number.isInteger(parsedRuntime) || parsedRuntime < 1 || parsedRuntime > 5000) {
+        setConstraintError('Runtime limit must be a whole number between 1 ms and 5,000 ms.');
+        return;
+      }
+      if (!Number.isInteger(parsedCompile) || parsedCompile < 1 || parsedCompile > 10) {
+        setConstraintError('Compile timeout must be a whole number between 1 and 10 seconds.');
+        return;
+      }
+      if (!Number.isInteger(parsedOutput) || parsedOutput < 1 || parsedOutput > 65536) {
+        setConstraintError('Max output bytes must be a whole number between 1 and 65,536 bytes.');
+        return;
+      }
+
+      updateLimitsMutation.mutate({
+        title: liveContent.title,
+        statement: liveContent.statement,
+        languages: liveContent.languages,
+        testCases: liveContent.testCases,
+        limits: {
+          compileSeconds: parsedCompile,
+          runtimeMillis: parsedRuntime,
+          outputBytes: parsedOutput,
+        },
+        feedback: liveContent.feedback,
+        difficulty: liveContent.difficulty,
+        tags: liveContent.tags,
+        editorial: liveContent.editorial,
+      });
+      return;
+    }
 
     const parsedTime = Number(timeLimitInput);
     const parsedMemory = Number(memoryLimitInput);
@@ -207,6 +433,30 @@ export function ProblemReviewDrawer({
     if (!problem) return;
     setReviewFeedback(null);
     const trimmed = reviewReason.trim();
+
+    if (!isDemoMode) {
+      if (!isLivePendingReview) {
+        setReviewError('Editorial review decisions only apply when the problem is Pending Review.');
+        return;
+      }
+      if (decision !== 'APPROVED' && !trimmed) {
+        setReviewError('A reason is required for Request Changes or Reject.');
+        reviewReasonRef.current?.focus();
+        return;
+      }
+      if (trimmed.length > 2000) {
+        setReviewError('Review reason must be 2,000 characters or fewer.');
+        reviewReasonRef.current?.focus();
+        return;
+      }
+      reviewMutation.mutate({
+        decision,
+        publish,
+        reason: trimmed || null,
+      });
+      return;
+    }
+
     if (!trimmed) {
       setReviewError('Review reason is required to record this decision in the Security Audit Log.');
       reviewReasonRef.current?.focus();
@@ -244,6 +494,22 @@ export function ProblemReviewDrawer({
   function handlePublicationAction(action: PublicationAction) {
     if (!problem) return;
     setPubFeedback(null);
+
+    if (!isDemoMode) {
+      if (action === 'DELETE') {
+        deleteMutation.mutate();
+        return;
+      }
+      const targetStatus: BackendProblemPublicationTarget =
+        action === 'PUBLISH'
+          ? 'PUBLISHED'
+          : action === 'UNPUBLISH'
+            ? 'UNPUBLISHED'
+            : 'ARCHIVED';
+      publicationMutation.mutate(targetStatus);
+      return;
+    }
+
     const trimmed = pubReason.trim();
 
     if (action === 'DELETE' && problem.submissionCount > 0) {
@@ -303,16 +569,18 @@ export function ProblemReviewDrawer({
       onClose={onClose}
       width="lg"
       eyebrow="PROBLEM MODERATION · FR-ADM-004"
-      title={problem?.title ?? 'Problem Review'}
+      title={displayTitle}
       subtitle={
         problem
-          ? `/${problem.slug} · Authored by @${problem.authorUsername}`
+          ? isDemoMode
+            ? `/${problem.slug} · Authored by @${problem.authorUsername}`
+            : `ID: ${problem.id} · Authored by @${problem.authorUsername}`
           : undefined
       }
       headerBadge={
         problem ? (
-          <AdminStatusPill tone={getDifficultyTone(problem.difficulty)} mono>
-            {problem.difficulty}
+          <AdminStatusPill tone={getDifficultyTone(displayDifficulty)} mono>
+            {displayDifficulty}
           </AdminStatusPill>
         ) : undefined
       }
@@ -324,18 +592,58 @@ export function ProblemReviewDrawer({
     >
       {problem && (
         <div style={{ display: 'grid', gap: 22 }}>
+          {!isDemoMode && detailQuery.isError && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+                padding: '12px 14px',
+                borderRadius: 9,
+                border: '1px solid #eed2d8',
+                background: 'var(--admin-crimson-surface)',
+                color: 'var(--admin-crimson)',
+                fontSize: 12.5,
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <AlertTriangle size={15} aria-hidden="true" />
+                {getModerationApiErrorMessage(
+                  detailQuery.error,
+                  'Failed to load live problem details.',
+                )}
+              </span>
+              <button
+                type="button"
+                className="admin-btn admin-btn-secondary"
+                onClick={() => void detailQuery.refetch()}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                Retry
+              </button>
+            </div>
+          )}
+
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <AdminStatusPill tone={getReviewTone(problem.reviewStatus)} dot>
-              Review: {getReviewLabel(problem.reviewStatus)}
+            <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>
+              Review: {getReviewLabel(displayReviewStatus)}
             </AdminStatusPill>
-            <AdminStatusPill tone={getPublicationTone(problem.publicationStatus)} dot>
-              Publication: {getPublicationLabel(problem.publicationStatus)}
+            <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>
+              Publication: {getPublicationLabel(displayPubStatus)}
             </AdminStatusPill>
-            {problem.languages.map((language) => (
+            {displayLanguages.map((language) => (
               <AdminStatusPill key={language} tone="ink" mono>
                 {language}
               </AdminStatusPill>
             ))}
+            {!isDemoMode && detailQuery.isLoading && (
+              <AdminStatusPill tone="neutral" mono>
+                Loading live content...
+              </AdminStatusPill>
+            )}
           </div>
 
           <aside
@@ -358,7 +666,7 @@ export function ProblemReviewDrawer({
             <div>
               <strong>SRS FR-ADM-004 · Approval and Publication are separated.</strong>{' '}
               Verify testcase coverage and sandbox resource limits before approving. Hard deletion is blocked
-              once submissions exist.
+              once submissions or dependent learning data exist.
             </div>
           </aside>
 
@@ -366,20 +674,26 @@ export function ProblemReviewDrawer({
             <div className="admin-detail-item">
               <dt>Difficulty &amp; Tags</dt>
               <dd style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                <AdminStatusPill tone={getDifficultyTone(problem.difficulty)} mono>
-                  {problem.difficulty}
+                <AdminStatusPill tone={getDifficultyTone(displayDifficulty)} mono>
+                  {displayDifficulty}
                 </AdminStatusPill>
-                {problem.tags.map((tag) => (
-                  <AdminStatusPill key={tag} tone="neutral">
-                    {tag}
-                  </AdminStatusPill>
-                ))}
+                {displayTags.length > 0 ? (
+                  displayTags.map((tag) => (
+                    <AdminStatusPill key={tag} tone="neutral">
+                      {tag}
+                    </AdminStatusPill>
+                  ))
+                ) : (
+                  <span style={{ fontSize: 12, color: 'var(--admin-secondary-ink)' }}>No tags</span>
+                )}
               </dd>
             </div>
             <div className="admin-detail-item">
               <dt>Testcase Suite</dt>
               <dd style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {problem.sampleCaseCount} sample · {problem.hiddenCaseCount} hidden
+                {!isDemoMode && detailQuery.isLoading
+                  ? 'Loading...'
+                  : `${displaySampleCount} sample · ${displayHiddenCount} hidden`}
               </dd>
             </div>
             <div className="admin-detail-item">
@@ -409,72 +723,186 @@ export function ProblemReviewDrawer({
                 </h3>
               </div>
               <AdminStatusPill tone="neutral" mono>
-                Active: {effectiveTimeLimitMs} ms · {effectiveMemoryLimitMb} MB
+                {isDemoMode
+                  ? `Active: ${effectiveTimeLimitMs} ms · ${effectiveMemoryLimitMb} MB`
+                  : `Active: ${effectiveTimeLimitMs} ms · ${effectiveCompileSeconds}s compile · ${effectiveOutputBytes.toLocaleString('en-US')} B · 256 MB fixed`}
               </AdminStatusPill>
             </div>
 
-            <form onSubmit={handleSaveJudgeConstraints} style={{ display: 'grid', gap: 12 }}>
-              <div className="admin-detail-grid">
-                <div style={{ display: 'grid', gap: 6 }}>
-                  <label htmlFor={`${baseId}-time-limit`} className="admin-field-label">
-                    Time Limit (ms)
-                  </label>
-                  <input
-                    id={`${baseId}-time-limit`}
-                    type="number"
-                    min={100}
-                    max={30000}
-                    step={100}
-                    className="admin-input"
-                    value={timeLimitInput}
-                    onChange={(event) => setTimeLimitInput(event.target.value)}
-                  />
-                </div>
-                <div style={{ display: 'grid', gap: 6 }}>
-                  <label htmlFor={`${baseId}-memory-limit`} className="admin-field-label">
-                    Memory Limit (MB)
-                  </label>
-                  <input
-                    id={`${baseId}-memory-limit`}
-                    type="number"
-                    min={16}
-                    max={2048}
-                    step={16}
-                    className="admin-input"
-                    value={memoryLimitInput}
-                    onChange={(event) => setMemoryLimitInput(event.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gap: 6 }}>
-                <label htmlFor={`${baseId}-constraint-reason`} className="admin-field-label">
-                  Constraint Audit Reason <span aria-hidden="true">*</span>
-                </label>
-                <input
-                  ref={constraintReasonRef}
-                  id={`${baseId}-constraint-reason`}
-                  type="text"
-                  className="admin-input"
-                  aria-required="true"
-                  aria-invalid={constraintError ? true : undefined}
-                  placeholder="e.g., Raise Java runtime ceiling to 2500 ms for O(N log N) worst-case"
-                  value={constraintReason}
-                  onChange={(event) => {
-                    setConstraintReason(event.target.value);
-                    if (constraintError && event.target.value.trim()) setConstraintError(null);
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                <span style={{ fontSize: 11.5, color: 'var(--admin-secondary-ink)' }}>
-                  Sandbox bounds: 100–30,000 ms · 16–2,048 MB
+            {!isDemoMode && !detailQuery.isLoading && !isLiveEditable && (
+              <div
+                role="note"
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid #edddb5',
+                  background: 'var(--admin-amber-surface)',
+                  color: 'var(--admin-amber)',
+                  fontSize: 12.5,
+                  lineHeight: 1.45,
+                }}
+              >
+                <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>
+                  {displayPubStatus === 'ARCHIVED'
+                    ? 'Editing disabled: Archived problems are immutable on the backend (ProblemService rule).'
+                    : 'Editing disabled: Limits cannot be modified while this problem is Pending Review. Complete the editorial review first.'}
                 </span>
-                <button type="submit" className="admin-btn admin-btn-primary">
-                  Save Judge Constraints
-                </button>
               </div>
+            )}
+
+            <form onSubmit={handleSaveJudgeConstraints} style={{ display: 'grid', gap: 12 }}>
+              {isDemoMode ? (
+                <>
+                  <div className="admin-detail-grid">
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      <label htmlFor={`${baseId}-time-limit`} className="admin-field-label">
+                        Time Limit (ms)
+                      </label>
+                      <input
+                        id={`${baseId}-time-limit`}
+                        type="number"
+                        min={100}
+                        max={30000}
+                        step={100}
+                        className="admin-input"
+                        value={timeLimitInput}
+                        onChange={(event) => setTimeLimitInput(event.target.value)}
+                      />
+                    </div>
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      <label htmlFor={`${baseId}-memory-limit`} className="admin-field-label">
+                        Memory Limit (MB)
+                      </label>
+                      <input
+                        id={`${baseId}-memory-limit`}
+                        type="number"
+                        min={16}
+                        max={2048}
+                        step={16}
+                        className="admin-input"
+                        value={memoryLimitInput}
+                        onChange={(event) => setMemoryLimitInput(event.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <label htmlFor={`${baseId}-constraint-reason`} className="admin-field-label">
+                      Constraint Audit Reason <span aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      ref={constraintReasonRef}
+                      id={`${baseId}-constraint-reason`}
+                      type="text"
+                      className="admin-input"
+                      aria-required="true"
+                      aria-invalid={constraintError ? true : undefined}
+                      placeholder="e.g., Raise Java runtime ceiling to 2500 ms for O(N log N) worst-case"
+                      value={constraintReason}
+                      onChange={(event) => {
+                        setConstraintReason(event.target.value);
+                        if (constraintError && event.target.value.trim()) setConstraintError(null);
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <span style={{ fontSize: 11.5, color: 'var(--admin-secondary-ink)' }}>
+                      Sandbox bounds: 100–30,000 ms · 16–2,048 MB
+                    </span>
+                    <button type="submit" className="admin-btn admin-btn-primary">
+                      Save Judge Constraints
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="admin-detail-grid">
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      <label htmlFor={`${baseId}-time-limit`} className="admin-field-label">
+                        Runtime Limit (ms · 1–5,000)
+                      </label>
+                      <input
+                        id={`${baseId}-time-limit`}
+                        type="number"
+                        min={1}
+                        max={5000}
+                        step={100}
+                        disabled={!isLiveEditable || isLiveMutating}
+                        className="admin-input"
+                        value={timeLimitInput}
+                        onChange={(event) => setTimeLimitInput(event.target.value)}
+                      />
+                    </div>
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      <label htmlFor={`${baseId}-compile-seconds`} className="admin-field-label">
+                        Compile Timeout (s · 1–10)
+                      </label>
+                      <input
+                        id={`${baseId}-compile-seconds`}
+                        type="number"
+                        min={1}
+                        max={10}
+                        step={1}
+                        disabled={!isLiveEditable || isLiveMutating}
+                        className="admin-input"
+                        value={compileSecondsInput}
+                        onChange={(event) => setCompileSecondsInput(event.target.value)}
+                      />
+                    </div>
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      <label htmlFor={`${baseId}-output-bytes`} className="admin-field-label">
+                        Max Output (bytes · 1–65,536)
+                      </label>
+                      <input
+                        id={`${baseId}-output-bytes`}
+                        type="number"
+                        min={1}
+                        max={65536}
+                        step={1024}
+                        disabled={!isLiveEditable || isLiveMutating}
+                        className="admin-input"
+                        value={outputBytesInput}
+                        onChange={(event) => setOutputBytesInput(event.target.value)}
+                      />
+                    </div>
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      <span className="admin-field-label">Container Memory Cap</span>
+                      <div
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 7,
+                          border: '1px solid var(--dash-line)',
+                          background: 'var(--admin-paper)',
+                          fontSize: 12.5,
+                          fontFamily: 'var(--admin-mono)',
+                          color: 'var(--admin-secondary-ink)',
+                        }}
+                      >
+                        256 MB (fixed Docker sandbox)
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <span style={{ fontSize: 11.5, color: 'var(--admin-secondary-ink)' }}>
+                      Persists via <code>PUT /admin/problems/&#123;id&#125;/content</code> · Feedback:{' '}
+                      <code>{liveContent?.feedback ?? '—'}</code>
+                    </span>
+                    <button
+                      type="submit"
+                      className="admin-btn admin-btn-primary"
+                      disabled={!isLiveEditable || isLiveMutating}
+                    >
+                      {updateLimitsMutation.isPending ? 'Saving Limits...' : 'Save Runtime Limits'}
+                    </button>
+                  </div>
+                </>
+              )}
             </form>
 
             {constraintError && (
@@ -534,23 +962,34 @@ export function ProblemReviewDrawer({
 
             <div className="admin-json-panel">
               <p className="admin-json-panel-title">Statement Preview</p>
-              <pre style={{ whiteSpace: 'pre-wrap' }}>{problem.statementPreview}</pre>
+              <pre style={{ whiteSpace: 'pre-wrap' }}>
+                {!isDemoMode && detailQuery.isLoading
+                  ? 'Loading statement from backend...'
+                  : displayStatement || '(No problem statement)'}
+              </pre>
             </div>
 
             <div className="admin-json-diff">
               <div className="admin-json-panel">
                 <p className="admin-json-panel-title">Sample Input</p>
-                <pre>{problem.sampleInput}</pre>
+                <pre>{!isDemoMode && detailQuery.isLoading ? 'Loading...' : displaySampleInput}</pre>
               </div>
               <div className="admin-json-panel">
                 <p className="admin-json-panel-title">Sample Output</p>
-                <pre>{problem.sampleOutput}</pre>
+                <pre>{!isDemoMode && detailQuery.isLoading ? 'Loading...' : displaySampleOutput}</pre>
               </div>
             </div>
 
-            {problem.reviewReason && (
+            {!isDemoMode && liveContent?.editorial && (
+              <div className="admin-json-panel">
+                <p className="admin-json-panel-title">Editorial Notes</p>
+                <pre style={{ whiteSpace: 'pre-wrap' }}>{liveContent.editorial}</pre>
+              </div>
+            )}
+
+            {displayReviewReason && (
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
-                <strong>Latest recorded review note:</strong> {problem.reviewReason}
+                <strong>Latest recorded review note:</strong> {displayReviewReason}
               </p>
             )}
           </section>
@@ -564,16 +1003,48 @@ export function ProblemReviewDrawer({
               Editorial Review Decision
             </h3>
 
+            {!isDemoMode && !detailQuery.isLoading && !isLivePendingReview && (
+              <div
+                role="note"
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--dash-line)',
+                  background: 'var(--admin-paper)',
+                  color: 'var(--admin-secondary-ink)',
+                  fontSize: 12.5,
+                  lineHeight: 1.45,
+                }}
+              >
+                <Info size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>
+                  Current review status is <strong>{getReviewLabel(displayReviewStatus)}</strong>.
+                  Editorial review decisions are only active for contributions in{' '}
+                  <code>PENDING_REVIEW</code> status.
+                </span>
+              </div>
+            )}
+
             <div style={{ display: 'grid', gap: 6 }}>
               <label htmlFor={`${baseId}-review-reason`} className="admin-field-label">
-                Review Reason (Audit Log) <span aria-hidden="true">*</span>
+                {isDemoMode ? (
+                  <>
+                    Review Reason (Audit Log) <span aria-hidden="true">*</span>
+                  </>
+                ) : (
+                  'Review Reason (Required for Request Changes / Reject; optional for Approve)'
+                )}
               </label>
               <textarea
                 ref={reviewReasonRef}
                 id={`${baseId}-review-reason`}
                 className="admin-input admin-reason-input"
                 rows={3}
-                aria-required="true"
+                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
+                aria-required={isDemoMode ? 'true' : undefined}
                 aria-invalid={reviewError ? true : undefined}
                 aria-describedby={reviewError ? `${baseId}-review-error` : undefined}
                 placeholder="Document statement clarity, edge-case coverage, or judge verification notes..."
@@ -594,6 +1065,7 @@ export function ProblemReviewDrawer({
               <button
                 type="button"
                 className="admin-btn admin-btn-danger"
+                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
                 onClick={() => handleReviewDecision('REJECTED', false)}
               >
                 Reject
@@ -601,6 +1073,7 @@ export function ProblemReviewDrawer({
               <button
                 type="button"
                 className="admin-btn admin-btn-amber"
+                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
                 onClick={() => handleReviewDecision('CHANGES_REQUESTED', false)}
               >
                 Request Changes
@@ -608,15 +1081,17 @@ export function ProblemReviewDrawer({
               <button
                 type="button"
                 className="admin-btn admin-btn-secondary"
+                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
                 onClick={() => handleReviewDecision('APPROVED', false)}
               >
-                {problem.publicationStatus === 'PUBLISHED'
+                {displayPubStatus === 'PUBLISHED'
                   ? 'Approve (Keep Published)'
                   : 'Approve (Keep Draft)'}
               </button>
               <button
                 type="button"
                 className="admin-btn admin-btn-sage"
+                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
                 onClick={() => handleReviewDecision('APPROVED', true)}
               >
                 Approve &amp; Publish
@@ -656,8 +1131,8 @@ export function ProblemReviewDrawer({
                   Publication Lifecycle
                 </h3>
               </div>
-              <AdminStatusPill tone={getPublicationTone(problem.publicationStatus)}>
-                Current: {getPublicationLabel(problem.publicationStatus)}
+              <AdminStatusPill tone={getPublicationTone(displayPubStatus)}>
+                Current: {getPublicationLabel(displayPubStatus)}
               </AdminStatusPill>
             </div>
 
@@ -687,31 +1162,47 @@ export function ProblemReviewDrawer({
               </div>
             )}
 
-            <div style={{ display: 'grid', gap: 6 }}>
-              <label htmlFor={`${baseId}-pub-reason`} className="admin-field-label">
-                Publication Action Reason (Audit Log) <span aria-hidden="true">*</span>
-              </label>
-              <textarea
-                ref={pubReasonRef}
-                id={`${baseId}-pub-reason`}
-                className="admin-input admin-reason-input"
-                rows={2}
-                aria-required="true"
-                aria-invalid={pubError ? true : undefined}
-                aria-describedby={pubError ? `${baseId}-pub-error` : undefined}
-                placeholder="Explain why publication state is changing (required for audit trail)..."
-                value={pubReason}
-                onChange={(event) => {
-                  setPubReason(event.target.value);
-                  if (pubError && event.target.value.trim()) setPubError(null);
-                }}
-              />
-            </div>
+            {isDemoMode ? (
+              <div style={{ display: 'grid', gap: 6 }}>
+                <label htmlFor={`${baseId}-pub-reason`} className="admin-field-label">
+                  Publication Action Reason (Audit Log) <span aria-hidden="true">*</span>
+                </label>
+                <textarea
+                  ref={pubReasonRef}
+                  id={`${baseId}-pub-reason`}
+                  className="admin-input admin-reason-input"
+                  rows={2}
+                  aria-required="true"
+                  aria-invalid={pubError ? true : undefined}
+                  aria-describedby={pubError ? `${baseId}-pub-error` : undefined}
+                  placeholder="Explain why publication state is changing (required for audit trail)..."
+                  value={pubReason}
+                  onChange={(event) => {
+                    setPubReason(event.target.value);
+                    if (pubError && event.target.value.trim()) setPubError(null);
+                  }}
+                />
+              </div>
+            ) : (
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)', lineHeight: 1.5 }}>
+                Publication transitions (<code>PUBLISHED</code>, <code>UNPUBLISHED</code>,{' '}
+                <code>ARCHIVED</code>) and deletion are persisted directly on the backend and recorded
+                in the Security Audit Log. Publishing requires an <code>APPROVED</code> review status;
+                archiving is terminal.
+              </p>
+            )}
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <button
                 type="button"
                 className="admin-btn admin-btn-sage"
+                disabled={
+                  !isDemoMode &&
+                  (isLiveMutating ||
+                    displayReviewStatus !== 'APPROVED' ||
+                    displayPubStatus === 'PUBLISHED' ||
+                    displayPubStatus === 'ARCHIVED')
+                }
                 onClick={() => handlePublicationAction('PUBLISH')}
               >
                 Publish
@@ -719,6 +1210,7 @@ export function ProblemReviewDrawer({
               <button
                 type="button"
                 className="admin-btn admin-btn-amber"
+                disabled={!isDemoMode && (isLiveMutating || displayPubStatus !== 'PUBLISHED')}
                 onClick={() => handlePublicationAction('UNPUBLISH')}
               >
                 Unpublish
@@ -726,6 +1218,7 @@ export function ProblemReviewDrawer({
               <button
                 type="button"
                 className="admin-btn admin-btn-secondary"
+                disabled={!isDemoMode && (isLiveMutating || displayPubStatus === 'ARCHIVED')}
                 onClick={() => handlePublicationAction('ARCHIVE')}
               >
                 Archive
@@ -733,6 +1226,7 @@ export function ProblemReviewDrawer({
               <button
                 type="button"
                 className="admin-btn admin-btn-danger"
+                disabled={!isDemoMode && isLiveMutating}
                 onClick={() => handlePublicationAction('DELETE')}
               >
                 Delete
