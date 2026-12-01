@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import React, { useState } from 'react';
 import { X, Plus, Trash2, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -169,16 +170,15 @@ export const QuestionAuthoringModal: React.FC<QuestionAuthoringModalProps> = ({
               <label htmlFor="q-type" className="block text-xs font-bold text-slate-700 mb-1">
                 Question Type
               </label>
-              <select
+              <Select
                 id="q-type"
                 value={type}
-                onChange={(e) => handleTypeChange(e.target.value as QuestionType)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                onValueChange={(value) => handleTypeChange(value as QuestionType)}
               >
                 <option value="SINGLE_CHOICE">Single Choice (1 correct answer)</option>
                 <option value="MULTIPLE_CHOICE">Multiple Choice (1+ correct answers)</option>
                 <option value="TRUE_FALSE">True / False</option>
-              </select>
+              </Select>
             </div>
 
             <div>

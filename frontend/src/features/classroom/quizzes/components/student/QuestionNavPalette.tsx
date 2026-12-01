@@ -1,5 +1,6 @@
 import React from 'react';
 import { Flag } from 'lucide-react';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 
 interface QuestionNavPaletteProps {
   totalQuestions: number;
@@ -8,6 +9,7 @@ interface QuestionNavPaletteProps {
   flaggedIndices: Set<number>;
   onSelectQuestion: (index: number) => void;
   className?: string;
+  loading?: boolean;
 }
 
 export const QuestionNavPalette: React.FC<QuestionNavPaletteProps> = ({
@@ -17,6 +19,7 @@ export const QuestionNavPalette: React.FC<QuestionNavPaletteProps> = ({
   flaggedIndices,
   onSelectQuestion,
   className = '',
+  loading = false,
 }) => {
   return (
     <nav
@@ -28,7 +31,7 @@ export const QuestionNavPalette: React.FC<QuestionNavPaletteProps> = ({
           Question Navigator
         </h2>
         <span className="text-xs font-semibold text-slate-700">
-          {answeredIndices.size} / {totalQuestions} answered
+          {loading ? <LoadingValue width="7ch" /> : <>{answeredIndices.size} / {totalQuestions}</>} answered
         </span>
       </div>
 

@@ -4,6 +4,10 @@ Nguồn: SRS ver 1.1 mục 4.6, [AssignmentController](../../backend/src/main/ja
 
 ## Soạn và quản lý bài tập
 
+Hộp thoại Clone Assignment cho phép chọn tên lớp đích trong các lớp đang hoạt động do Teacher sở hữu, loại trừ lớp nguồn. Danh sách tải đủ các trang từ API lớp học. Nút Clone chỉ khả dụng sau khi chọn một lớp hợp lệ.
+
+Trong danh sách Assignments của lớp, Teacher có thể bấm **Publish** trên bài `DRAFT`. Bài chuyển sang `SCHEDULED` nếu Start Time nằm trong tương lai, hoặc `PUBLISHED` nếu đã đến giờ mở. Nút **Close** trên bài `SCHEDULED` và `PUBLISHED` yêu cầu xác nhận trước khi đóng. Sau thao tác, danh sách, bộ lọc và dữ liệu Dashboard được cập nhật.
+
 | Method | Đường dẫn tiếp theo | Body / query | Thành công | Quyền |
 | :--- | :--- | :--- | :--- | :--- |
 | GET | `/` | — | 200 `ApiResponse<AssignmentSummaryView[]>` | Chủ lớp/thành viên hợp lệ |
@@ -26,7 +30,7 @@ Nguồn: SRS ver 1.1 mục 4.6, [AssignmentController](../../backend/src/main/ja
 
 `AddQuestionRequest` gồm `questionType=CODE|SINGLE_CHOICE|MULTIPLE_CHOICE|TRUE_FALSE|ESSAY`, `title`, `prompt`, `points` không âm, `gradingPolicy=ALL_OR_NOTHING|PARTIAL_CREDIT`, `essayFormat=TEXT_ONLY|FILE_ONLY|TEXT_AND_FILE`, `explanation`, `codeTemplate`, `codeLanguage`, `options[{content,isCorrect}]`, `publicProblemId`, `testCases[{input,expectedOutput,sample,allowDetails}]`, `questionWeight`, `codeCaseWeights`. Các trường áp dụng theo loại câu hỏi; testcase/correct answer thuộc dữ liệu Teacher, không được dựa vào `QuestionView` của Student để lấy đáp án ẩn. `CodeCaseWeightsRequest` là `{ "weights": [1, 2], "reason": "..." }`, lý do bắt buộc tối đa 500 ký tự. Chỉnh sửa chỉ thay working copy; revision đã công bố và attempt đang có giữ snapshot riêng. Sau khi chỉnh, Teacher phải publish revision mới để áp dụng cho attempt mới.
 
-Bài tập có trạng thái `DRAFT`, `SCHEDULED`, `PUBLISHED`, `CLOSED`. Publish trước `startTime` tạo `SCHEDULED`; tới giờ bắt đầu mới mở cho Student. Student trước giờ mở chỉ thấy metadata được phép trong danh sách, không thấy câu hỏi/cấu hình nhạy cảm ở API chi tiết. Đã có revision công bố hoặc attempt thì không xóa vật lý được; dùng close để giữ lịch sử. Clone tạo bài `DRAFT` ở lớp đích, không sao chép lịch sử nộp hay thông báo. `AttemptGrantRequest` là `{ "extraAttempts": 1, "reset": false, "reason": "..." }`; cấp/reset quota có audit và không xóa bài nộp cũ.
+Bài tập có trạng thái `DRAFT`, `SCHEDULED`, `PUBLISHED`, `CLOSED`. Teacher có thể mở lại bài `CLOSED` qua `PATCH /{assignmentId}/publish`; lịch mở, deadline và giới hạn lượt làm vẫn áp dụng, lịch sử bài nộp/điểm và snapshot cũ được giữ nguyên. Danh sách và trang chi tiết có thao tác nhanh Publish/Close/Reopen, mỗi lần đều yêu cầu popup xác nhận trước khi gửi request. Publish trước `startTime` tạo `SCHEDULED`; tới giờ bắt đầu mới mở cho Student. Student trước giờ mở chỉ thấy metadata được phép trong danh sách, không thấy câu hỏi/cấu hình nhạy cảm ở API chi tiết. Đã có revision công bố hoặc attempt thì không xóa vật lý được; dùng close để giữ lịch sử. Clone tạo bài `DRAFT` ở lớp đích, không sao chép lịch sử nộp hay thông báo. `AttemptGrantRequest` là `{ "extraAttempts": 1, "reset": false, "reason": "..." }`; cấp/reset quota có audit và không xóa bài nộp cũ.
 
 ## Làm bài, autosave và kết quả của chính mình
 

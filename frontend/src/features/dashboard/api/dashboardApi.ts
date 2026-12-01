@@ -43,6 +43,11 @@ export interface Notification {
   title: string;
   createdAt: string;
   readAt: string | null;
+  message?: string | null;
+  actionUrl?: string | null;
+  classroomId?: string | null;
+  targetId?: string | null;
+  targetType?: string | null;
 }
 
 export interface StudentDashboardResponse {

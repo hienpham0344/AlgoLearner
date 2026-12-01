@@ -143,6 +143,12 @@ public class ClassroomService {
     }
 
     @Transactional
+    public void unarchive(UUID actorId, UUID classroomId) {
+        var classroom = ownedOrAdminWritable(actorId, classroomId);
+        classroom.setStatus(ClassroomStatus.ACTIVE);
+    }
+
+    @Transactional
     public void delete(UUID actorId, UUID classroomId) {
         var classroom = ownedOrAdminWritable(actorId, classroomId);
         if (memberships.existsByClassroomId(classroomId) || requests.existsByClassroomId(classroomId)

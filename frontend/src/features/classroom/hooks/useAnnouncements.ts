@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PaginatedData } from '@/types/api';
 import { announcementApi } from '../api/announcementApi';
 import { announcementKeys } from '../api/announcementKeys';
 import type {
@@ -6,6 +7,18 @@ import type {
   CreateAnnouncementInput,
   UpdateAnnouncementInput,
 } from '../types';
+
+function sortAnnouncements(items: ClassroomAnnouncement[]): ClassroomAnnouncement[] {
+  return [...items].sort((a, b) => {
+    if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+    if (a.isPinned && b.isPinned) {
+      const aPin = a.pinnedAt ?? a.createdAt;
+      const bPin = b.pinnedAt ?? b.createdAt;
+      if (aPin !== bPin) return bPin.localeCompare(aPin);
+    }
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+}
 
 export function useAnnouncementsQuery(
   classId: string,
@@ -39,12 +52,44 @@ export function useCreateAnnouncementMutation(classId: string) {
   return useMutation({
     mutationFn: (input: CreateAnnouncementInput) => announcementApi.create(classId, input),
     onSuccess: async created => {
-      queryClient.setQueryData(announcementKeys.detail(classId, created.id), created);
+      const detailKey = announcementKeys.detail(classId, created.id);
+      const listsKey = announcementKeys.lists(classId);
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: announcementKeys.lists(classId) }),
-        queryClient.invalidateQueries({ queryKey: ['notifications'] }),
-        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        queryClient.cancelQueries({ queryKey: detailKey }),
+        queryClient.cancelQueries({ queryKey: listsKey }),
       ]);
+      queryClient.setQueryData(detailKey, created);
+      queryClient.setQueriesData<PaginatedData<ClassroomAnnouncement>>(
+        { queryKey: listsKey },
+        old => {
+          if (!old) return old;
+          const existingIdx = old.items.findIndex(item => item.id === created.id);
+          if (existingIdx >= 0) {
+            const nextItems = [...old.items];
+            nextItems[existingIdx] = created;
+            return { ...old, items: nextItems };
+          }
+          const size = Math.max(1, old.pagination.size);
+          const totalElements = old.pagination.totalElements + 1;
+          const totalPages = Math.ceil(totalElements / size);
+          const items =
+            old.pagination.page === 0
+              ? sortAnnouncements([created, ...old.items]).slice(0, size)
+              : old.items;
+          return {
+            items,
+            pagination: {
+              ...old.pagination,
+              totalElements,
+              totalPages,
+              isLast: totalPages === 0 || old.pagination.page >= totalPages - 1,
+            },
+          };
+        },
+      );
+      void queryClient.invalidateQueries({ queryKey: listsKey });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }
@@ -60,8 +105,24 @@ export function useUpdateAnnouncementMutation(classId: string) {
       input: UpdateAnnouncementInput;
     }) => announcementApi.update(classId, announcementId, input),
     onSuccess: async updated => {
-      queryClient.setQueryData(announcementKeys.detail(classId, updated.id), updated);
-      await queryClient.invalidateQueries({ queryKey: announcementKeys.lists(classId) });
+      const detailKey = announcementKeys.detail(classId, updated.id);
+      const listsKey = announcementKeys.lists(classId);
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: detailKey }),
+        queryClient.cancelQueries({ queryKey: listsKey }),
+      ]);
+      queryClient.setQueryData(detailKey, updated);
+      queryClient.setQueriesData<PaginatedData<ClassroomAnnouncement>>(
+        { queryKey: listsKey },
+        old =>
+          old
+            ? {
+                ...old,
+                items: old.items.map(item => (item.id === updated.id ? updated : item)),
+              }
+            : old,
+      );
+      void queryClient.invalidateQueries({ queryKey: listsKey });
     },
   });
 }
@@ -71,8 +132,36 @@ export function useDeleteAnnouncementMutation(classId: string) {
   return useMutation({
     mutationFn: (announcementId: string) => announcementApi.remove(classId, announcementId),
     onSuccess: async (_result, announcementId) => {
-      queryClient.removeQueries({ queryKey: announcementKeys.detail(classId, announcementId) });
-      await queryClient.invalidateQueries({ queryKey: announcementKeys.lists(classId) });
+      const detailKey = announcementKeys.detail(classId, announcementId);
+      const listsKey = announcementKeys.lists(classId);
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: detailKey }),
+        queryClient.cancelQueries({ queryKey: listsKey }),
+      ]);
+      queryClient.removeQueries({ queryKey: detailKey });
+      queryClient.setQueriesData<PaginatedData<ClassroomAnnouncement>>(
+        { queryKey: listsKey },
+        old => {
+          if (!old) return old;
+          const removed = old.items.some(item => item.id === announcementId);
+          const items = old.items.filter(item => item.id !== announcementId);
+          const size = Math.max(1, old.pagination.size);
+          const totalElements = removed
+            ? Math.max(0, old.pagination.totalElements - 1)
+            : old.pagination.totalElements;
+          const totalPages = totalElements === 0 ? 0 : Math.ceil(totalElements / size);
+          return {
+            items,
+            pagination: {
+              ...old.pagination,
+              totalElements,
+              totalPages,
+              isLast: totalPages === 0 || old.pagination.page >= totalPages - 1,
+            },
+          };
+        },
+      );
+      void queryClient.invalidateQueries({ queryKey: listsKey });
     },
   });
 }
@@ -85,8 +174,26 @@ export function useTogglePinAnnouncementMutation(classId: string) {
         ? announcementApi.unpin(classId, announcement.id)
         : announcementApi.pin(classId, announcement.id),
     onSuccess: async updated => {
-      queryClient.setQueryData(announcementKeys.detail(classId, updated.id), updated);
-      await queryClient.invalidateQueries({ queryKey: announcementKeys.lists(classId) });
+      const detailKey = announcementKeys.detail(classId, updated.id);
+      const listsKey = announcementKeys.lists(classId);
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: detailKey }),
+        queryClient.cancelQueries({ queryKey: listsKey }),
+      ]);
+      queryClient.setQueryData(detailKey, updated);
+      queryClient.setQueriesData<PaginatedData<ClassroomAnnouncement>>(
+        { queryKey: listsKey },
+        old =>
+          old
+            ? {
+                ...old,
+                items: sortAnnouncements(
+                  old.items.map(item => (item.id === updated.id ? updated : item)),
+                ),
+              }
+            : old,
+      );
+      void queryClient.invalidateQueries({ queryKey: listsKey });
     },
   });
 }

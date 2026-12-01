@@ -7,7 +7,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { DashboardSkeleton } from '../components/DashboardSkeleton';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 import { profileApi } from '@/features/profile/api/profileApi';
 import byteMascot from '@/assets/mascot-byte.svg';
 import { dashboardDemoData } from '../dashboardDemoData';
@@ -21,6 +21,7 @@ import { readStoredClassrooms, readStoredPersona } from '@/features/classroom/mo
 import { getClassroomLessonSummary } from '@/features/classroom/lessons/mock/lessonMockStore';
 import { lessonApi, lessonKeys } from '@/features/classroom/lessons/api/lessonApi';
 import '../styles/dashboard.css';
+import '../styles/dashboard-loading.css';
 
 const DISPLAY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -38,6 +39,42 @@ const EMPTY_DASHBOARD_DATA: StudentDashboardData = {
   },
   notifications: [],
 };
+
+/** Presentation rows use the same text wrappers as the records they replace. */
+function PendingStudentDeadlines() {
+  return <div className="dashboard-timeline" aria-hidden="true">
+    {[0, 1].map(row => <div className="dashboard-timeline-item" key={row}>
+      <div className="dashboard-timeline-date"><strong><LoadingValue width="2ch" /></strong><span><LoadingValue width="3ch" /></span></div>
+      <div className="dashboard-timeline-axis"><span className="dashboard-timeline-node" /></div>
+      <div className="dashboard-timeline-body">
+        <div className="dashboard-timeline-head"><span className="dashboard-timeline-title"><LoadingValue width="22ch" /></span><span className="dashboard-timeline-urgency"><LoadingValue width="8ch" /></span></div>
+        <p className="dashboard-timeline-meta"><span><LoadingValue width="14ch" /></span><span><LoadingValue width="8ch" /></span><span>Due <LoadingValue width="7ch" /></span></p>
+      </div>
+    </div>)}
+  </div>;
+}
+
+function PendingStudentClasses() {
+  return <div className="dashboard-class-list" aria-hidden="true">
+    {[0, 1].map(row => <div className="dashboard-class-row" key={row}>
+      <div className="dashboard-class-main">
+        <div className="dashboard-class-header"><strong><LoadingValue width="20ch" /></strong></div>
+        <p className="dashboard-class-module"><LoadingValue width="24ch" /></p>
+        <span className="dashboard-class-next">Next: <LoadingValue width="20ch" /></span>
+      </div>
+      <div className="dashboard-class-segments"><span className="dashboard-class-segments-label"><LoadingValue width="10ch" /> lessons</span><div className="dashboard-class-segments-track" /></div>
+    </div>)}
+  </div>;
+}
+
+function PendingStudentNotifications() {
+  return <div className="dashboard-notification-list" aria-hidden="true">
+    {[0, 1].map(row => <div className="dashboard-notification-row" key={row}>
+      <span className="dashboard-notification-indicator" />
+      <div className="dashboard-notification-body"><div className="dashboard-notification-head"><strong><LoadingValue width="18ch" /></strong><span><LoadingValue width="6ch" /></span></div></div>
+    </div>)}
+  </div>;
+}
 
 const shortDateFormatter = new Intl.DateTimeFormat('en', {
   timeZone: DISPLAY_TIME_ZONE,
@@ -320,6 +357,7 @@ export const DashboardPage = () => {
 
   const practice: PracticeStats = data.practice;
   const loadState = IS_DEMO ? 'ready' : resolveLoadState(dashboardQuery.isPending, dashboardQuery.isError, dashboardQuery.error);
+  const loading = loadState === 'loading';
 
   const rawDisplayName = profileQuery.data?.fullName || user.fullName || user.username;
   const displayName = rawDisplayName?.replace(/^Demo\s+/i, '') || user.username;
@@ -353,17 +391,15 @@ export const DashboardPage = () => {
         <span className="dashboard-today">{todayFormatter.format(new Date())}</span>
       </div>
 
-      {!IS_DEMO && dashboardQuery.data && (
+      {!IS_DEMO && !dashboardQuery.isError && (
         <p className="dashboard-availability-note" role="status">
-          {profileQuery.isError
+          {loading ? <LoadingValue width="32ch" /> : profileQuery.isError
             ? 'Profile details could not be loaded; your learning data is still available.'
             : 'Your learning activity is up to date.'}
         </p>
       )}
 
-      {!IS_DEMO && dashboardQuery.isPending ? (
-        <DashboardSkeleton role="STUDENT" />
-      ) : !IS_DEMO && dashboardQuery.isError ? (
+      {!IS_DEMO && dashboardQuery.isError ? (
         <div className="dashboard-fetch-state" role="alert">
           <span className="dashboard-eyebrow">YOUR LEARNING SPACE</span>
           <h2>
@@ -383,7 +419,8 @@ export const DashboardPage = () => {
           )}
         </div>
       ) : (
-        <div className="dashboard-grid">
+        <div className={`dashboard-grid${loading ? ' dashboard-loading' : ''}`} role={loading ? 'status' : undefined} aria-label={loading ? 'Loading student dashboard' : undefined} aria-busy={loading}>
+          {loading && <span className="sr-only">Loading dashboard data…</span>}
           <div className="dashboard-primary">
             <section aria-labelledby="learning-title" id="learning" className="dashboard-learning-section">
               <div className="dashboard-section-heading">
@@ -393,31 +430,31 @@ export const DashboardPage = () => {
 
               <div className="dashboard-learning-card" data-entered={progressEntered ? 'true' : 'false'}>
                 <InteractiveCourseBackground />
-                {featuredCourse ? (
+                {loading || featuredCourse ? (
                   <>
                     <div className="dashboard-learning-content">
                       <span className="dashboard-learning-label">
-                        CURRENT COURSE · {featuredCourse.topic}
+                        CURRENT COURSE · {loading ? <LoadingValue width="12ch" /> : featuredCourse?.topic}
                       </span>
-                      <h3>{featuredCourse.title}</h3>
-                      {featuredCourse.currentLesson && <p>Up next: {featuredCourse.currentLesson}</p>}
+                      <h3>{loading ? <LoadingValue width="70%" /> : featuredCourse?.title}</h3>
+                      {featuredCourse?.currentLesson && <p>Up next: {featuredCourse.currentLesson}</p>}
                       <div className="dashboard-progress-info">
                         <span>Course progress</span>
-                        <strong>{isLessonCoursesLoading ? 'Syncing…' : `${featuredCourse.progressPercent}%`}</strong>
+                        <strong>{loading || isLessonCoursesLoading ? <LoadingValue width="4ch" /> : `${featuredCourse?.progressPercent}%`}</strong>
                       </div>
                       <div
                         className="dashboard-progress-track"
-                        data-loading={isLessonCoursesLoading ? 'true' : 'false'}
-                        role="progressbar"
-                        aria-label={`${featuredCourse.title} progress`}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={featuredCourse.progressPercent}
+                        data-loading={loading || isLessonCoursesLoading ? 'true' : 'false'}
+                        role={loading ? undefined : 'progressbar'}
+                        aria-label={loading ? undefined : `${featuredCourse?.title} progress`}
+                        aria-valuemin={loading ? undefined : 0}
+                        aria-valuemax={loading ? undefined : 100}
+                        aria-valuenow={loading ? undefined : featuredCourse?.progressPercent}
                       >
-                        <span style={{ width: `${featuredCourse.progressPercent}%` }} />
+                        <span style={{ width: loading ? undefined : `${featuredCourse?.progressPercent}%` }} />
                       </div>
                       <div className="dashboard-learning-actions">
-                        {featuredCourse.href && (
+                        {featuredCourse?.href && (
                           <Link className="dashboard-learning-action" to={featuredCourse.href}>
                             {resolvedPrimaryClassroomHref ? 'Continue lesson' : 'Continue learning'} <ArrowRight size={15} aria-hidden="true" />
                           </Link>
@@ -439,15 +476,13 @@ export const DashboardPage = () => {
                       <span className="dashboard-learning-label">YOUR NEXT CHAPTER</span>
                       <h3>Your next chapter starts here.</h3>
                       <p>
-                        {IS_DEMO
-                          ? 'Choose a topic that interests you and start learning at your pace.'
-                          : 'Join a classroom with a class code from your instructor to start learning.'}
+                        Choose a topic that interests you and start learning at your pace.
                       </p>
                       <Link
                         className="dashboard-learning-action"
-                        to={IS_DEMO ? '/student/courses' : '/student/classrooms'}
+                        to="/student/classrooms"
                       >
-                        {IS_DEMO ? 'Explore courses' : 'Join a classroom'} <ArrowRight size={16} aria-hidden="true" />
+                        Join a classroom <ArrowRight size={16} aria-hidden="true" />
                       </Link>
                     </div>
                     <img className="dashboard-learning-mascot" src={byteMascot} alt="" width="280" height="280" />
@@ -487,7 +522,7 @@ export const DashboardPage = () => {
                 <h2 id="deadlines-title">Upcoming deadlines</h2>
               </div>
 
-              {sortedDeadlines.length ? (
+              {loading ? <PendingStudentDeadlines /> : sortedDeadlines.length ? (
                 <div className="dashboard-timeline" role="list">
                   {sortedDeadlines.map((item: LearningDeadline) => {
                     const urgency = getDeadlineUrgency(item.dueAt);
@@ -535,9 +570,7 @@ export const DashboardPage = () => {
                   <div>
                     <strong>No deadlines to show yet.</strong>
                     <p>
-                      {IS_DEMO
-                        ? 'Assignments and quizzes from your enrolled classes will appear here in chronological order.'
-                        : 'Assignments and quizzes will appear here once their classroom modules are connected.'}
+                      Assignments and quizzes from your enrolled classes will appear here in chronological order.
                     </p>
                   </div>
                 </div>
@@ -555,7 +588,7 @@ export const DashboardPage = () => {
                 </Link>
               </div>
 
-              {data.classes.length ? (
+              {loading ? <PendingStudentClasses /> : data.classes.length ? (
                 <div className="dashboard-class-list">
                   {data.classes.map(classroom => {
                     const nextClassDeadline = sortedDeadlines.find(item => item.className === classroom.name);
@@ -642,7 +675,7 @@ export const DashboardPage = () => {
                 <h2 id="notifications-title">Recent notifications</h2>
               </div>
 
-              {data.notifications.length ? (
+              {loading ? <PendingStudentNotifications /> : data.notifications.length ? (
                 <div className="dashboard-notification-list" role="list">
                   {data.notifications.map(notification => {
                     const isInternalRoute = Boolean(notification.href && notification.href.startsWith('/'));

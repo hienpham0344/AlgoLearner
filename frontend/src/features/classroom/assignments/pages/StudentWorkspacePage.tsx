@@ -4,6 +4,7 @@ import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAssignmentDetail } from '../hooks/useAssignments';
 import { useActiveAttempt, useSubmitAttempt } from '../hooks/useStudentAttempt';
+import { AssessmentWorkspacePending } from '../components/student/AssessmentWorkspaceFrame';
 import { AssessmentWorkspace } from '../components/student/AssessmentWorkspace';
 import { assignmentError } from '../api/assignmentApi';
 
@@ -17,14 +18,7 @@ export const StudentWorkspacePage: React.FC = () => {
   const submitMutation = useSubmitAttempt(classId, assignmentId);
 
   if (isAssignmentLoading || isAttemptLoading) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-8">
-        <div className="text-center space-y-2">
-          <div className="w-8 h-8 rounded-full border-2 border-slate-900 border-t-transparent animate-spin mx-auto" />
-          <p className="text-xs font-bold text-slate-700">Loading assessment workspace...</p>
-        </div>
-      </div>
-    );
+    return <AssessmentWorkspacePending title={assignment?.title} />;
   }
 
   if (attemptError || !activeAttempt) {

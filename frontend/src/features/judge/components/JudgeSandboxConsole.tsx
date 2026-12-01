@@ -110,7 +110,6 @@ export const JudgeSandboxConsole: React.FC<JudgeSandboxConsoleProps> = ({
 
           <span
             className="text-[11px] font-mono text-slate-500 bg-slate-100 px-2 py-1 rounded-md border border-slate-200"
-            title="Fair use execution policy"
           >
             Max 5 runs/min
           </span>
@@ -291,7 +290,7 @@ export const JudgeSandboxConsole: React.FC<JudgeSandboxConsoleProps> = ({
         {!isExecuting && !error && !result && (
           <div className="flex flex-col items-center justify-center py-8 text-slate-500 font-sans text-xs gap-1.5">
             <Code2 size={24} className="text-slate-600" aria-hidden="true" />
-            <p>Ready to run. Click &ldquo;Run Sample Code&rdquo; to test your solution.</p>
+            <p>Ready to run. Click &ldquo;Run Code&rdquo; to test your solution.</p>
           </div>
         )}
       </div>

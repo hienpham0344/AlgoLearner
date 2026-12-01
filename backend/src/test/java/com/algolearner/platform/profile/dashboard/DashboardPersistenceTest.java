@@ -145,7 +145,7 @@ class DashboardPersistenceTest extends PostgresIntegrationTest {
         org.mockito.Mockito.clearInvocations(namedJdbc);
         var result=repository.studentAssignments(context);
         assertThat(result.totalElements()).isEqualTo(12);assertThat(result.items()).hasSize(3);assertThat(result.hasMore()).isTrue();
-        org.mockito.Mockito.verify(namedJdbc,org.mockito.Mockito.times(1)).queryForObject(
+        org.mockito.Mockito.verify(namedJdbc,org.mockito.Mockito.times(0)).queryForObject(
                 org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyMap(),org.mockito.ArgumentMatchers.eq(Long.class));
         org.mockito.Mockito.verify(namedJdbc,org.mockito.Mockito.times(1)).query(
                 org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyMap(),org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<Object>>any());

@@ -1,3 +1,11 @@
+export type JudgeLanguage = 'JAVA' | 'PYTHON';
+
+export type JudgeContextType = 'PUBLIC_PROBLEM' | 'CLASS_ASSIGNMENT' | 'CLASS_PRACTICE';
+
+export type JudgeProblemFormat = 'STANDARD_IO' | 'FUNCTION_METHOD';
+
+export type JudgeFeedbackLevel = 'AGGREGATE' | 'TEST_STATUS' | 'DETAILED';
+
 export type JudgeStatus =
   | 'QUEUED'
   | 'PENDING'
@@ -9,10 +17,14 @@ export type JudgeStatus =
   | 'MEMORY_LIMIT_EXCEEDED'
   | 'COMPILATION_ERROR'
   | 'RUNTIME_ERROR'
+  | 'JUDGE_ERROR'
+  | 'CANCELLED'
   | 'SANDBOX_ERROR'
   | 'INTERNAL_ERROR';
 
 export type RunInputMode = 'SAMPLE' | 'CUSTOM';
+
+export type JudgePipelineState = 'idle' | 'queued' | 'running' | 'completed' | 'error' | 'timeout';
 
 export interface SampleTestCase {
   ordinalNumber?: number;
@@ -20,6 +32,8 @@ export interface SampleTestCase {
   expectedOutput: string;
   explanation?: string;
 }
+
+export type SampleTestCaseResponse = SampleTestCase;
 
 export interface JudgeCaseResult {
   ordinalNumber: number;
@@ -36,10 +50,11 @@ export interface JudgeCaseResult {
 
 export interface JudgeRunRequest {
   problemId?: string;
-  code: string;
-  language: string;
-  mode: RunInputMode;
+  language: JudgeLanguage | string;
+  sourceCode: string;
+  code?: string;
   customInput?: string;
+  mode?: RunInputMode;
   sampleTestCases?: SampleTestCase[];
 }
 
@@ -53,6 +68,59 @@ export interface JudgeRunResponse {
   compilerOutput?: string | null;
   cases: JudgeCaseResult[];
   errorMessage?: string | null;
+}
+
+export interface JudgeSubmitRequest {
+  problemId: string;
+  language: JudgeLanguage | string;
+  sourceCode: string;
+}
+
+export interface JudgeSubmissionResponse {
+  id: string;
+  problemId: string;
+  submitterId: string;
+  testCaseVersionId?: string;
+  language: JudgeLanguage;
+  status: JudgeStatus;
+  executionTimeMs?: number | null;
+  memoryUsedKb?: number | null;
+  compilerOutput?: string | null;
+  errorMessage?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  cases?: JudgeCaseResult[];
+}
+
+export interface JudgeRejudgeRequest {
+  reason?: string;
+}
+
+export interface JudgeRejudgeResponse {
+  historyId: number;
+  submissionId: string;
+  previousStatus: JudgeStatus;
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  requestedAt: string;
+}
+
+export interface JudgeProblemResponse {
+  id: string;
+  ownerId: string;
+  contextType: JudgeContextType;
+  contextId: string;
+  classroomId?: string | null;
+  title: string;
+  format: JudgeProblemFormat;
+  timeLimitMs: number;
+  memoryLimitMb: number;
+  feedbackLevel: JudgeFeedbackLevel;
+  enabledLanguages: JudgeLanguage[] | string[];
+  starterCodeJava?: string | null;
+  starterCodePython?: string | null;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface JudgeStatusBadgeConfig {
