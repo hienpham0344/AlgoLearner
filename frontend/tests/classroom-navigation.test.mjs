@@ -11,14 +11,14 @@ const mod = { exports: {} };
 new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(mod, mod.exports, createRequire(import.meta.url));
 const { classroomHref, resolveClassroomSection, normalizeClassroomSearch } = mod.exports;
 const roles = ['TEACHER', 'STUDENT', 'ADMIN'];
-const sections = ['overview', 'lessons', 'assignments', 'quizzes', 'announcements', 'members', 'classmates', 'settings', 'security'];
+const sections = ['overview', 'lessons', 'assignments', 'quizzes', 'practice', 'announcements', 'members', 'classmates', 'settings', 'security'];
 
 test('classroomHref canonicalizes every role and section', () => {
   for (const role of roles) for (const section of sections) {
     const href = classroomHref({ role, classId: 'class id/1', section });
     const canonical = role === 'TEACHER' && section === 'security' ? 'settings' : role === 'ADMIN' && section === 'settings' ? 'security' : section;
     const path = `/${role.toLowerCase()}/classrooms/class%20id%2F1`;
-    assert.equal(href, ['lessons', 'assignments', 'quizzes'].includes(canonical) ? `${path}/${canonical}` : `${path}${canonical === 'overview' ? '' : `?tab=${canonical}`}`);
+    assert.equal(href, ['lessons', 'assignments', 'quizzes', 'practice'].includes(canonical) ? `${path}/${canonical}` : `${path}${canonical === 'overview' ? '' : `?tab=${canonical}`}`);
   }
 });
 
@@ -33,11 +33,13 @@ test('classroomHref preserves preview only for teachers and announcement id only
 });
 
 test('legacy tabs resolve and normalize to canonical sections', () => {
-  for (const tab of ['lessons', 'assignments', 'quizzes']) {
+  for (const tab of ['lessons', 'assignments', 'quizzes', 'practice']) {
     assert.equal(resolveClassroomSection({ pathname: '/student/classrooms/c1', search: `?tab=${tab}`, role: 'STUDENT' }), tab);
     const params = normalizeClassroomSearch({ pathname: '/student/classrooms/c1', search: `?tab=${tab}`, role: 'STUDENT' });
     assert.equal(params.has('tab'), false);
   }
+  assert.equal(resolveClassroomSection({ pathname: '/student/classrooms/c1/practice', search: '', role: 'STUDENT' }), 'practice');
+  assert.equal(resolveClassroomSection({ pathname: '/teacher/classrooms/c1/practice', search: '?preview=student', role: 'TEACHER' }), 'practice');
   for (const tab of ['code', 'security']) assert.equal(resolveClassroomSection({ pathname: '/teacher/classrooms/c1', search: `?tab=${tab}`, role: 'TEACHER' }), 'settings');
   assert.equal(resolveClassroomSection({ pathname: '/student/classrooms/c1/lessons', search: '?tab=assignments', role: 'STUDENT' }), 'lessons');
 });

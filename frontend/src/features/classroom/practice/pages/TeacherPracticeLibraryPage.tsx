@@ -1,14 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, ShieldAlert } from 'lucide-react';
+import { Code2, Eye, Plus, Search, ShieldAlert, X } from 'lucide-react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell, useClassroomPrimaryOutlet } from '@/features/classroom/components/ClassroomShell';
 import { ConfirmationModal } from '@/features/classroom/components/ConfirmationModal';
-import { classroomApi, classroomKeys } from '@/features/classroom/api/classroomApi';
-import { lessonApi, lessonKeys } from '@/features/classroom/lessons/api/lessonApi';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
 import { useAuth } from '@/hooks/useAuth';
 import { classifyTeacherPracticeError, teacherPracticeApi } from '../api/teacherPracticeApi';
 import { teacherPracticeKeys } from '../api/teacherPracticeKeys';
+import { StatementMarkdown } from '../components/StatementMarkdown';
 import { ExercisePreviewPanel } from '../components/studio/ExercisePreviewPanel';
 import { PracticeEmptyState } from '../components/studio/PracticeEmptyState';
 import {
@@ -20,7 +21,11 @@ import { PracticeHeader } from '../components/studio/PracticeHeader';
 import { PracticeSummaryStrip } from '../components/studio/PracticeSummaryStrip';
 import { PracticeTable } from '../components/studio/PracticeTable';
 import type { PracticeSummary } from '../types';
-import { runViewTransition } from '../utils/practiceFormatters';
+import {
+  formatLanguageLabel,
+  formatProblemTypeLabel,
+  runViewTransition,
+} from '../utils/practiceFormatters';
 import 'katex/dist/katex.min.css';
 import '../styles/teacher-practice.css';
 
@@ -33,12 +38,65 @@ const LIBRARY_STATE_KEY = (classroomId: string) => `ps-library-search:${classroo
 
 /**
  * Practice Studio — Full-width Linear + Editorial exercise management workspace.
- * Combines confident typography, asymmetric summary bar, cohesive filter toolbar,
- * proportional exercise table, and optional right-side contextual Quick Preview panel.
+ * Renders directly inside Level 1 ClassroomPrimaryLayout when mounted via outlet,
+ * and switches to read-only Student Preview when `?preview=student` is active.
  */
 export const TeacherPracticeLibraryPage: React.FC = () => {
+  const outletModel = useClassroomPrimaryOutlet();
   const { id: classroomId = '' } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+
+  const isTeacherRole = !user || user.role === 'TEACHER';
+  const legacySelected = searchParams.get('selected');
+  const legacyTab = searchParams.get('tab');
+
+  if (!isTeacherRole) {
+    return (
+      <Navigate
+        to={
+          user?.role === 'STUDENT' && classroomId
+            ? `/student/classrooms/${encodeURIComponent(classroomId)}/practice`
+            : '/dashboard'
+        }
+        replace
+      />
+    );
+  }
+
+  // Backward-compatible redirect for bookmarked ?selected=<practiceId> URLs
+  if (legacySelected) {
+    const mappedTab =
+      legacyTab === 'monitoring' ? '?tab=progress' : legacyTab === 'testcases' ? '?tab=testcases' : '';
+    return (
+      <Navigate
+        to={`/teacher/classrooms/${encodeURIComponent(classroomId)}/practice/${encodeURIComponent(legacySelected)}${mappedTab}`}
+        replace
+      />
+    );
+  }
+
+  if (outletModel) {
+    return <TeacherPracticeLibraryContent key={classroomId} classroomId={classroomId} model={outletModel} />;
+  }
+
+  return (
+    <ClassroomShell classId={classroomId} role="TEACHER" level="primary" section="practice">
+      {model => <TeacherPracticeLibraryContent key={classroomId} classroomId={classroomId} model={model} />}
+    </ClassroomShell>
+  );
+};
+
+interface TeacherPracticeLibraryContentProps {
+  classroomId: string;
+  model: ClassroomShellModel;
+}
+
+const TeacherPracticeLibraryContent: React.FC<TeacherPracticeLibraryContentProps> = ({
+  classroomId,
+  model,
+}) => {
+  const source = useClassroomSource();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -48,9 +106,6 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
   const [confirmAction, setConfirmAction] = useState<LibraryConfirmAction>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const previewTriggerRef = useRef<HTMLElement | null>(null);
-
-  const legacySelected = searchParams.get('selected');
-  const legacyTab = searchParams.get('tab');
 
   const statusParam = searchParams.get('status');
   const statusFilter: LibraryStatusFilter =
@@ -62,51 +117,27 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
   const sortOrder: LibrarySortOrder =
     sortParam === 'created_desc' || sortParam === 'title_asc' ? sortParam : 'updated_desc';
 
-  const isTeacherRole = !user || user.role === 'TEACHER';
-
-  const persona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    email: user?.email || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    role: 'TEACHER' as const,
-  };
-
-  const classroomQuery = useQuery({
-    queryKey: classroomKeys.detail(classroomId),
-    queryFn: () => classroomApi.get(classroomId),
-    enabled: Boolean(classroomId && isTeacherRole),
-    retry: false,
-  });
-
   const listQuery = useQuery({
     queryKey: teacherPracticeKeys.classList(classroomId, page),
     queryFn: ({ signal }) => teacherPracticeApi.list(classroomId, page, 50, signal),
-    enabled: Boolean(classroomId && isTeacherRole),
-    retry: false,
-  });
-
-  const lessonsQuery = useQuery({
-    queryKey: lessonKeys.list(user?.id || '', classroomId, 0),
-    queryFn: ({ signal }) => lessonApi.list(classroomId, 0, signal),
-    enabled: Boolean(classroomId && user?.id && isTeacherRole),
+    enabled: Boolean(classroomId && model.canAccess),
     retry: false,
   });
 
   const previewDetailQuery = useQuery({
     queryKey: teacherPracticeKeys.detail(classroomId, previewId ?? ''),
     queryFn: ({ signal }) => teacherPracticeApi.get(classroomId, previewId!, signal),
-    enabled: Boolean(classroomId && previewId && isTeacherRole),
+    enabled: Boolean(classroomId && previewId && model.canAccess),
     retry: false,
   });
 
   const lessonTitles = useMemo(() => {
     const map = new Map<string, string>();
-    for (const lesson of lessonsQuery.data?.items ?? []) {
+    for (const lesson of model.lessons) {
       map.set(lesson.id, lesson.title);
     }
     return map;
-  }, [lessonsQuery.data]);
+  }, [model.lessons]);
 
   const items = listQuery.data?.items ?? [];
 
@@ -146,6 +177,15 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
     return sorted;
   }, [items, statusFilter, searchQuery, sortOrder]);
 
+  const publishedPreviewItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter(item => {
+      if (item.status !== 'PUBLISHED') return false;
+      if (q && !item.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [items, searchQuery]);
+
   const statusMutation = useMutation({
     mutationFn: ({ practiceId }: { practiceId: string }) =>
       teacherPracticeApi.changeStatus(classroomId, practiceId, 'ARCHIVED'),
@@ -181,10 +221,12 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
       }
     }
     setSearchParams(next, { replace: true });
-    try {
-      sessionStorage.setItem(LIBRARY_STATE_KEY(classroomId), next.toString());
-    } catch {
-      // SessionStorage unavailable in restricted tabs
+    if (!source.isPreview) {
+      try {
+        sessionStorage.setItem(LIBRARY_STATE_KEY(classroomId), next.toString());
+      } catch {
+        // SessionStorage unavailable in restricted tabs
+      }
     }
   };
 
@@ -220,60 +262,245 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
     }
   };
 
-  if (!isTeacherRole) {
-    return (
-      <Navigate
-        to={
-          user?.role === 'STUDENT' && classroomId
-            ? `/student/classrooms/${encodeURIComponent(classroomId)}/practice`
-            : '/dashboard'
-        }
-        replace
-      />
-    );
-  }
-
-  // Backward-compatible redirect for bookmarked ?selected=<practiceId> URLs
-  if (legacySelected) {
-    const mappedTab =
-      legacyTab === 'monitoring' ? '?tab=progress' : legacyTab === 'testcases' ? '?tab=testcases' : '';
-    return (
-      <Navigate
-        to={`/teacher/classrooms/${encodeURIComponent(classroomId)}/practice/${encodeURIComponent(legacySelected)}${mappedTab}`}
-        replace
-      />
-    );
-  }
-
-  const classroom = classroomQuery.data;
+  const classroom = model.classroom;
   const classroomArchived = classroom?.status === 'ARCHIVED';
   const isOwnerConflict =
-    (classroomQuery.error && classifyTeacherPracticeError(classroomQuery.error).status === 403) ||
-    (listQuery.error && classifyTeacherPracticeError(listQuery.error).status === 403) ||
-    Boolean(classroom && user?.id && classroom.ownerId !== user.id);
+    Boolean(listQuery.error && classifyTeacherPracticeError(listQuery.error).status === 403);
 
   if (isOwnerConflict) {
     return (
-      <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Practice Studio">
-        <div className="ps-studio">
-          <div role="alert" className="ps-restricted-box">
-            <ShieldAlert size={20} aria-hidden="true" />
-            <h2>Classroom ownership required</h2>
-            <p>
-              Only the owning Teacher of this classroom can create, edit, publish, or review practice problems.
-            </p>
-            <Link to="/teacher/classrooms" className="ps-btn-primary">
-              Back to My Classrooms
-            </Link>
-          </div>
+      <div className="ps-studio">
+        <div role="alert" className="ps-restricted-box">
+          <ShieldAlert size={20} aria-hidden="true" />
+          <h2>Classroom ownership required</h2>
+          <p>
+            Only the owning Teacher of this classroom can create, edit, publish, or review practice problems.
+          </p>
+          <Link to="/teacher/classrooms" className="ps-btn-primary">
+            Back to My Classrooms
+          </Link>
         </div>
-      </ClassroomLayout>
+      </div>
     );
   }
 
   const totalExercises = listQuery.data?.pagination.totalElements ?? items.length;
   const hasMultiplePages = (listQuery.data?.pagination.totalPages ?? 1) > 1;
   const previewSummary = items.find(i => i.id === previewId) ?? null;
+
+  if (source.isPreview) {
+    const publishedTotal = items.filter(item => item.status === 'PUBLISHED').length;
+    const selectedStudentPreview =
+      publishedPreviewItems.find(item => item.id === previewId) ?? null;
+    const previewDetail =
+      selectedStudentPreview && previewDetailQuery.data?.id === selectedStudentPreview.id
+        ? previewDetailQuery.data
+        : undefined;
+
+    return (
+      <section className="max-w-6xl mx-auto space-y-5" aria-label="Student practice preview">
+        <div className="pb-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight">Class Practice</h2>
+            <p className="text-xs text-slate-600 mt-1">
+              Practice at your own pace. No deadline, no grade, unlimited attempts.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full self-start sm:self-auto">
+            <Code2 size={13} aria-hidden="true" />
+            <span>{publishedTotal} published</span>
+          </span>
+        </div>
+
+        <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700">
+          Student preview is read-only. Only published exercises are visible, and code execution or submissions are disabled.
+        </p>
+
+        {listQuery.isPending ? (
+          <div className="space-y-3" role="status">
+            {[0, 1, 2].map(idx => (
+              <div key={idx} className="h-20 rounded-2xl bg-slate-200/70 animate-pulse" />
+            ))}
+            <span className="sr-only">Loading published practice exercises…</span>
+          </div>
+        ) : listQuery.isError ? (
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
+            {classifyTeacherPracticeError(listQuery.error).message}{' '}
+            {classifyTeacherPracticeError(listQuery.error).canRetry && (
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => void listQuery.refetch()}
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        ) : publishedTotal === 0 ? (
+          <div className="p-10 rounded-2xl border border-dashed border-slate-300 bg-white text-center space-y-1.5">
+            <h3 className="text-sm font-bold text-slate-900">No published practice problems yet.</h3>
+            <p className="text-xs text-slate-600">
+              Published coding problems for this classroom will appear here automatically.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="relative flex-1 min-w-[220px] max-w-md">
+                <span className="sr-only">Search published exercises</span>
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={event => updateFilterParam({ q: event.target.value })}
+                  placeholder="Search published exercises…"
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-slate-900 focus:outline-none"
+                />
+              </label>
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline"
+                  onClick={() => updateFilterParam({ q: null })}
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+
+            {publishedPreviewItems.length === 0 ? (
+              <div className="p-8 rounded-2xl border border-dashed border-slate-300 bg-white text-center space-y-2">
+                <p className="text-sm font-semibold text-slate-900">No published exercises match your search.</p>
+                <button
+                  type="button"
+                  className="ps-btn-secondary ps-btn-sm"
+                  onClick={() => updateFilterParam({ q: null })}
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3">
+                {publishedPreviewItems.map(item => {
+                  const isExpanded = selectedStudentPreview?.id === item.id;
+                  const linkedLesson = item.lessonId ? lessonTitles.get(item.lessonId) ?? null : null;
+                  return (
+                    <article
+                      key={item.id}
+                      className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1.5 min-w-0">
+                          <h3 className="text-base font-bold text-slate-900 break-words">
+                            {item.title}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                            <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 font-medium text-slate-800">
+                              {formatProblemTypeLabel(item.problemType)}
+                            </span>
+                            <span>{item.allowedLanguages.map(formatLanguageLabel).join(' · ')}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">
+                              {item.timeLimitMs} ms · {item.memoryLimitMb} MB
+                            </span>
+                            {linkedLesson && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>Lesson: {linkedLesson}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="ps-btn-secondary ps-btn-sm shrink-0 self-start sm:self-auto"
+                          aria-expanded={isExpanded}
+                          onClick={() => setPreviewId(prev => (prev === item.id ? null : item.id))}
+                        >
+                          {isExpanded ? (
+                            <>
+                              <X size={14} aria-hidden="true" />
+                              <span>Hide statement</span>
+                            </>
+                          ) : (
+                            <>
+                              <Eye size={14} aria-hidden="true" />
+                              <span>Preview problem</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="border-t border-slate-200 pt-4 space-y-4">
+                          {previewDetailQuery.isPending && !previewDetail ? (
+                            <p role="status" className="text-xs text-slate-600">
+                              Loading problem statement…
+                            </p>
+                          ) : previewDetailQuery.isError && !previewDetail ? (
+                            <div role="alert" className="text-xs text-rose-700">
+                              Could not load problem statement preview.{' '}
+                              <button
+                                type="button"
+                                className="underline font-semibold"
+                                onClick={() => void previewDetailQuery.refetch()}
+                              >
+                                Retry
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="ps-preview-statement">
+                                <StatementMarkdown content={previewDetail?.description} />
+                              </div>
+
+                              {(previewDetail?.sampleTestcases?.length ?? 0) > 0 && (
+                                <div className="space-y-2">
+                                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                                    Sample cases ({previewDetail?.sampleTestcases.length})
+                                  </h4>
+                                  <div className="ps-examples-stack">
+                                    {previewDetail?.sampleTestcases.map((sample, idx) => (
+                                      <div key={sample.id} className="ps-example-block">
+                                        <div className="ps-example-label">Sample {idx + 1}</div>
+                                        <div className="ps-example-pair">
+                                          <div className="ps-io-column">
+                                            <div className="ps-io-head">
+                                              <span>Input</span>
+                                            </div>
+                                            <pre className="ps-io-pre">{sample.input || '(empty)'}</pre>
+                                          </div>
+                                          <div className="ps-io-column">
+                                            <div className="ps-io-head">
+                                              <span>Output</span>
+                                            </div>
+                                            <pre className="ps-io-pre">{sample.expectedOutput || '(empty)'}</pre>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   const emptyFilterTitle =
     searchQuery.trim()
@@ -291,7 +518,7 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
     : 'Switch filters or create a new coding exercise for your class.';
 
   return (
-    <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Practice Studio">
+    <>
       <div className="ps-studio">
         <PracticeHeader
           decorativeWave
@@ -510,6 +737,6 @@ export const TeacherPracticeLibraryPage: React.FC = () => {
           }
         }}
       />
-    </ClassroomLayout>
+    </>
   );
 };

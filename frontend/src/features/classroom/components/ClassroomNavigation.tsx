@@ -40,7 +40,7 @@ export function ClassroomNavigation({
       { section: 'lessons' as const, label: 'Class lessons', Icon: BookOpenText, count: 'lessons' as const },
       { section: 'assignments' as const, label: 'Class assignments', Icon: FileCode2, count: 'assignments' as const },
       { section: 'quizzes' as const, label: 'Class quizzes', Icon: ClipboardCheck, count: 'quizzes' as const },
-      ...(!student ? [{ section: 'practice' as const, label: 'Practice', Icon: Code2 }] : []),
+      { section: 'practice' as const, label: 'Practice', Icon: Code2 },
       { section: 'announcements' as const, label: 'Announcements', Icon: Bell, count: 'announcements' as const },
     ] : []),
     student ? { section: 'classmates', label: 'Classmates', Icon: Users, count: 'classmates' }

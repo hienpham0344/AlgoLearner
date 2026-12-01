@@ -7,6 +7,7 @@ import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
 import { FilterSelect } from '@/components/ui/FilterSelect';
 import { classroomApi, classroomKeys } from '@/features/classroom/api/classroomApi';
+import { useClassroomPrimaryOutlet } from '@/features/classroom/components/ClassroomShell';
 import { readStoredClassrooms, readStoredPersona } from '@/features/classroom/mock/useClassroomStore';
 import {
   classifyPracticeError,
@@ -35,6 +36,8 @@ type LanguageFilter = 'all' | PracticeLanguage;
 type SortOrder = 'newest' | 'title_asc';
 
 export const PracticeStudioPage: React.FC = () => {
+  const outletModel = useClassroomPrimaryOutlet();
+  const isEmbeddedInClassroomShell = outletModel !== null;
   const { id: routeClassroomId } = useParams<{ id: string }>();
   const { user } = useAuth();
   const isDemoMode = useIsDemoMode();
@@ -110,7 +113,7 @@ export const PracticeStudioPage: React.FC = () => {
       }
       return classroomApi.list(page);
     },
-    enabled: isStudent,
+    enabled: isStudent && !isEmbeddedInClassroomShell,
     retry: false,
     staleTime: 30_000,
   });
@@ -142,18 +145,23 @@ export const PracticeStudioPage: React.FC = () => {
       }
       return classroomApi.get(selectedClassroomId);
     },
-    enabled: isStudent && Boolean(selectedClassroomId),
+    enabled: isStudent && Boolean(selectedClassroomId) && !isEmbeddedInClassroomShell,
     retry: false,
   });
 
   const classPracticesQuery = useQuery({
     queryKey: practiceKeys.classList(selectedClassroomId, page),
     queryFn: () => practiceApi.list(selectedClassroomId, page),
-    enabled: isStudent && activeScope === 'classroom' && Boolean(selectedClassroomId),
+    enabled:
+      isStudent &&
+      activeScope === 'classroom' &&
+      Boolean(selectedClassroomId) &&
+      (!isEmbeddedInClassroomShell || outletModel.canAccess),
     retry: false,
   });
 
   const activeClassroomName =
+    outletModel?.classroom?.name ||
     classroomDetailQuery.data?.name ||
     enrolledClassrooms.find(c => c.id === selectedClassroomId)?.name ||
     null;
@@ -327,39 +335,44 @@ export const PracticeStudioPage: React.FC = () => {
     );
   }
 
-  return (
-    <WorkspaceLayout
-      role="STUDENT"
-      mainClassName="practice-page practice-class-library-page"
-      breadcrumb={classLibraryBreadcrumb}
+  const classLibraryContent = (
+    <div
+      className={
+        isEmbeddedInClassroomShell
+          ? 'practice-studio practice-view-enter px-0! py-0!'
+          : 'practice-studio practice-view-enter'
+      }
     >
-      <div className="practice-studio practice-view-enter">
-        <header className="practice-editorial-top open-textbook-class-header">
-          <div>
-            {routeClassroomId && (
-              <Link to="/practice" className="practice-back-crumb open-textbook-parent">
-                <ArrowLeft size={14} aria-hidden="true" />
-                <span>All classrooms</span>
-              </Link>
-            )}
-            <h1>{activeClassroomName || 'Class practice'}</h1>
-            <p>Practice at your own pace. No deadline, no grade, unlimited attempts.</p>
-          </div>
-          {classroomDraft && (
-            <Link
-              className="practice-inline-resume"
-              to={buildProblemWorkspacePath(
-                classroomDraft.scope,
-                classroomDraft.classroomId,
-                classroomDraft.problemId,
-                returnContext,
-              )}
-            >
-              <span className="practice-inline-resume-tag">CONTINUE DRAFT</span>
-              <strong>{classroomDraft.title}</strong>
+      <header className="practice-editorial-top open-textbook-class-header">
+        <div>
+          {routeClassroomId && (
+            <Link to="/practice" className="practice-back-crumb open-textbook-parent">
+              <ArrowLeft size={14} aria-hidden="true" />
+              <span>All classrooms</span>
             </Link>
           )}
-        </header>
+          {isEmbeddedInClassroomShell ? (
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">Class practice</h2>
+          ) : (
+            <h1>{activeClassroomName || 'Class practice'}</h1>
+          )}
+          <p>Practice at your own pace. No deadline, no grade, unlimited attempts.</p>
+        </div>
+        {classroomDraft && (
+          <Link
+            className="practice-inline-resume"
+            to={buildProblemWorkspacePath(
+              classroomDraft.scope,
+              classroomDraft.classroomId,
+              classroomDraft.problemId,
+              returnContext,
+            )}
+          >
+            <span className="practice-inline-resume-tag">CONTINUE DRAFT</span>
+            <strong>{classroomDraft.title}</strong>
+          </Link>
+        )}
+      </header>
 
         {!canAccessStudio ? (
           <div role="alert" className="py-12 border-b border-slate-300 text-sm text-slate-700">
@@ -524,6 +537,19 @@ export const PracticeStudioPage: React.FC = () => {
           </section>
         )}
       </div>
+  );
+
+  if (isEmbeddedInClassroomShell) {
+    return classLibraryContent;
+  }
+
+  return (
+    <WorkspaceLayout
+      role="STUDENT"
+      mainClassName="practice-page practice-class-library-page"
+      breadcrumb={classLibraryBreadcrumb}
+    >
+      {classLibraryContent}
     </WorkspaceLayout>
   );
 };

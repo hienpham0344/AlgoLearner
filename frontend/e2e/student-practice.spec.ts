@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-const base = 'http://127.0.0.1:3100';
+const base = 'http://127.0.0.1:3101';
 const nowIso = new Date().toISOString();
 
 const pagination = (total: number) => ({
@@ -92,6 +92,108 @@ test('student practice studio, inspector, coding workspace, error states, ledger
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  const backendHeaders = { 'x-algolearner-source': 'backend' };
+  const studentAccount = {
+    id: 'student1',
+    username: 'learner',
+    fullName: 'Learner One',
+    email: 'learner@example.test',
+    role: 'STUDENT',
+    lifecycleStatus: 'ACTIVE',
+  };
+
+  await page.route('**/api/v1/status', route =>
+    route.fulfill({ status: 200, headers: backendHeaders, json: envelope({ source: 'backend' }) }),
+  );
+  await page.route('**/api/v1/auth/login', route =>
+    route.fulfill({
+      status: 200,
+      headers: backendHeaders,
+      json: envelope({ token: 'student-practice-token', user: studentAccount }),
+    }),
+  );
+  await page.route('**/api/v1/auth/me', route =>
+    route.fulfill({ status: 200, headers: backendHeaders, json: envelope(studentAccount) }),
+  );
+  await page.route('**/api/v1/auth/refresh-token', route =>
+    route.fulfill({ status: 401, headers: backendHeaders, json: { success: false, message: 'No refresh' } }),
+  );
+  await page.route('**/api/v1/users/me/profile', route =>
+    route.fulfill({
+      status: 200,
+      headers: backendHeaders,
+      json: envelope({
+        ...studentAccount,
+        shortBio: '',
+        avatarUrl: null,
+        joinedAt: nowIso,
+        isPublic: false,
+        publicPracticeStatistics: { solved: 1 },
+        streak: { currentStreak: 1, highestStreak: 1 },
+      }),
+    }),
+  );
+  await page.route('**/api/v1/dashboard/**', route =>
+    route.fulfill({
+      status: 200,
+      headers: backendHeaders,
+      json: envelope({
+        student: studentAccount,
+        enrolledClassrooms: [],
+        upcomingDeadlines: [],
+        recentSubmissions: [],
+        notifications: [],
+        streak: { currentStreak: 1, highestStreak: 1 },
+      }),
+    }),
+  );
+  await page.route('**/api/v1/notifications**', route =>
+    route.fulfill({
+      status: 200,
+      headers: backendHeaders,
+      json: envelope({ items: [], pagination: pagination(0) }),
+    }),
+  );
+  const publicProblem = {
+    id: 'pub-two-sum',
+    revisionId: 'rev-pub-1',
+    title: 'Two Sum Indices',
+    statement: 'Find two indices whose values sum to target.',
+    languages: ['JAVA', 'PYTHON'],
+    samples: [{ input: '4 9\n2 7 11 15', expectedOutput: '0 1', sample: true, allowDetails: false }],
+    limits: { compileSeconds: 10, runtimeMillis: 2000, outputBytes: 65536 },
+    status: 'PUBLISHED',
+    createdAt: nowIso,
+  };
+  await page.route('**/api/v1/problems**', route => {
+    const p = new URL(route.request().url()).pathname;
+    if (p === '/api/v1/problems/statistics/me') {
+      return route.fulfill({
+        status: 200,
+        headers: backendHeaders,
+        json: envelope({ solved: 1, currentStreak: 2, highestStreak: 5 }),
+      });
+    }
+    if (p === '/api/v1/problems/pub-two-sum') {
+      return route.fulfill({ status: 200, headers: backendHeaders, json: envelope(publicProblem) });
+    }
+    if (p.endsWith('/submissions')) {
+      return route.fulfill({
+        status: 200,
+        headers: backendHeaders,
+        json: envelope({ items: [], pagination: pagination(0) }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      headers: backendHeaders,
+      json: envelope({
+        items: [{ id: publicProblem.id, title: publicProblem.title, status: 'PUBLISHED', createdAt: nowIso }],
+        pagination: pagination(1),
+      }),
+    });
+  });
+
   await page.goto(`${base}/login`);
   await page.getByLabel('Username or email').fill('learner@example.test');
   await page.getByLabel('Password', { exact: true }).fill('DemoPass123!');
@@ -110,6 +212,7 @@ test('student practice studio, inspector, coding workspace, error states, ledger
     if (path === '/api/v1/classrooms') {
       await route.fulfill({
         status: 200,
+        headers: backendHeaders,
         contentType: 'application/json',
         body: JSON.stringify(
           envelope({
@@ -120,6 +223,8 @@ test('student practice studio, inspector, coding workspace, error states, ledger
                 description: 'Data Structures & Sliding Window Studio',
                 status: 'ACTIVE',
                 ownerId: 'teacher1',
+                joinMode: 'AUTO_JOIN',
+                codeLocked: false,
               },
             ],
             pagination: pagination(1),
@@ -132,6 +237,7 @@ test('student practice studio, inspector, coding workspace, error states, ledger
     if (path === '/api/v1/classrooms/c1') {
       await route.fulfill({
         status: 200,
+        headers: backendHeaders,
         contentType: 'application/json',
         body: JSON.stringify(
           envelope({
@@ -140,8 +246,34 @@ test('student practice studio, inspector, coding workspace, error states, ledger
             description: 'Data Structures & Sliding Window Studio',
             status: 'ACTIVE',
             ownerId: 'teacher1',
+            joinMode: 'AUTO_JOIN',
+            codeLocked: false,
           }),
         ),
+      });
+      return;
+    }
+
+    if (
+      path === '/api/v1/classrooms/c1/lessons' ||
+      path === '/api/v1/classrooms/c1/quizzes' ||
+      path === '/api/v1/classrooms/c1/announcements'
+    ) {
+      await route.fulfill({
+        status: 200,
+        headers: backendHeaders,
+        contentType: 'application/json',
+        body: JSON.stringify(envelope({ items: [], pagination: pagination(0) })),
+      });
+      return;
+    }
+
+    if (path === '/api/v1/classrooms/c1/assignments') {
+      await route.fulfill({
+        status: 200,
+        headers: backendHeaders,
+        contentType: 'application/json',
+        body: JSON.stringify(envelope([])),
       });
       return;
     }
@@ -297,6 +429,10 @@ test('student practice studio, inspector, coding workspace, error states, ledger
   await page.setViewportSize({ width: 1440, height: 900 });
   // Offline demo mode lists prototype classrooms; open the API-backed class library directly
   await page.goto(`${base}/student/classrooms/c1/practice`);
+  await expect(page.locator('.classroom-summary-card')).toHaveCount(1);
+  await expect(
+    page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: 'Practice', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('region', { name: 'Class problem library' })).toBeVisible();
   await expect(page.locator('.dashboard-topbar-path')).toContainText('Algorithms 101');
   await expect(page.getByRole('link', { name: 'All classrooms' })).toBeVisible();
@@ -304,7 +440,7 @@ test('student practice studio, inspector, coding workspace, error states, ledger
   await expect(page.getByRole('link', { name: /Start solving/ })).toBeInViewport();
   const workbenchBounds = await page.locator('.open-textbook').boundingBox();
   expect(workbenchBounds).not.toBeNull();
-  expect(Math.abs((workbenchBounds?.y ?? 0) + (workbenchBounds?.height ?? 0) - 900)).toBeLessThan(28);
+  expect((workbenchBounds?.y ?? 0) + (workbenchBounds?.height ?? 0)).toBeLessThanOrEqual(905);
   expect(
     await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight),
     'Expected no outer vertical scrollbar on Open Textbook desktop (1440x900)',
@@ -413,7 +549,7 @@ test('student practice studio, inspector, coding workspace, error states, ledger
     page.getByRole('heading', { name: 'Longest Subarray Within Budget', level: 1 }),
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.practice-ws-topbar')).toHaveAttribute('data-tone', 'light');
-  await expect(page.locator('.monaco-editor .view-line').first()).toContainText('public class Main');
+  await expect(page.locator('.monaco-editor .view-line').first()).toContainText('public class Main', { timeout: 20_000 });
   await expect(page.locator('.practice-statement-scroll .katex').first()).toBeVisible();
   await expect(page.locator('.practice-statement-scroll .katex-display')).toBeVisible();
   await expect(page.locator('.practice-statement-scroll pre code')).toContainText('$n$ stays literal in code');

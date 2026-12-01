@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import type { ClassroomSection } from './classroomNavigation';
 import type { DemoRole } from '../types';
 
@@ -6,7 +7,9 @@ export type ClassroomLazyKey =
   | 'teacher-assignments'
   | 'student-assignments'
   | 'teacher-quizzes'
-  | 'student-quizzes';
+  | 'student-quizzes'
+  | 'teacher-practice'
+  | 'student-practice';
 
 const loaderCache = new Map<ClassroomLazyKey, Promise<unknown>>();
 
@@ -58,16 +61,44 @@ export const loadStudentQuizzesPage = () =>
     })),
   );
 
+export const loadTeacherPracticeLibraryPage = () =>
+  cachedImport('teacher-practice', () =>
+    import('@/features/classroom/practice/pages/TeacherPracticeLibraryPage').then((module) => ({
+      default: module.TeacherPracticeLibraryPage,
+    })),
+  );
+
+type PracticeStudioImporter = () => Promise<{ default: ComponentType }>;
+
+let practiceStudioImporter: PracticeStudioImporter | null = null;
+
+/**
+ * Registers the Vite-chunked PracticeStudioPage dynamic importer from App.tsx so
+ * ClassroomNavigation/esbuild unit bundles do not pull Monaco worker assets into Node tests.
+ */
+export function registerPracticeStudioLoader(importer: PracticeStudioImporter): void {
+  practiceStudioImporter = importer;
+}
+
+export const loadPracticeStudioPage = (): Promise<{ default: ComponentType }> => {
+  if (!practiceStudioImporter) {
+    return Promise.reject(new Error('PracticeStudioPage loader has not been registered.'));
+  }
+  return cachedImport('student-practice', practiceStudioImporter);
+};
+
 const sectionLoaders: Partial<Record<DemoRole, Partial<Record<ClassroomSection, () => Promise<unknown>>>>> = {
   TEACHER: {
     lessons: loadLessonWorkspacePage,
     assignments: loadTeacherAssignmentsPage,
     quizzes: loadTeacherQuizzesPage,
+    practice: loadTeacherPracticeLibraryPage,
   },
   STUDENT: {
     lessons: loadLessonWorkspacePage,
     assignments: loadStudentAssignmentsPage,
     quizzes: loadStudentQuizzesPage,
+    practice: loadPracticeStudioPage,
   },
 };
 

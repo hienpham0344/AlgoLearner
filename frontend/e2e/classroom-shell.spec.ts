@@ -70,6 +70,32 @@ async function installShellFixture(page: Page, role: 'TEACHER' | 'STUDENT') {
     allowLate: false,
     releasePolicy: 'IMMEDIATE',
   };
+  const publishedPractice = {
+    id: 'prac-1',
+    classroomId: 'class-shell',
+    lessonId: 'lesson-1',
+    title: 'Prefix Sum Warmup',
+    description: 'Compute range sums efficiently.',
+    problemType: 'STANDARD_IO',
+    status: 'PUBLISHED',
+    available: true,
+    allowedLanguages: ['JAVA', 'PYTHON'],
+    starterCode: { JAVA: 'public class Main {}', PYTHON: 'pass' },
+    timeLimitMs: 1500,
+    memoryLimitMb: 256,
+    testcaseVersion: 1,
+    completionStatus: role === 'STUDENT' ? 'NOT_COMPLETED' : null,
+    sampleTestcases: [{ id: 's-1', input: '3\n1 2 3', expectedOutput: '6', orderIndex: 0 }],
+    createdAt: time,
+    updatedAt: time,
+  };
+  const draftPractice = {
+    ...publishedPractice,
+    id: 'prac-draft',
+    title: 'Hidden Draft Problem',
+    status: 'DRAFT',
+    available: false,
+  };
 
   await page.route('**/api/v1/classrooms/class-shell', route =>
     route.fulfill({ json: { success: true, data: classroom } }),
@@ -107,6 +133,27 @@ async function installShellFixture(page: Page, role: 'TEACHER' | 'STUDENT') {
         data: {
           items: [quiz],
           pagination: { page: 0, size: 20, totalElements: 1, totalPages: 1, isFirst: true, isLast: true },
+        },
+      },
+    }),
+  );
+  await page.route('**/api/v1/classrooms/class-shell/practices/prac-1', route =>
+    route.fulfill({ json: { success: true, data: publishedPractice } }),
+  );
+  await page.route('**/api/v1/classrooms/class-shell/practices**', route =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          items: role === 'TEACHER' ? [publishedPractice, draftPractice] : [publishedPractice],
+          pagination: {
+            page: 0,
+            size: 20,
+            totalElements: role === 'TEACHER' ? 2 : 1,
+            totalPages: 1,
+            isFirst: true,
+            isLast: true,
+          },
         },
       },
     }),
@@ -161,6 +208,7 @@ test('teacher Level 1 sections share one full banner and full nav, and Level 2 u
     ['Class lessons', /\/teacher\/classrooms\/class-shell\/lessons$/],
     ['Class assignments', /\/teacher\/classrooms\/class-shell\/assignments$/],
     ['Class quizzes', /\/teacher\/classrooms\/class-shell\/quizzes$/],
+    ['Practice', /\/teacher\/classrooms\/class-shell\/practice$/],
     ['Announcements', /\/teacher\/classrooms\/class-shell\?tab=announcements$/],
     ['Members & Access', /\/teacher\/classrooms\/class-shell\?tab=members$/],
   ];
@@ -188,6 +236,12 @@ test('teacher Level 1 sections share one full banner and full nav, and Level 2 u
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
   await nav.getByRole('link', { name: /Class assignments/ }).click();
   await expect(page).toHaveURL(/\/teacher\/classrooms\/class-shell\/assignments\?preview=student$/);
+  await nav.getByRole('link', { name: /^Practice$/ }).click();
+  await expect(page).toHaveURL(/\/teacher\/classrooms\/class-shell\/practice\?preview=student$/);
+  await expect(summary).toHaveCount(1);
+  await expect(page.getByText('Prefix Sum Warmup')).toBeVisible();
+  await expect(page.getByText('Hidden Draft Problem')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New practice' })).toHaveCount(0);
 
   // Level 2 Detail hides summary/nav and renders unified ClassroomBackBar preserving preview
   await page.goto(`${base}/teacher/classrooms/class-shell/lessons/lesson-1?preview=student`);
@@ -213,6 +267,13 @@ test('student Level 1, Classmates reload/back, and Level 3 Focus Mode have no cl
   await page.reload();
   await expect(nav.getByRole('link', { name: /Classmates/ })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: /Class assignments/ }).click();
+  await expect(page).toHaveURL(/\/student\/classrooms\/class-shell\/assignments$/);
+  await nav.getByRole('link', { name: /^Practice$/ }).click();
+  await expect(page).toHaveURL(/\/student\/classrooms\/class-shell\/practice$/);
+  await expect(page.locator('.classroom-summary-card')).toHaveCount(1);
+  await expect(nav.getByRole('link', { name: /^Practice$/ })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('region', { name: 'Class problem library' })).toBeVisible();
+  await page.goBack();
   await expect(page).toHaveURL(/\/student\/classrooms\/class-shell\/assignments$/);
   await page.goBack();
   await expect(page).toHaveURL(/tab=classmates$/);
@@ -287,6 +348,7 @@ test('Level 1 tab clicks preserve exact shell DOM nodes and translate Elastic In
     ['Class lessons', /\/teacher\/classrooms\/class-shell\/lessons$/],
     ['Class assignments', /\/teacher\/classrooms\/class-shell\/assignments$/],
     ['Class quizzes', /\/teacher\/classrooms\/class-shell\/quizzes$/],
+    ['Practice', /\/teacher\/classrooms\/class-shell\/practice$/],
   ];
 
   let previousX = overviewX;

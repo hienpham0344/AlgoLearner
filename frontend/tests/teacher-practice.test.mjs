@@ -191,6 +191,7 @@ test('PRC-UNIT-05: teacherPracticeKeys and teacherPracticeApi match PracticeCont
     await teacherPracticeApi.updateTestcase('c/1', 'p1', 'tc1', { input: '3', expectedOutput: '4', sample: true }, false);
     await teacherPracticeApi.deleteTestcase('c/1', 'p1', 'tc1', true);
     await teacherPracticeApi.classSubmissions('c/1', 'p1', { studentId: 'stu-1', page: 0 });
+    await teacherPracticeApi.rejudgeSubmission('c/1', 'p1', 'sub/1');
 
     assert.equal(calls[0][1], '/classrooms/c%2F1/practices');
     assert.deepEqual(calls[0][2], { page: 1, size: 20 });
@@ -201,6 +202,8 @@ test('PRC-UNIT-05: teacherPracticeKeys and teacherPracticeApi match PracticeCont
     assert.equal(calls[3][1], '/classrooms/c%2F1/practices/p1/testcases/tc1');
     assert.deepEqual(calls[4][2], { rejudge: true });
     assert.deepEqual(calls[5][2], { page: 0, size: 20, studentId: 'stu-1' });
+    assert.equal(calls[6][0], 'POST');
+    assert.equal(calls[6][1], '/classrooms/c%2F1/practices/p1/submissions/sub%2F1/rejudge');
 
     apiClient.get = async () => ({ data: { success: true, data: { id: 'not-a-page' } } });
     await assert.rejects(() => teacherPracticeApi.list('c1'), /Malformed paginated practice response/);
@@ -290,5 +293,181 @@ test('PRC-UNIT-09: Focus Workspace validation states and save-status machine are
   });
   assert.equal(savedPublished.label, 'Published');
   assert.equal(savedPublished.demoNote, null);
+});
+
+const inspectorCompiled = await build({
+  stdin: {
+    contents: `
+      export { SubmissionInspector } from './src/features/classroom/practice/components/studio/SubmissionInspector.tsx';
+      export { teacherPracticeKeys } from './src/features/classroom/practice/api/teacherPracticeKeys.ts';
+      export { apiClient } from './src/services/apiClient.ts';
+    `,
+    resolveDir: process.cwd(),
+    loader: 'tsx',
+  },
+  alias: { '@': './src' },
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  write: false,
+  jsx: 'automatic',
+  external: [
+    'axios',
+    'react',
+    'react-dom',
+    'react-dom/client',
+    'react/jsx-runtime',
+    'react-router-dom',
+    '@tanstack/react-query',
+  ],
+  plugins: [
+    {
+      name: 'stub-source-viewer',
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /SourceCodeViewer$/ }, () => ({
+          path: 'source-code-viewer-stub',
+          namespace: 'fixture',
+        }));
+        pluginBuild.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
+          loader: 'tsx',
+          contents: 'export const SourceCodeViewer = ({ code }: { code: string }) => <pre>{code}</pre>;',
+        }));
+      },
+    },
+  ],
+});
+
+const inspectorMod = { exports: {} };
+new Function('module', 'exports', 'require', inspectorCompiled.outputFiles[0].text)(
+  inspectorMod,
+  inspectorMod.exports,
+  createRequire(import.meta.url),
+);
+const { SubmissionInspector, apiClient: inspectorApiClient } = inspectorMod.exports;
+
+test('PRC-UNIT-10: SubmissionInspector rejudges submission, updates verdict, invalidates queries, and surfaces errors', async () => {
+  const req = createRequire(import.meta.url);
+  const { act } = req('react');
+  const { createRoot } = req('react-dom/client');
+  const { MemoryRouter, Route, Routes } = req('react-router-dom');
+  const { QueryClient, QueryClientProvider } = req('@tanstack/react-query');
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const testDom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/' });
+  globalThis.window = testDom.window;
+  globalThis.document = testDom.window.document;
+
+  const baseSubmission = {
+    id: 'sub-9',
+    practiceId: 'prac-9',
+    studentId: 'stu-2',
+    studentUsername: 'quoc_bao',
+    language: 'PYTHON',
+    code: 'print(42)',
+    testcaseVersion: 1,
+    verdict: 'WRONG_ANSWER',
+    testsPassed: 1,
+    totalTests: 2,
+    runtimeMs: 25,
+    memoryKb: 9000,
+    rejudgeStatus: 'PENDING_REJUDGE',
+    submittedAt: '2026-11-28T10:35:00Z',
+  };
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const invalidatedKeys = [];
+  const origInvalidate = client.invalidateQueries.bind(client);
+  client.invalidateQueries = async (filters, options) => {
+    invalidatedKeys.push(filters?.queryKey);
+    return origInvalidate(filters, options);
+  };
+
+  const origPost = inspectorApiClient.post;
+  let shouldFail = false;
+  inspectorApiClient.post = async (url) => {
+    if (shouldFail) {
+      throw new AxiosError('Unavailable', '503', undefined, undefined, {
+        status: 503,
+        data: { errorCode: 'JUDGE_SERVICE_UNAVAILABLE', message: 'Judge worker offline' },
+      });
+    }
+    assert.equal(url, '/classrooms/cls-9/practices/prac-9/submissions/sub-9/rejudge');
+    return {
+      data: {
+        success: true,
+        data: {
+          ...baseSubmission,
+          testcaseVersion: 2,
+          verdict: 'ACCEPTED',
+          testsPassed: 2,
+          totalTests: 2,
+          rejudgeStatus: null,
+        },
+      },
+    };
+  };
+
+  const container = document.getElementById('root');
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(
+            MemoryRouter,
+            { initialEntries: ['/teacher/classrooms/cls-9/practice/prac-9'] },
+            createElement(
+              Routes,
+              null,
+              createElement(Route, {
+                path: '/teacher/classrooms/:id/practice/:practiceId',
+                element: createElement(SubmissionInspector, {
+                  submission: baseSubmission,
+                  onClose: () => {},
+                }),
+              }),
+            ),
+          ),
+        ),
+      );
+    });
+
+    const rejudgeBtn = [...container.querySelectorAll('button')].find(btn =>
+      btn.textContent?.includes('Rejudge submission'),
+    );
+    assert.ok(rejudgeBtn, 'expected Rejudge submission button');
+    assert.match(container.textContent ?? '', /Pending rejudge/);
+
+    await act(async () => {
+      rejudgeBtn.click();
+    });
+
+    assert.match(container.textContent ?? '', /Accepted/);
+    assert.match(container.textContent ?? '', /2\/2/);
+    assert.match(container.textContent ?? '', /Testcases v2/);
+    assert.equal((container.textContent ?? '').includes('Pending rejudge'), false);
+    assert.match(container.textContent ?? '', /Submission rejudged/);
+    assert.equal(
+      invalidatedKeys.some(key => Array.isArray(key) && key[0] === 'teacher-practice' && key[1] === 'submissions'),
+      true,
+    );
+    assert.equal(
+      invalidatedKeys.some(key => Array.isArray(key) && key[0] === 'teacher-practice' && key[1] === 'progress'),
+      true,
+    );
+
+    shouldFail = true;
+    await act(async () => {
+      rejudgeBtn.click();
+    });
+    assert.match(container.querySelector('[role="alert"]')?.textContent ?? '', /Judge worker offline/);
+  } finally {
+    inspectorApiClient.post = origPost;
+    await act(async () => root.unmount());
+    client.clear();
+    testDom.window.close();
+  }
 });
 
