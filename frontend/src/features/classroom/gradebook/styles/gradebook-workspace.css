@@ -310,6 +310,8 @@
 
 .gb-inspector-body {
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -651,6 +653,8 @@
 .gb-inspector-answers {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   gap: 16px;
   margin-top: 14px;
 }
@@ -669,6 +673,7 @@
   overflow-wrap: anywhere;
 }
 .gb-inspector-code {
+  box-sizing: border-box;
   width: 100%;
   max-width: 100%;
   max-height: 320px;

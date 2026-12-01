@@ -19,7 +19,7 @@ export function GradebookPopover({ label, children, icon, align = 'start', class
 
   const close = useCallback((restoreFocus = true) => {
     setOpen(false);
-    if (restoreFocus) requestAnimationFrame(() => triggerRef.current?.focus());
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
@@ -39,7 +39,7 @@ export function GradebookPopover({ label, children, icon, align = 'start', class
     place();
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
-    requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('button, input')?.focus());
+    panelRef.current?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')?.focus({ preventScroll: true });
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
   }, [open, align, preferredWidth]);
 

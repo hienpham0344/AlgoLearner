@@ -494,7 +494,10 @@ test('inspector drawers preserve Concept A layout, states, direct matrix entry, 
   const titleBox = await longRow.locator('.gb-inspector-row-title').boundingBox();
   const scoreBox = await longRow.locator('.gb-inspector-row-score').boundingBox();
   expect((titleBox?.x ?? 0) + (titleBox?.width ?? 0)).toBeLessThanOrEqual((scoreBox?.x ?? 0) + 1);
-  expect(await inspector.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await inspector.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map(anim => anim.finished));
+    return el.scrollWidth <= el.clientWidth;
+  })).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('concept-a-student-record.png'), animations: 'disabled' });
   const studentAudit = await new AxeBuilder({ page }).include('.gb-inspector').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(studentAudit.violations).toEqual([]);
@@ -512,7 +515,10 @@ test('inspector drawers preserve Concept A layout, states, direct matrix entry, 
   // Long code line scrolls horizontally inside code block without expanding drawer width
   const codeBlock = page.locator('.gb-inspector-code').first();
   expect(await codeBlock.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-  expect(await inspector.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await inspector.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map(anim => anim.finished));
+    return el.scrollWidth <= el.clientWidth;
+  })).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
   await page.screenshot({ path: testInfo.outputPath('concept-a-submission-record.png'), animations: 'disabled' });
   const submissionAudit = await new AxeBuilder({ page }).include('.gb-inspector').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
