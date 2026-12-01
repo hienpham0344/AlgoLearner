@@ -7,7 +7,7 @@ API dùng bản JDBC của PR #50. Base path là `/api/v1/classrooms/{classId}/q
 | GET / POST | `/` | Danh sách quiz / tạo draft bằng `Configure` |
 | GET / PUT / DELETE | `/{quizId}` | Đọc thông tin quiz / cập nhật draft / xóa draft chưa có lượt làm |
 | GET | `/{quizId}/authoring` | Đọc cấu hình và đáp án, chỉ Teacher chủ lớp |
-| POST | `/{quizId}/publish`, `/{quizId}/close` | Xuất bản hoặc đóng quiz |
+| POST | `/{quizId}/publish`, `/{quizId}/close` | Xuất bản draft, mở lại quiz đã đóng hoặc đóng quiz đang xuất bản |
 | POST | `/{quizId}/duplicate` | Tạo draft độc lập, sao chép cấu hình và câu hỏi |
 | GET / POST | `/{quizId}/attempts` | Lịch sử có phân trang / bắt đầu hoặc tiếp tục lượt làm |
 | GET | `/{quizId}/attempts/{attemptId}` | Khôi phục câu trả lời đã lưu và cutoff gốc |
@@ -26,6 +26,8 @@ API dùng bản JDBC của PR #50. Base path là `/api/v1/classrooms/{classId}/q
 - Deadline lịch chặn lượt mới nếu tắt `allowLate`. Attempt đang làm giữ cutoff theo time limit tại lúc bắt đầu. AttemptView trả thêm `serverTime` và `late`.
 - `passingScore` là ngưỡng hoàn thành tùy chọn cho quiz có chấm điểm. Khi bỏ trống, có lượt nộp hợp lệ là đủ. Trạng thái hoàn thành được lưu theo từng Student. Nếu quiz có ngưỡng điểm thì Student thấy trạng thái theo điểm đã công bố. Override mới nhất được dùng cho kết quả tổng hợp và lesson progress khi đã công bố. Điểm chấm trên attempt và lịch sử revision được giữ nguyên.
 - Classroom còn quiz phải được archive. Quiz copy bắt đầu ở `DRAFT` và chưa có attempt, điểm hoặc lịch sử công bố.
+- Lifecycle: `publish` chấp nhận `DRAFT` hoặc `CLOSED` và chuyển sang `PUBLISHED`; `close` chỉ chấp nhận `PUBLISHED` và chuyển sang `CLOSED`. Mở lại chỉ đổi trạng thái, giữ nguyên attempt, snapshot, điểm và lịch sử; điều kiện thời gian, số lượt làm và quyền truy cập vẫn áp dụng. Chỉ Teacher chủ lớp đang hoạt động được đổi trạng thái.
+- Danh sách và trang chi tiết có nút Publish/Close/Reopen; mỗi lần đổi trạng thái đều yêu cầu popup xác nhận, cho phép hủy và thử lại khi API lỗi.
 
 Migration theo schema của PR #50. `V202611230001__classroom_quiz_results.sql` bổ sung cấu hình hiển thị, ngưỡng đạt và lịch sử override. Cả hai Flyway location có cùng migration bổ sung.
 
