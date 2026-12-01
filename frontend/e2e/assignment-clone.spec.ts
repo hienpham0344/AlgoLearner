@@ -16,6 +16,7 @@ const classroomPage = (items: typeof source[], page = 0, totalPages = 1) => ({
 async function openAssignmentList(page: Page) {
   await installBackendFixture(page);
   await page.addInitScript(() => localStorage.setItem('algolearner_token', 'fixture-teacher'));
+  await page.route('**/api/v1/classrooms/class-one', route => route.fulfill({ json: { success: true, data: source } }));
   await page.route('**/api/v1/classrooms/class-one/assignments', route =>
     route.fulfill({ json: { success: true, data: [assignment] } })
   );

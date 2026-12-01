@@ -79,7 +79,7 @@ test('Teacher revokes a listed invitation without entering a UUID', async ({ pag
     if (path.endsWith('/members') || path.endsWith('/join-requests')) return route.fulfill({ json: success(pageData([])) });
     if (path.endsWith('/invitations') && route.request().method() === 'GET') return route.fulfill({ json: success(pageData([{
       id: 'invite-1', classroomId: 'class-1', classroomName: 'Algorithms', studentId: 'student-1',
-      studentEmail: 'student@example.test', status: revoked ? 'REVOKED' : 'PENDING', expiresAt: '2026-12-01T00:00:00Z', createdAt: timestamp,
+      studentEmail: 'student@example.test', status: revoked ? 'REVOKED' : 'PENDING', expiresAt: '2099-12-01T00:00:00Z', createdAt: timestamp,
     }])) });
     if (path.endsWith('/invitations/invite-1/revoke')) { revoked = true; return route.fulfill({ status: 204 }); }
     return route.fulfill({ status: 404 });

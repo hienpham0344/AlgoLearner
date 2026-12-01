@@ -123,6 +123,9 @@ test('lesson status transition closes dialog immediately and ignores stale pre-m
 test('quiz status transition closes dialog and updates status immediately while background GET stays pending', async ({ page }) => {
   await installBackendFixture(page);
   await page.addInitScript(() => localStorage.setItem('algolearner_token', 'fixture-teacher'));
+  await page.route('**/api/v1/classrooms/class-one', route => route.fulfill({ json: { success: true, data: {
+    id: 'class-one', name: 'Algorithms', ownerId: 'test-teacher', status: 'ACTIVE',
+  } } }));
   const resource = '/api/v1/classrooms/class-one/quizzes';
   let status = 'DRAFT';
   let getCount = 0;

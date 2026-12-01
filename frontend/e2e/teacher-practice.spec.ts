@@ -364,12 +364,11 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
   await page.setViewportSize({ width: 1440, height: 900 });
   await setupTeacherPracticeFixture(page, { role: 'TEACHER' });
 
-  // 1. Classroom Detail -> Practice tab -> Open Practice Studio (Library Screen A)
+  // 1. Classroom Detail -> Practice nav link -> Practice Studio (Library Screen A)
   await page.goto(`${base}/teacher/classrooms/${classroomId}`);
-  await expect(page.getByRole('tab', { name: /Practice/ })).toBeVisible();
-  await page.getByRole('tab', { name: /Practice/ }).click();
-  await expect(page.getByRole('link', { name: /Open Practice Studio/ })).toBeVisible();
-  await page.getByRole('link', { name: /Open Practice Studio/ }).click();
+  const practiceLink = page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: 'Practice', exact: true });
+  await expect(practiceLink).toBeVisible();
+  await practiceLink.click();
 
   await expect(page).toHaveURL(new RegExp(`/teacher/classrooms/${classroomId}/practice$`));
   await expect(page.getByRole('heading', { name: 'Practice Studio' })).toBeVisible();

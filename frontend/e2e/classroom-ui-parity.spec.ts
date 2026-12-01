@@ -98,10 +98,11 @@ for (const failDelete of [false, true]) {
     const calls = await installClassroom(page, false, { failDelete });
     await signIn(page, 'teacher');
     await page.goto(`${base}/teacher/classrooms/class-parity?tab=settings`);
-    const remove = page.getByRole('button', { name: 'Delete classroom', exact: true });
+    const settings = page.getByRole('dialog', { name: 'Classroom Settings' });
+    const remove = settings.getByRole('button', { name: 'Delete classroom', exact: true });
     await expect(remove).toBeVisible();
     await remove.click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: 'Permanently Delete Classroom?' });
     await expect(dialog).toContainText('Permanently Delete Classroom?');
     expect(calls.some(call => call === 'DELETE /api/v1/classrooms/class-parity')).toBe(false);
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -121,21 +122,25 @@ for (const failDelete of [false, true]) {
 test('classroom action labels keep readable contrast on light cards and dialogs', async ({ page }) => {
   await installClassroom(page, false, { archived: true });
   await signIn(page, 'teacher');
-  await page.goto(`${base}/teacher/classrooms/class-parity?tab=settings`);
-  const unarchive = page.getByRole('button', { name: 'Unarchive classroom', exact: true });
-  await expect(unarchive).toBeEnabled();
+  await page.goto(`${base}/teacher/classrooms/class-parity`);
+  await expect(page.locator('.classroom-summary-card')).toBeVisible();
   for (const width of [375, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     const result = await new AxeBuilder({ page }).include('.classroom-workspace button')
       .withRules(['color-contrast']).analyze();
     expect(result.violations).toEqual([]);
   }
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Classroom Settings' });
+  const unarchive = settings.getByRole('button', { name: 'Unarchive classroom', exact: true });
+  await expect(unarchive).toBeEnabled();
   await unarchive.hover();
-  const hovered = await new AxeBuilder({ page }).include('.classroom-workspace button')
+  const hovered = await new AxeBuilder({ page }).include('[role="dialog"] button')
     .withRules(['color-contrast']).analyze();
   expect(hovered.violations).toEqual([]);
   await unarchive.click();
-  await expect(page.getByRole('dialog')).toBeVisible();
+  const confirm = page.getByRole('dialog', { name: 'Unarchive Classroom?' });
+  await expect(confirm).toBeVisible();
   const dialog = await new AxeBuilder({ page }).include('[role="dialog"] button')
     .withRules(['color-contrast']).analyze();
   expect(dialog.violations).toEqual([]);
@@ -153,10 +158,11 @@ for (const role of ['teacher', 'admin']) {
       await expect(page.getByRole('button', { name: 'Unarchive', exact: true })).toBeVisible();
     }
     await page.goto(`${base}/${role}/classrooms/class-parity?tab=settings`);
-    const unarchive = page.getByRole('button', { name: 'Unarchive classroom', exact: true });
+    const settings = page.getByRole('dialog', { name: role === 'admin' ? 'Security & Access Settings' : 'Classroom Settings' });
+    const unarchive = settings.getByRole('button', { name: 'Unarchive classroom', exact: true });
     await expect(unarchive).toBeVisible();
     await unarchive.click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: 'Unarchive Classroom?' });
     await expect(dialog).toContainText('Unarchive Classroom?');
     expect(calls.some(call => call.endsWith('/unarchive'))).toBe(false);
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -164,10 +170,11 @@ for (const role of ['teacher', 'admin']) {
     await unarchive.click();
     await dialog.getByRole('button', { name: 'Unarchive Classroom', exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Archive classroom', exact: true })).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Archive classroom', exact: true })).toBeVisible();
     expect(calls.filter(call => call === 'POST /api/v1/classrooms/class-parity/unarchive')).toHaveLength(1);
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Archive classroom', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /Settings/i }).click();
+    await expect(settings.getByRole('button', { name: 'Archive classroom', exact: true })).toBeVisible();
   });
 }
 
@@ -205,18 +212,19 @@ test('prototype keeps the shared classroom cards, summary and profile links', as
   await nav.getByRole('link', { name: /Members & Access/i }).click();
   await expect(page.getByRole('list', { name: 'Classroom members' })).toBeVisible();
   await expect(page.getByRole('link', { name: /^View profile of / }).first()).toBeVisible();
-  await nav.getByRole('link', { name: 'Settings', exact: true }).click();
-  await expect(page).toHaveURL(/tab=settings$/);
-  await expect(page.getByRole('heading', { name: 'Classroom Information', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Class access', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Classroom Settings' });
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'Edit classroom', exact: true })).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'Class access', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Class Code & Security', exact: true })).toHaveCount(0);
   const classroomUrl = new URL(page.url());
   await page.goto(`${classroomUrl.origin}${classroomUrl.pathname}?tab=code`);
-  await expect(nav.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'Class access', exact: true })).toBeVisible();
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'Class access', exact: true })).toBeVisible();
+  await settings.getByRole('button', { name: /Close/i }).click();
   await nav.getByRole('link', { name: 'Overview & Modules', exact: true }).click();
-  await page.goBack();
-  await expect(nav.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Overview & Modules', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.screenshot({ path: test.info().outputPath('demo-classroom.png'), fullPage: true });
 });
 
@@ -280,11 +288,13 @@ test('admin uses the shared roster without teacher enrollment mutations', async 
   await nav.getByRole('link', { name: /Membership Audit/i }).click();
   await expect(page.getByRole('list', { name: 'Classroom members' })).toContainText('student1');
   await expect(page.getByRole('button', { name: /Remove student|Direct Add|Send Invitation/i })).toHaveCount(0);
-  await nav.getByRole('link', { name: /Security & Access Settings/i }).click();
-  await expect(page.getByText("Enrollment settings are managed by the classroom's teacher.")).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Security & Join Configuration' })).toBeVisible();
-  await expect(page.locator('.class-access-form')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /Settings/i }).click();
+  const security = page.getByRole('dialog', { name: 'Security & Access Settings' });
+  await expect(security).toBeVisible();
+  await expect(security.getByText("Enrollment settings are managed by the classroom's teacher.")).toBeVisible();
+  await expect(security.getByRole('heading', { name: 'Security & Join Configuration' })).toBeVisible();
+  await expect(security.locator('.class-access-form')).toHaveCount(0);
+  await expect(security.getByRole('button', { name: 'Regenerate', exact: true })).toHaveCount(0);
   expect(calls.filter(call => !call.startsWith('GET'))).toHaveLength(0);
 });
 
@@ -292,27 +302,29 @@ test('teacher settings includes classroom information and enrollment controls wi
   const calls = await installClassroom(page);
   await signIn(page, 'teacher');
   const nav = page.getByRole('navigation', { name: 'Classroom sections' });
+  const settings = page.getByRole('dialog', { name: 'Classroom Settings' });
   for (const tab of ['settings', 'code', 'security']) {
     await page.goto(`${base}/teacher/classrooms/class-parity?tab=${tab}`);
-    await expect(nav.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(settings).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Class Code & Security', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Edit classroom', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Class access', exact: true })).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: 'Enrollment Mode', exact: true })).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Edit classroom', exact: true })).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Class access', exact: true })).toBeVisible();
+    await expect(settings.getByRole('radiogroup', { name: 'Enrollment Mode', exact: true })).toBeVisible();
   }
-  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
-  const confirmation = page.getByRole('dialog');
+  await settings.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Regenerate Class Code?' });
   await expect(confirmation).toContainText('Regenerate Class Code?');
   expect(calls.some(call => call.endsWith('/regenerate'))).toBe(false);
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(confirmation).toBeHidden();
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await settings.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect.poll(() => calls.filter(call => call === 'PATCH /api/v1/classrooms/class-parity/join-configuration').length).toBe(1);
+  await settings.getByRole('button', { name: /Close/i }).click();
   await nav.getByRole('link', { name: 'Overview & Modules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Class access', exact: true })).toHaveCount(0);
-  await page.goBack();
-  await expect(nav.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'Class access', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'Class access', exact: true })).toBeVisible();
 });
 
 test('class access keeps the dark code strip and saves the compact enrollment controls', async ({ page }) => {

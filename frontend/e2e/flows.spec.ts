@@ -159,9 +159,9 @@ test('4.3 teacher classroom prototype opens and creates a classroom', async ({ p
   await expect(page.getByRole('heading', { name: 'Classrooms & Teaching Spaces' })).toBeVisible();
   await page.getByRole('button', { name: 'Create Class', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('dialog').getByLabel('Classroom Name *').fill('E2E Graph Theory');
-  await page.getByRole('dialog').getByLabel('Description').fill('Created in browser test');
-  await page.getByRole('dialog').getByRole('button', { name: 'Create Classroom' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Classroom name' }).fill('E2E Graph Theory');
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Description' }).fill('Created in browser test');
+  await page.getByRole('dialog').getByRole('button', { name: 'Create Classroom', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'E2E Graph Theory' })).toBeVisible();
 });
 
@@ -183,7 +183,7 @@ test('4.3 uses API data and sends create request when available', async ({ page 
   const classroom = {
     id: '11111111-1111-1111-1111-111111111111', name: 'API classroom', description: 'Backend fixture',
     status: 'ACTIVE', classCode: 'ABCDEFGH', codeExpiresAt: null, codeLocked: false,
-    joiningOpen: true, joinMode: 'AUTO_JOIN', ownerId: '22222222-2222-2222-2222-222222222222',
+    joiningOpen: true, joinMode: 'AUTO_JOIN', ownerId: 'test-teacher',
     createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z',
   };
   const calls: string[] = [];
@@ -315,34 +315,35 @@ test('4.3 teacher can manage classroom detail through API', async ({ page }) => 
   await page.goto(`${base}/teacher/classrooms/${id}`);
   await expect(page.getByRole('heading', { name: 'Managed classroom' })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Classroom sections' });
-  await nav.getByRole('link', { name: /settings/i }).click();
-  const edit = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Edit classroom' }) });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Classroom Settings' });
+  const edit = settings.locator('section').filter({ has: page.getByRole('heading', { name: 'Edit classroom' }) });
   await edit.getByRole('textbox', { name: 'Classroom name' }).fill('Managed classroom');
   await edit.getByRole('button', { name: 'Save Changes', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Classroom updated.');
-  await nav.getByRole('link', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Regenerate Code', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Class code regenerated.');
+  await expect(page.getByRole('status').filter({ hasText: 'Classroom updated.' })).toBeVisible();
+  await settings.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Regenerate Class Code?' }).getByRole('button', { name: 'Regenerate Code', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Class code regenerated.' })).toBeVisible();
+  await settings.getByRole('button', { name: /Close/i }).click();
   await nav.getByRole('link', { name: /members/i }).click();
   await page.getByRole('button', { name: '+ Direct Add Student' }).click();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Username or Email' }).fill('student@example.test');
   await page.getByRole('dialog').getByRole('button', { name: 'Enroll Student' }).click();
-  await expect(page.getByRole('status')).toContainText('Student added.');
+  await expect(page.getByRole('status').filter({ hasText: 'Student added.' })).toBeVisible();
   await page.getByRole('tab', { name: /Join Requests/ }).click();
   await page.getByRole('button', { name: 'Approve request from waiting-student' }).click();
-  await expect(page.getByRole('status')).toContainText('Join request approved.');
+  await expect(page.getByRole('status').filter({ hasText: 'Join request approved.' })).toBeVisible();
   await page.getByRole('tab', { name: /^Invitations/ }).click();
   await page.getByRole('button', { name: 'Send Invitation', exact: true }).click();
   const invite = page.getByRole('dialog');
   await invite.getByRole('textbox', { name: 'Target Registered Student' }).fill('student@example.test');
   await invite.locator('input[type="date"]').fill('2027-01-05');
   await invite.getByRole('button', { name: 'Send Invitation', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Invitation created.');
-  await nav.getByRole('link', { name: /settings/i }).click();
-  await page.getByRole('button', { name: 'Archive classroom' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Archive Classroom', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Classroom archived.');
+  await expect(page.getByRole('status').filter({ hasText: 'Invitation created.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Classroom Settings' }).getByRole('button', { name: 'Archive classroom' }).click();
+  await page.getByRole('dialog', { name: 'Archive Classroom?' }).getByRole('button', { name: 'Archive Classroom', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Classroom archived.' })).toBeVisible();
   for (const expected of [
     `PATCH /api/v1/classrooms/${id}`,
     `POST /api/v1/classrooms/${id}/class-code/regenerate`,
@@ -382,7 +383,7 @@ test('4.3 student sends class code to API and sees pending approval', async ({ p
     await join.getByRole('textbox', { name: `Character ${index + 1} of 8` }).fill(character);
   }
   await join.getByRole('button', { name: 'Join Class', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Request sent for teacher approval.');
+  await expect(page.getByRole('status').filter({ hasText: 'Request sent for teacher approval.' })).toBeVisible();
   expect(submittedCode).toBe('CPLAB26X');
 });
 

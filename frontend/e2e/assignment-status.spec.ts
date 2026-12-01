@@ -12,6 +12,12 @@ const assignment = {
 async function openAssignments(page: Page, readAssignment: () => typeof assignment) {
   await installBackendFixture(page);
   await page.addInitScript(() => localStorage.setItem('algolearner_token', 'fixture-teacher'));
+  await page.route('**/api/v1/classrooms/class-one', route => route.fulfill({ json: { success: true, data: {
+    id: 'class-one', name: 'Algorithms', ownerId: 'test-teacher', status: 'ACTIVE',
+  } } }));
+  await page.route('**/api/v1/classrooms/class-one', route => route.fulfill({ json: { success: true, data: {
+    id: 'class-one', name: 'Algorithms', ownerId: 'test-teacher', status: 'ACTIVE',
+  } } }));
   await page.route(resource, route => route.fulfill({ json: { success: true, data: [readAssignment()] } }));
   await page.goto(`${base}/teacher/classrooms/class-one/assignments`);
   await expect(page.getByRole('link', { name: assignment.title, exact: true })).toBeVisible();
@@ -141,6 +147,9 @@ test('publish updates status, filter, and focus immediately while background GET
 
   await installBackendFixture(page);
   await page.addInitScript(() => localStorage.setItem('algolearner_token', 'fixture-teacher'));
+  await page.route('**/api/v1/classrooms/class-one', route => route.fulfill({ json: { success: true, data: {
+    id: 'class-one', name: 'Algorithms', ownerId: 'test-teacher', status: 'ACTIVE',
+  } } }));
   await page.route(resource, async route => {
     getCount++;
     if (getCount >= 2) {
