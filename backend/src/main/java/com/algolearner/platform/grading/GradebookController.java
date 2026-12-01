@@ -108,6 +108,12 @@ public class GradebookController {
                 new RequestContext(http.getRemoteAddr(), http.getHeader("User-Agent"))));
     }
 
+    @GetMapping("/visibility")
+    @Operation(summary = "Read whether students may see published overall grades")
+    public ApiResponse<VisibilityView> getVisibility(Authentication principal, @PathVariable UUID classId) {
+        return ApiResponse.success(visibility.get(principal, classId));
+    }
+
     @PutMapping("/visibility")
     @Operation(summary = "Set whether students may see published overall grades")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Gradebook version conflict",

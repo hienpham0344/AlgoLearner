@@ -8,7 +8,7 @@ import { UserAvatar } from '../../components/UserAvatar';
 import { AvailabilityBadge } from '../../components/AvailabilityBadge';
 import { useClassroomStore } from '../../mock/useClassroomStore';
 import { getLessonCountForClassroom, lessonMockStore } from '../../lessons/mock/lessonMockStore';
-import { ArrowLeft, Users, LogOut, Calendar, BookOpen, BookOpenText, Bell, Pin, CheckCircle2, ArrowUpRight, FileText, Terminal } from 'lucide-react';
+import { ArrowLeft, Users, LogOut, Calendar, BookOpen, BookOpenText, Bell, Pin, CheckCircle2, ArrowUpRight, FileText, Terminal, Award } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 
@@ -217,6 +217,14 @@ export const StudentClassroomDetailPage: React.FC = () => {
             >
               <Terminal size={14} className="inline mr-1.5" />
               Coding practice
+            </Link>
+            <Link
+              to={`/student/classrooms/${encodeURIComponent(classroom.id)}/gradebook`}
+              className="classroom-tab-btn"
+              role="tab"
+            >
+              <Award size={14} className="inline mr-1.5" />
+              My grades
             </Link>
           </>
         )}

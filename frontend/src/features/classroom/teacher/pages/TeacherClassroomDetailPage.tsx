@@ -26,6 +26,7 @@ import {
   Plus,
   Bell,
   Pin,
+  Award,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -236,6 +237,15 @@ export const TeacherClassroomDetailPage: React.FC = () => {
         >
           <BookOpen size={16} aria-hidden="true" />
           <span>Class quizzes</span>
+        </Link>
+
+        <Link
+          to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/gradebook`}
+          className="classroom-subnav-link"
+          role="tab"
+        >
+          <Award size={16} aria-hidden="true" />
+          <span>Gradebook</span>
         </Link>
 
         <button

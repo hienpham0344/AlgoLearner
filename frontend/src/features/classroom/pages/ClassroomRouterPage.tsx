@@ -9,7 +9,7 @@ import { useAuth } from '@/hooks/useAuth';
  * 2. Authenticated user's role (user.role from AuthContext)
  * 3. Default fallback: 'teacher'
  */
-export const ClassroomRouterPage: React.FC = () => {
+export const ClassroomRouterPage: React.FC<{ section?: 'gradebook' }> = ({ section }) => {
   const { id, announcementId } = useParams<{ id?: string; announcementId?: string }>();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
@@ -35,9 +35,13 @@ export const ClassroomRouterPage: React.FC = () => {
   }
   const queryString = nextParams.toString();
 
-  const baseDestination = id
+  let baseDestination = id
     ? `/${rolePrefix}/classrooms/${encodeURIComponent(id)}`
     : `/${rolePrefix}/classrooms`;
+
+  if (id && section === 'gradebook' && rolePrefix !== 'admin') {
+    baseDestination = `${baseDestination}/gradebook`;
+  }
 
   const destination = queryString ? `${baseDestination}?${queryString}` : baseDestination;
 

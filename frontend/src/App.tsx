@@ -42,6 +42,8 @@ const StudentQuizzesPage = lazy(() => import('@/features/classroom/quizzes').the
 const StudentQuizDetailPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizDetailPage })));
 const StudentQuizAttemptPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizAttemptPage })));
 const StudentQuizResultPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizResultPage })));
+const StudentGradebookPage = lazy(() => import('@/features/classroom/gradebook').then(m => ({ default: m.StudentGradebookPage })));
+const TeacherGradeOverrideHostPage = lazy(() => import('@/features/classroom/gradebook').then(m => ({ default: m.TeacherGradeOverrideHostPage })));
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
@@ -148,6 +150,11 @@ export const App: React.FC = () => {
       <Route path="/student/classrooms/:id/quizzes/:quizId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizDetailPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/attempt" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizAttemptPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/result" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizResultPage /></ProtectedRoute>} />
+
+      {/* Classroom Gradebook Routes (FE 4.10) */}
+      <Route path="/teacher/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherGradeOverrideHostPage /></ProtectedRoute>} />
+      <Route path="/student/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentGradebookPage /></ProtectedRoute>} />
+
       <Route path="/teacher/classrooms" element={<ClassroomSourceRoute role="TEACHER" detail={false} />} />
       <Route path="/teacher/classrooms/:id" element={<ClassroomSourceRoute role="TEACHER" detail />} />
 
@@ -161,6 +168,7 @@ export const App: React.FC = () => {
       <Route path="/classrooms" element={<ClassroomRouterPage />} />
       <Route path="/classrooms/:id" element={<ClassroomRouterPage />} />
       <Route path="/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
+      <Route path="/classrooms/:id/gradebook" element={<ClassroomRouterPage section="gradebook" />} />
       <Route path="/teacher/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
       <Route path="/student/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
 

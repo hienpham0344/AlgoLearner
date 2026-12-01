@@ -601,6 +601,7 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
         var scheme = "{\"mode\":\"RAW\",\"expectedVersion\":0,\"items\":[]}";
         for (var actor : List.of(outsider, student)) {
             var auth = authentication(principal(actor));
+            mvc.perform(get(base + "/visibility").with(auth)).andExpect(status().isForbidden());
             mvc.perform(put(base + "/scheme").with(auth).contentType("application/json").content(scheme))
                     .andExpect(status().isForbidden());
             mvc.perform(put(base + "/visibility").with(auth).contentType("application/json")
@@ -808,12 +809,18 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
         mvc.perform(post(base + "/publications").header("Idempotency-Key", "stale-key")
                 .contentType("application/json").content(request).with(teacherAuth))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("GRADEBOOK_VERSION_CONFLICT"));
+        mvc.perform(get(base + "/visibility").with(teacherAuth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.showOverall").value(false))
+                .andExpect(jsonPath("$.data.version").value(2));
         mvc.perform(get(base + "/me").with(studentAuth)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.overall").doesNotExist());
         mvc.perform(put(base + "/visibility").contentType("application/json")
                 .content("""
                         {"showOverall":true,"expectedVersion":2}
                         """).with(teacherAuth)).andExpect(status().isOk());
+        mvc.perform(get(base + "/visibility").with(teacherAuth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.showOverall").value(true))
+                .andExpect(jsonPath("$.data.version").value(3));
         mvc.perform(get(base + "/me").with(studentAuth)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.overall.current.percentage").value(80))
                 .andExpect(jsonPath("$.data.overall.finalGrade").doesNotExist())
