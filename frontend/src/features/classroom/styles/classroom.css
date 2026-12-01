@@ -713,13 +713,13 @@
 .classroom-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(17, 18, 21, 0.65);
+  background: rgba(17, 18, 21, 0.56);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  z-index: 100;
+  z-index: 1200;
 }
 
 .classroom-modal-content {

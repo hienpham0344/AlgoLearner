@@ -42,6 +42,9 @@ const StudentQuizzesPage = lazy(() => import('@/features/classroom/quizzes').the
 const StudentQuizDetailPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizDetailPage })));
 const StudentQuizAttemptPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizAttemptPage })));
 const StudentQuizResultPage = lazy(() => import('@/features/classroom/quizzes').then(m => ({ default: m.StudentQuizResultPage })));
+const TeacherPracticeLibraryPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeLibraryPage })));
+const TeacherPracticeDetailPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeDetailPage })));
+const TeacherPracticeEditorPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeEditorPage })));
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
@@ -148,6 +151,13 @@ export const App: React.FC = () => {
       <Route path="/student/classrooms/:id/quizzes/:quizId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizDetailPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/attempt" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizAttemptPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/result" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizResultPage /></ProtectedRoute>} />
+
+      {/* Classroom Practice Routes (FE 4.8 Teacher Practice) */}
+      <Route path="/teacher/classrooms/:id/practice" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeLibraryPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/:practiceId" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeDetailPage /></ProtectedRoute>} />
+      <Route path="/teacher/classrooms/:id/practice/:practiceId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
+
       <Route path="/teacher/classrooms" element={<ClassroomSourceRoute role="TEACHER" detail={false} />} />
       <Route path="/teacher/classrooms/:id" element={<ClassroomSourceRoute role="TEACHER" detail />} />
 
