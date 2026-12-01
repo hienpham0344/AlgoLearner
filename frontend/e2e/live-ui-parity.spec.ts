@@ -90,15 +90,15 @@ for (const role of ['TEACHER', 'STUDENT', 'ADMIN'] as const) {
       if (role === 'TEACHER') {
         await expect(page.locator('.classroom-metrics-strip')).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Teaching & Evaluation Hub' })).toBeVisible();
-        await page.getByRole('tab', { name: /Members & Access/ }).click();
+        const nav = page.getByRole('navigation', { name: 'Classroom sections' });
+        await nav.getByRole('link', { name: /Members & Access/ }).click();
         await expect(page.getByRole('tab', { name: /Enrolled Students/ })).toBeVisible();
         await page.screenshot({ path: info.outputPath('members.png'), fullPage: true });
-        await page.getByRole('tab', { name: 'Class Code & Security', exact: true }).click();
-        await expect(page.getByRole('heading', { name: 'Class Code & Direct Access' })).toBeVisible();
-        await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+        await nav.getByRole('link', { name: 'Settings', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Class access' })).toBeVisible();
         await expect(page.getByRole('textbox', { name: 'Classroom name' })).toBeVisible();
       } else if (role === 'STUDENT') {
-        await expect(page.getByRole('tab', { name: /Members|Class Code|Settings/i })).toHaveCount(0);
+        await expect(page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: /Members|Class Code|Settings/i })).toHaveCount(0);
         await expect(page.locator('.classroom-summary-card').getByText('Code:', { exact: true })).toHaveCount(0);
       } else {
         await expect(page.getByRole('heading', { name: 'Classroom Policy & Access Overview' })).toBeVisible();

@@ -86,7 +86,7 @@ test('Teacher revokes a listed invitation without entering a UUID', async ({ pag
   });
   await login(page, 'teacher@example.test');
   await page.goto(`${base}/teacher/classrooms/class-1`);
-  await page.getByRole('tab', { name: /members/i }).click();
+  await page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: /members/i }).click();
   await page.getByRole('tab', { name: /^Invitations/ }).click();
   const invitation = page.getByRole('list', { name: 'Class invitations' }).getByRole('listitem').filter({ hasText: 'student@example.test' });
   await expect(invitation).toContainText('PENDING');
@@ -121,7 +121,7 @@ for (const isPublic of [true, false]) {
     });
     await login(page, 'teacher@example.test');
     await page.goto(`${base}/teacher/classrooms/class-1`);
-    await page.getByRole('tab', { name: /members/i }).click();
+    await page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: /members/i }).click();
     const nameLink = page.getByRole('link', { name: username, exact: true });
     const viewLink = page.getByRole('link', { name: `View profile of ${username}`, exact: true });
     await expect(nameLink).toHaveAttribute('href', profilePath);

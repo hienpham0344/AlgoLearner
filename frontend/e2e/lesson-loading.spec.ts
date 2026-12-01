@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { installBackendFixture } from './backendFixture';
+import { pendingTextPosition, expectTextPosition } from './loadingTextGeometry';
 
-const base = 'http://127.0.0.1:3101';
+const base = process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3101';
 const time = '2026-11-11T00:00:00Z';
 test('curriculum keeps filters, rail labels and lesson row positions while its data loads', async ({ page }) => {
   await installBackendFixture(page);
@@ -26,8 +27,10 @@ test('curriculum keeps filters, rail labels and lesson row positions while its d
   await expect(page.locator('.lesson-list-item[data-loading="true"]')).toHaveCount(3);
   const selectors = ['.lesson-library-bar', '.lesson-filter-bar', '.lesson-list-item', '.lesson-item-meta', '.lesson-list-copy h3', '.lesson-list-copy p', '.lesson-list-copy small'];
   const before = await Promise.all(selectors.map(selector => page.locator(selector).first().boundingBox()));
+  const textPosition = await pendingTextPosition(page.locator('.lesson-list-copy h3').first());
   release();
   await expect(page.getByRole('heading', { name: 'Recursion', exact: true })).toBeVisible();
+  await expectTextPosition(page.getByRole('heading', { name: 'Recursion', exact: true }), textPosition);
   for (const [index, selector] of selectors.entries()) {
     const after = await page.locator(selector).first().boundingBox();
     expect(Math.abs(before[index]!.x - after!.x), `${selector} x`).toBeLessThanOrEqual(1);

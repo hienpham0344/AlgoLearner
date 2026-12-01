@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installBackendFixture } from './backendFixture';
+import { pendingTextPosition, expectTextPosition } from './loadingTextGeometry';
 
-const base = 'http://127.0.0.1:3101';
+const base = process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3101';
 const timestamp = '2026-11-11T00:00:00Z';
 
 async function session(page: Page, username: 'student' | 'admin') {
@@ -57,27 +58,34 @@ test('admin rows keep identity slots while account actions wait for real status'
   await expect(page.locator('ul[aria-busy="true"] .loading-value')).not.toHaveCount(0);
   const selectors = ['main h1', 'main ul > li', 'main ul > li h2', 'main ul > li p'];
   const before = await coordinates(page, selectors);
+  const identityPosition = await pendingTextPosition(page.locator('main ul > li h2').first());
   await expect(page.getByRole('button', { name: 'Suspend', exact: true })).toHaveCount(0);
   release();
   await expect(page.getByRole('heading', { name: 'learner', exact: true })).toBeVisible();
+  await expectTextPosition(page.getByRole('heading', { name: 'learner', exact: true }), identityPosition);
   await unchanged(page, selectors, before);
 });
 
-test('public folio keeps the document, identity and overview in their final slots', async ({ page }) => {
+for (const width of [1280, 390]) {
+ test(`public folio keeps identity text anchored at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 });
   await installBackendFixture(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   let release: () => void = () => {};
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/v1/users/learner/profile', async route => {
     await pending;
-    await route.fulfill({ json: { data: { username: 'learner', avatarUrl: null, shortBio: '', solved: 12, streak: { currentStreak: 2, highestStreak: 7 } } } });
+    await route.fulfill({ json: { data: { username: 'learner', avatarUrl: null, shortBio: width === 390 ? 'Learning algorithms through practice, building useful projects and sharing ideas with other learners.' : '', solved: 12, streak: { currentStreak: 2, highestStreak: 7 } } } });
   });
   await page.goto(`${base}/u/learner`);
   await expect(page.getByRole('heading', { name: 'Learning overview' })).toBeVisible();
   await expect(page.locator('.folio-document')).toHaveAttribute('aria-busy', 'true');
-  const selectors = ['.folio-document', '.folio-doc-header', '.folio-avatar-squircle', '.folio-learner-title', '.folio-overview-stat dt'];
+  const selectors = ['.folio-document', '.folio-doc-header', '.folio-avatar-squircle', '.folio-learner-title', ...(width === 1280 ? ['.folio-overview-stat dt'] : [])];
   const before = await coordinates(page, selectors);
+  const titlePosition = await pendingTextPosition(page.locator('.folio-learner-title'));
   release();
   await expect(page.getByRole('heading', { name: 'learner', exact: true })).toBeVisible();
+  await expectTextPosition(page.locator('.folio-learner-title'), titlePosition);
   await unchanged(page, selectors, before);
 });
+}
