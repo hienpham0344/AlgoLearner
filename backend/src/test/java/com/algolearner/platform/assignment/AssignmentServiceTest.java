@@ -13,7 +13,7 @@ import com.algolearner.platform.classroom.MembershipStatus;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ResourceNotFoundException;
 import com.algolearner.platform.common.exception.ErrorCode;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationPublisher;
 import com.algolearner.platform.lesson.LessonLinkedItemRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,7 +41,7 @@ class AssignmentServiceTest {
     private final ClassroomRepository classrooms = mock(ClassroomRepository.class);
     private final ClassroomMembershipRepository memberships = mock(ClassroomMembershipRepository.class);
     private final AccountRepository accounts = mock(AccountRepository.class);
-    private final NotificationService notifications = mock(NotificationService.class);
+    private final NotificationPublisher notifications = mock(NotificationPublisher.class);
     private final LessonLinkedItemRepository linkedItems = mock(LessonLinkedItemRepository.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-01T12:00:00Z"), ZoneOffset.UTC);
 
@@ -538,6 +538,49 @@ class AssignmentServiceTest {
 
         service.publishGrades(teacher.getId(), classroom.getId(), assignment.getId());
         verify(assignments, atLeastOnce()).save(argThat(AssignmentEntity::isGradePublished));
+    }
+
+    @Test
+    void closingOpenAssignmentNotifiesActiveStudentsOnlyOnce() {
+        when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
+        when(assignments.findByIdAndClassroomId(assignment.getId(), classroom.getId())).thenReturn(Optional.of(assignment));
+        when(assignments.save(any(AssignmentEntity.class))).thenAnswer(i -> i.getArgument(0));
+        var membership = new ClassroomMembershipEntity();
+        membership.setStudent(student); membership.setStatus(MembershipStatus.ACTIVE);
+        when(memberships.findByClassroomIdAndStatus(classroom.getId(), MembershipStatus.ACTIVE)).thenReturn(List.of(membership));
+
+        service.close(teacher.getId(), classroom.getId(), assignment.getId());
+        service.close(teacher.getId(), classroom.getId(), assignment.getId());
+
+        var command = org.mockito.ArgumentCaptor.forClass(com.algolearner.platform.notification.NotificationCommand.class);
+        verify(notifications, times(1)).publish(command.capture(), eq(List.of(student.getId())));
+        assertThat(command.getValue().type()).isEqualTo(com.algolearner.platform.notification.NotificationType.ASSIGNMENT_LOCKED);
+        assertThat(command.getValue().targetId()).isEqualTo(assignment.getId());
+        assertThat(command.getValue().classroomId()).isEqualTo(classroom.getId());
+    }
+
+    @Test
+    void reminderConfigurationIsOwnerOnlyAndValidated() {
+        when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
+        when(assignments.findById(assignment.getId())).thenReturn(Optional.of(assignment));
+        when(assignments.findByIdAndClassroomId(assignment.getId(), classroom.getId())).thenReturn(Optional.of(assignment));
+        when(assignments.save(any(AssignmentEntity.class))).thenAnswer(i -> i.getArgument(0));
+        assignment.setDeadline(clock.instant().plusSeconds(7200));
+
+        var defaults = service.reminder(teacher.getId(), classroom.getId(), assignment.getId());
+        assertThat(defaults.usingDefault()).isTrue();
+        assertThat(defaults.effectiveOffsetMinutes()).isEqualTo(1440);
+
+        var custom = service.configureReminder(teacher.getId(), classroom.getId(), assignment.getId(),
+                new AssignmentDtos.ReminderConfigRequest(30));
+        assertThat(custom.customOffsetMinutes()).isEqualTo(30);
+        assertThat(custom.remindAt()).isEqualTo(clock.instant().plusSeconds(5400));
+
+        assertThatThrownBy(() -> service.configureReminder(teacher.getId(), classroom.getId(), assignment.getId(),
+                new AssignmentDtos.ReminderConfigRequest(4))).isInstanceOf(com.algolearner.platform.common.exception.AppException.class);
+        assertThatThrownBy(() -> service.configureReminder(student.getId(), classroom.getId(), assignment.getId(),
+                new AssignmentDtos.ReminderConfigRequest(60))).isInstanceOf(com.algolearner.platform.common.exception.AppException.class);
+        assertThat(assignment.getReminderOffsetMinutes()).isEqualTo(30);
     }
 
     @Test

@@ -25,7 +25,8 @@ class ClassroomServiceTest {
     private final EntityManager entityManager = mock(EntityManager.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-01T00:00:00Z"), ZoneOffset.UTC);
     private final com.algolearner.platform.practice.ClassroomPracticeRepository practices = mock(com.algolearner.platform.practice.ClassroomPracticeRepository.class);
-    private final ClassroomService service = new ClassroomService(classrooms, memberships, requests, invitations, notifications, accounts, clock, pairLock, entityManager, mock(com.algolearner.platform.audit.AuditService.class), new AccountIdentityResolver(accounts), practices);
+    private final com.algolearner.platform.notification.NotificationPublisher publisher = mock(com.algolearner.platform.notification.NotificationPublisher.class);
+    private final ClassroomService service = new ClassroomService(classrooms, memberships, requests, invitations, notifications, accounts, clock, pairLock, entityManager, mock(com.algolearner.platform.audit.AuditService.class), new AccountIdentityResolver(accounts), practices, publisher);
 
     @Test
     void invitationCreatesNotificationForInvitedStudent() {
@@ -35,8 +36,9 @@ class ClassroomServiceTest {
         when(accounts.findByEmailIgnoreCase(student.getEmail())).thenReturn(Optional.of(student));
         var id = service.invite(owner.getId(), classroom.getId(), new ClassroomDtos.Invite(student.getEmail(), clock.instant().plusSeconds(3600)));
         verify(invitations).save(argThat(invitation -> invitation.getId().equals(id) && invitation.getStudent() == student));
-        verify(notifications).save(argThat(notification -> notification.getRecipient() == student
-                && notification.getInvitation().getId().equals(id)));
+        verify(publisher).publish(argThat(command -> command.type() == com.algolearner.platform.notification.NotificationType.CLASS_INVITATION
+                && command.targetId().equals(id) && command.classroomId().equals(classroom.getId())
+                && command.dedupKey().equals("CLASS_INVITATION:" + id)), eq(student.getId()));
     }
 
     @Test

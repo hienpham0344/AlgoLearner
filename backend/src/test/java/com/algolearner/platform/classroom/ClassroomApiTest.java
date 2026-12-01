@@ -209,8 +209,9 @@ class ClassroomApiTest extends com.algolearner.platform.support.PostgresIntegrat
         var unrelatedStudent = account("unrelated", AccountRole.STUDENT);
         mvc.perform(post("/api/v1/notifications/{id}/read", notificationId).with(actor(unrelatedStudent)))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("NOTIFICATION_NOT_FOUND"));
+        // SRS 4.13: every role has a Notification Center; another account's notification is simply not found.
         mvc.perform(post("/api/v1/notifications/{id}/read", notificationId).with(actor(otherTeacher)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("NOTIFICATION_NOT_FOUND"));
         mvc.perform(post("/api/v1/notifications/{id}/read", notificationId).with(actor(student)))
                 .andExpect(status().isNoContent());
         mvc.perform(post("/api/v1/notifications/{id}/read", notificationId).with(actor(student)))
@@ -218,7 +219,7 @@ class ClassroomApiTest extends com.algolearner.platform.support.PostgresIntegrat
         mvc.perform(get("/api/v1/notifications").with(actor(student)))
                 .andExpect(jsonPath("$.data.items[0].readAt").isNotEmpty());
         mvc.perform(get("/api/v1/notifications").with(actor(otherTeacher)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
         mvc.perform(post("/api/v1/classrooms/{id}/invitations/{invitationId}/revoke", classroomId, invitationId)
                         .with(actor(teacher))).andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/notifications").with(actor(student)))

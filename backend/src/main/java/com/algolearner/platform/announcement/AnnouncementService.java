@@ -9,7 +9,10 @@ import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
 import com.algolearner.platform.common.exception.ResourceNotFoundException;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationCommand;
+import com.algolearner.platform.notification.NotificationPublisher;
+import com.algolearner.platform.notification.NotificationTargetType;
+import com.algolearner.platform.notification.NotificationType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.data.domain.Pageable;
@@ -29,7 +32,7 @@ public class AnnouncementService {
     private final ClassroomRepository classrooms;
     private final ClassroomMembershipRepository memberships;
     private final AccountRepository accounts;
-    private final NotificationService notifications;
+    private final NotificationPublisher notifications;
     private final Clock clock;
     private final com.algolearner.platform.classroom.ClassroomService classroomService;
 
@@ -66,19 +69,13 @@ public class AnnouncementService {
 
         var saved = announcements.save(announcement);
 
-        // In-app Notification for all active students in the classroom (FR-ANN-003)
-        var activeMembers = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE);
-        for (var member : activeMembers) {
-            notifications.notifyStudent(
-                    member.getStudent(),
-                    "ANNOUNCEMENT",
-                    saved.getTitle(),
-                    saved.getTitle(),
-                    "/classrooms/" + classroomId + "/announcements/" + saved.getId(),
-                    saved.getId(),
-                    null
-            );
-        }
+        // FR-ANN-003 / FR-NOT-002 AC-06: notify the Class's active Students only.
+        var recipients = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE).stream()
+                .map(member -> member.getStudent().getId()).toList();
+        notifications.publish(new NotificationCommand(NotificationType.ANNOUNCEMENT, NotificationTargetType.ANNOUNCEMENT,
+                saved.getId(), classroomId, saved.getTitle(), classroom.getName(),
+                "/classrooms/" + classroomId + "/announcements/" + saved.getId(),
+                NotificationCommand.key(NotificationType.ANNOUNCEMENT, saved.getId())), recipients);
 
         return toView(saved);
     }

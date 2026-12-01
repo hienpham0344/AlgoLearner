@@ -155,30 +155,25 @@ public class JdbcDashboardRepository implements DashboardRepository {
         Timestamp value=rs.getTimestamp(column);return value==null ? null : value.toInstant();
     }
 
+    /** Same visibility rules as the Notification Center: own, not soft-deleted, inside the 90-day retention window. */
     @Override public Preview<Notification> notifications(Context c) {
-        var params = Map.of("account", c.accountId(), "limit", Math.min(c.limit(),100));
-        long total = jdbc.queryForObject("SELECT COUNT(*) FROM tbl_notification WHERE recipient_id=:account", params, Long.class);
-        var items = jdbc.query("SELECT n.*, c.name AS classroom_name, "
-                + "COALESCE(i.classroom_id,a.classroom_id,asg.classroom_id) AS classroom_id "
-                + "FROM tbl_notification n "
-                + "LEFT JOIN tbl_classroom_invitation i ON i.id=n.classroom_invitation_id "
-                + "LEFT JOIN tbl_announcement a ON a.id=n.announcement_id "
-                + "LEFT JOIN tbl_assignment asg ON asg.id=n.assignment_id "
-                + "LEFT JOIN tbl_classroom c ON c.id=COALESCE(i.classroom_id,a.classroom_id,asg.classroom_id) "
-                + "WHERE n.recipient_id=:account ORDER BY n.created_at DESC, n.id LIMIT :limit", params,
+        var params = Map.of("account", c.accountId(), "limit", Math.min(c.limit(),100),
+                "since", Timestamp.from(c.now().minus(java.time.Duration.ofDays(
+                        com.algolearner.platform.notification.NotificationService.DEFAULT_RETENTION_DAYS))));
+        String current = "n.recipient_id=:account AND n.deleted_at IS NULL AND n.created_at>=:since";
+        long total = jdbc.queryForObject("SELECT COUNT(*) FROM tbl_notification n WHERE " + current, params, Long.class);
+        var items = jdbc.query("SELECT n.*, c.name AS classroom_name FROM tbl_notification n "
+                + "LEFT JOIN tbl_classroom c ON c.id=n.classroom_id "
+                + "WHERE " + current + " ORDER BY n.created_at DESC, n.id LIMIT :limit", params,
                 (rs, row) -> {
                     var readAt = rs.getTimestamp("read_at");
                     UUID invitationId = rs.getObject("classroom_invitation_id", UUID.class);
-                    UUID announcementId = rs.getObject("announcement_id", UUID.class);
-                    UUID assignmentId = rs.getObject("assignment_id", UUID.class);
                     UUID classroomId = rs.getObject("classroom_id", UUID.class);
                     String type = rs.getString("type");
-                    String targetType = invitationId != null ? "CLASS_INVITATION"
-                            : announcementId != null ? "ANNOUNCEMENT" : assignmentId != null ? "ASSIGNMENT" : "SYSTEM";
-                    UUID targetId = invitationId != null ? invitationId : announcementId != null ? announcementId : assignmentId;
-                    String actionUrl = classroomId == null ? null : "/classrooms/" + classroomId
-                            + (announcementId != null ? "/announcements/" + announcementId
-                            : assignmentId != null ? "/assignments/" + assignmentId : "");
+                    String targetType = rs.getString("target_type");
+                    UUID targetId = rs.getObject("target_id", UUID.class);
+                    String actionUrl = rs.getString("link_url");
+                    if (actionUrl == null && classroomId != null) actionUrl = "/classrooms/" + classroomId;
                     String title = rs.getString("title");
                     if (title == null) title = invitationId != null ? "Lời mời tham gia " + rs.getString("classroom_name") : type;
                     return new Notification(rs.getObject("id", UUID.class), title,

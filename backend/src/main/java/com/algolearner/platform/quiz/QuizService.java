@@ -34,6 +34,7 @@ public class QuizService {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final com.algolearner.platform.audit.AuditService audit;
+    private final com.algolearner.platform.notification.NotificationPublisher notifications;
 
     public QuizView create(UUID actor,UUID classroom,Configure input) {
         owner(actor,classroom); QuizPolicy.validate(input);
@@ -121,7 +122,7 @@ public class QuizService {
     }
     public GradeChange overrideGrade(UUID actor,UUID classroom,UUID quizId,UUID studentId,GradeOverride request) {
         owner(actor,classroom);
-        quiz(classroom,quizId,true);
+        var quizRow=quiz(classroom,quizId,true);
         if(request==null || request.score()==null || request.score().signum()<0 || request.score().compareTo(BigDecimal.valueOf(100))>0
                 || request.score().scale()>4 || request.reason()==null || request.reason().isBlank() || request.reason().length()>1000) invalid();
         var best=jdbc.query("""
@@ -141,7 +142,21 @@ public class QuizService {
                 json(Map.of("studentId",studentId,"score",change.finalScore())),change.reason(),null);
         refreshCompletion(quizId,studentId);
         lessons.recomputeForItem(classroom,LinkedItemType.QUIZ,quizId,studentId);
+        // FR-NOT-002 AC-04: only an already published official grade that actually changed is announced.
+        boolean published=Boolean.TRUE.equals(jdbc.queryForObject(
+                "select exists(select 1 from tbl_quiz_attempt where quiz_id=? and student_id=? and grade_published)",Boolean.class,quizId,studentId));
+        if(published && before!=null && before.compareTo(change.finalScore())!=0)
+            notifyQuizGrade(com.algolearner.platform.notification.NotificationType.GRADE_CHANGED,quizRow,studentId,
+                    "Điểm đã thay đổi: "+quizRow.title(),change.finalScore(),"OVERRIDE:"+change.id());
         return change;
+    }
+    private void notifyQuizGrade(com.algolearner.platform.notification.NotificationType type,QuizRow quiz,UUID student,
+                                 String title,BigDecimal score,String event) {
+        notifications.publish(new com.algolearner.platform.notification.NotificationCommand(type,
+                com.algolearner.platform.notification.NotificationTargetType.QUIZ,quiz.id(),quiz.classroom(),title,
+                score==null?null:"Điểm chính thức: "+score.stripTrailingZeros().toPlainString(),
+                "/classrooms/"+quiz.classroom()+"/quizzes/"+quiz.id(),
+                com.algolearner.platform.notification.NotificationCommand.key(type,quiz.id(),event)),student);
     }
     public List<GradeChange> gradeHistory(UUID actor,UUID classroom,UUID quizId,UUID studentId) {
         if(!reader(actor,classroom)) throw denied();
@@ -264,10 +279,12 @@ public class QuizService {
         return attemptView(quiz,attempt,false);
     }
     public void publishGrades(UUID actor,UUID classroom,UUID quizId) {
-        owner(actor,classroom); quiz(classroom,quizId,true);
+        owner(actor,classroom); var quizRow=quiz(classroom,quizId,true);
         var students=jdbc.query("select distinct student_id from tbl_quiz_attempt where quiz_id=? and status='SUBMITTED' and score is not null and not grade_published",(rs,n)->rs.getObject(1,UUID.class),quizId);
         jdbc.update("update tbl_quiz_attempt set grade_published=true,version=version+1,updated_at=? where quiz_id=? and status='SUBMITTED' and score is not null and not grade_published",ts(now()),quizId);
         students.forEach(student->lessons.recomputeForItem(classroom,LinkedItemType.QUIZ,quizId,student));
+        students.forEach(student->notifyQuizGrade(com.algolearner.platform.notification.NotificationType.GRADE_PUBLISHED,quizRow,student,
+                "Đã công bố điểm: "+quizRow.title(),null,"PUBLISHED:"+student));
     }
     public com.algolearner.platform.common.dto.PageResponse<AttemptView> history(UUID actor,UUID classroom,UUID quizId,UUID studentId,org.springframework.data.domain.Pageable page) {
         boolean teacher=reader(actor,classroom);if(!teacher)requireLinkedAccess(quizId); var quiz=quiz(classroom,quizId,false);

@@ -9,7 +9,7 @@ import com.algolearner.platform.auth.AccountStatus;
 import com.algolearner.platform.classroom.*;
 import com.algolearner.platform.common.exception.AppException;
 import com.algolearner.platform.lesson.LessonLinkedItemRepository;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationPublisher;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -32,7 +32,7 @@ class AssignmentConfigurationPolicyTest {
         var service = new AssignmentService(assignments, mock(AssignmentQuestionRepository.class),
                 mock(AssignmentQuestionOptionRepository.class), mock(AssignmentAttemptRepository.class),
                 mock(AssignmentAnswerRepository.class), mock(AssignmentRejudgeLogRepository.class), classes,
-                mock(ClassroomMembershipRepository.class), accounts, mock(NotificationService.class),
+                mock(ClassroomMembershipRepository.class), accounts, mock(NotificationPublisher.class),
                 mock(LessonLinkedItemRepository.class), Clock.systemUTC());
         var request = new AssignmentDtos.CreateAssignmentRequest("Penalty not allowed", null, AssignmentType.GRADED,
                 null, Instant.now().plusSeconds(3600), true, BigDecimal.TEN, null, null,

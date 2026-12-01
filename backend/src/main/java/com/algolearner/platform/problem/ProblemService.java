@@ -27,7 +27,10 @@ public class ProblemService implements PublicProblemCatalog {
     public record Submission(UUID jobId,UUID submissionId,String status,Instant submittedAt) { }
     public record Statistics(long solved,int currentStreak,int highestStreak) { }
     private final NamedParameterJdbcTemplate jdbc;private final ObjectMapper json;private final JudgeGateway judge;private final AuditService audit;private final Clock clock;
-    public ProblemService(NamedParameterJdbcTemplate jdbc,ObjectMapper json,JudgeGateway judge,AuditService audit,Clock clock) {
+    private final com.algolearner.platform.notification.NotificationPublisher notifications;
+    public ProblemService(NamedParameterJdbcTemplate jdbc,ObjectMapper json,JudgeGateway judge,AuditService audit,Clock clock,
+            com.algolearner.platform.notification.NotificationPublisher notifications) {
+        this.notifications=notifications;
         this.jdbc=jdbc;this.json=json;this.judge=judge;this.audit=audit;this.clock=clock;
     }
     @Transactional public UUID create(UUID actor,Content content) {
@@ -54,6 +57,22 @@ public class ProblemService implements PublicProblemCatalog {
         String next=approve?"PUBLISHED":"REJECTED";var params=new HashMap<String,Object>();params.put("id",id);params.put("status",next);params.put("reason",reason);
         jdbc.update("UPDATE tbl_public_problem SET status=:status,review_reason=:reason,updated_at=clock_timestamp() WHERE id=:id",params);
         audit(actor,"ADMIN",id,approve?"PROBLEM_APPROVE":"PROBLEM_REJECT","PENDING_REVIEW",next,reason);
+        notifyAuthor(id,approve,reason);
+    }
+    /** FR-NOT-004 AC-03/AC-04: only the Problem's author is notified, after the decision is persisted. */
+    private void notifyAuthor(UUID id,boolean approve,String reason) {
+        var row=jdbc.queryForMap("""
+                SELECT p.author_id,p.current_revision_id,r.title FROM tbl_public_problem p
+                LEFT JOIN tbl_problem_revision r ON r.id=p.current_revision_id WHERE p.id=:id
+                """,Map.of("id",id));
+        var type=com.algolearner.platform.notification.NotificationType.PUBLIC_PROBLEM_REVIEW;
+        String title=approve?"Bài toán đóng góp đã được phê duyệt":"Bài toán đóng góp bị từ chối";
+        String message="\""+row.get("title")+"\""+(approve || reason==null?"":": "+reason.strip());
+        notifications.publish(new com.algolearner.platform.notification.NotificationCommand(type,
+                com.algolearner.platform.notification.NotificationTargetType.PUBLIC_PROBLEM,id,null,title,message,
+                "/teacher/problems/"+id,
+                com.algolearner.platform.notification.NotificationCommand.key(type,row.get("current_revision_id"),approve?"APPROVED":"REJECTED")),
+                (UUID)row.get("author_id"));
     }
     public PageResponse<Summary> browse(UUID actor,Pageable page) {
         requireRole(actor,"STUDENT","TEACHER");int size=Math.min(100,page.getPageSize());

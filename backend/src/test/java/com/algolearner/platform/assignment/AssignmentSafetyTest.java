@@ -7,7 +7,7 @@ import com.algolearner.platform.auth.AccountStatus;
 import com.algolearner.platform.classroom.*;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationPublisher;
 import com.algolearner.platform.lesson.LessonLinkedItemRepository;
 import com.algolearner.platform.lesson.LessonStatus;
 import com.algolearner.platform.lesson.LinkedItemType;
@@ -40,7 +40,7 @@ class AssignmentSafetyTest {
     private final ClassroomRepository classrooms = mock(ClassroomRepository.class);
     private final ClassroomMembershipRepository memberships = mock(ClassroomMembershipRepository.class);
     private final AccountRepository accounts = mock(AccountRepository.class);
-    private final NotificationService notifications = mock(NotificationService.class);
+    private final NotificationPublisher notifications = mock(NotificationPublisher.class);
     private final LessonLinkedItemRepository linkedItems = mock(LessonLinkedItemRepository.class);
     private final Instant now = Instant.parse("2026-11-16T12:00:00Z");
     private final AssignmentService service = new AssignmentService(assignments, questions, options, attempts,

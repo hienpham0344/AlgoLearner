@@ -10,6 +10,7 @@ import lombok.Setter;
 import java.time.Instant;
 import java.util.UUID;
 
+/** Written by {@link NotificationPublisher}; read and marked read through {@link NotificationService}. */
 @Entity
 @Table(name = "tbl_notification")
 @Getter @Setter @NoArgsConstructor
@@ -23,6 +24,14 @@ public class NotificationEntity extends BaseAuditableEntity {
     private UUID announcementId;
     @Column(name = "assignment_id")
     private UUID assignmentId;
+    @Column(name = "classroom_id")
+    private UUID classroomId;
+    @Column(name = "target_type", nullable = false, length = 40)
+    private String targetType;
+    @Column(name = "target_id")
+    private UUID targetId;
+    @Column(name = "dedup_key", length = 200)
+    private String dedupKey;
     @jakarta.validation.constraints.Size(max = 255)
     @Column(name = "title", length = 255)
     private String title;
@@ -32,4 +41,5 @@ public class NotificationEntity extends BaseAuditableEntity {
     private String linkUrl;
     @Column(nullable = false, length = 40) private String type;
     @Column(name = "read_at") private Instant readAt;
+    @Column(name = "deleted_at") private Instant deletedAt;
 }

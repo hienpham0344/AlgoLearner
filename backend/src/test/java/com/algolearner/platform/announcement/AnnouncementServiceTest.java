@@ -7,7 +7,10 @@ import com.algolearner.platform.auth.AccountStatus;
 import com.algolearner.platform.classroom.*;
 import com.algolearner.platform.common.exception.AppException;
 import com.algolearner.platform.common.exception.ErrorCode;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationCommand;
+import com.algolearner.platform.notification.NotificationPublisher;
+import com.algolearner.platform.notification.NotificationTargetType;
+import com.algolearner.platform.notification.NotificationType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -32,7 +35,7 @@ class AnnouncementServiceTest {
     private final ClassroomRepository classrooms = mock(ClassroomRepository.class);
     private final ClassroomMembershipRepository memberships = mock(ClassroomMembershipRepository.class);
     private final AccountRepository accounts = mock(AccountRepository.class);
-    private final NotificationService notifications = mock(NotificationService.class);
+    private final NotificationPublisher notifications = mock(NotificationPublisher.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-01T12:00:00Z"), ZoneOffset.UTC);
 
     private final ClassroomService classroomService = mock(ClassroomService.class);
@@ -133,15 +136,14 @@ class AnnouncementServiceTest {
         assertThat(response.isPinned()).isFalse();
 
         verify(announcements).save(any(AnnouncementEntity.class));
-        verify(notifications).notifyStudent(
-                eq(student),
-                eq("ANNOUNCEMENT"),
-                eq("Final Exam Info"),
-                eq("Final Exam Info"),
-                contains("/classrooms/" + classroom.getId() + "/announcements/"),
-                any(UUID.class),
-                isNull()
-        );
+        var command = org.mockito.ArgumentCaptor.forClass(NotificationCommand.class);
+        verify(notifications).publish(command.capture(), eq(List.of(student.getId())));
+        assertThat(command.getValue().type()).isEqualTo(NotificationType.ANNOUNCEMENT);
+        assertThat(command.getValue().targetType()).isEqualTo(NotificationTargetType.ANNOUNCEMENT);
+        assertThat(command.getValue().classroomId()).isEqualTo(classroom.getId());
+        assertThat(command.getValue().title()).contains("Final Exam Info");
+        assertThat(command.getValue().linkUrl()).startsWith("/classrooms/" + classroom.getId() + "/announcements/");
+        assertThat(command.getValue().dedupKey()).isEqualTo("ANNOUNCEMENT:" + command.getValue().targetId());
     }
 
     @Test
@@ -154,7 +156,7 @@ class AnnouncementServiceTest {
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN_OPERATION.getCode());
 
         verify(announcements, never()).save(any());
-        verify(notifications, never()).notifyStudent(any(), any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(notifications);
     }
 
     @Test

@@ -53,6 +53,10 @@ public class AssignmentEntity extends BaseAuditableEntity {
     @Column(name = "deadline")
     private Instant deadline;
 
+    /** FR-NOT-006: minutes before the deadline to remind Students; null = default 24 hours. */
+    @Column(name = "reminder_offset_minutes")
+    private Integer reminderOffsetMinutes;
+
     @Column(name = "allow_late_submission", nullable = false)
     @Builder.Default
     private boolean allowLateSubmission = false;
