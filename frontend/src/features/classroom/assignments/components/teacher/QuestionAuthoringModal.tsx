@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import React, { useState } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -177,11 +178,11 @@ export const QuestionAuthoringModal: React.FC<QuestionAuthoringModalProps> = ({
               <label htmlFor="q-type" className="block text-xs font-bold text-slate-700 mb-1">
                 Question Type
               </label>
-              <select
+              <Select
                 id="q-type"
                 value={questionType}
-                onChange={(e) => {
-                  const newType = e.target.value as QuestionType;
+                onValueChange={(value) => {
+                  const newType = value as QuestionType;
                   setQuestionType(newType);
                   if (newType === 'TRUE_FALSE') {
                     setOptions([
@@ -191,14 +192,13 @@ export const QuestionAuthoringModal: React.FC<QuestionAuthoringModalProps> = ({
                   }
                 }}
                 disabled={isEditing}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
               >
                 <option value="SINGLE_CHOICE">Single Choice (Radio)</option>
                 <option value="MULTIPLE_CHOICE">Multiple Choice (Checkboxes)</option>
                 <option value="TRUE_FALSE">True / False</option>
                 <option value="ESSAY">Essay / File Upload</option>
                 <option value="CODE">Programming (Code Judge)</option>
-              </select>
+              </Select>
             </div>
 
             <div>
@@ -308,15 +308,14 @@ export const QuestionAuthoringModal: React.FC<QuestionAuthoringModalProps> = ({
                   <label htmlFor="q-grading-policy" className="block text-xs font-bold text-slate-700 mb-1">
                     Grading Policy
                   </label>
-                  <select
+                  <Select
                     id="q-grading-policy"
                     value={gradingPolicy}
-                    onChange={(e) => setGradingPolicy(e.target.value as GradingPolicy)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                    onValueChange={(value) => setGradingPolicy(value as GradingPolicy)}
                   >
                     <option value="ALL_OR_NOTHING">All or Nothing (Must pick all correct answers)</option>
                     <option value="PARTIAL_CREDIT">Partial Credit (Proportional scoring)</option>
-                  </select>
+                  </Select>
                 </div>
               )}
             </div>
@@ -327,16 +326,15 @@ export const QuestionAuthoringModal: React.FC<QuestionAuthoringModalProps> = ({
               <label htmlFor="essay-format" className="block text-xs font-bold text-slate-700 mb-1">
                 Accepted Submission Format
               </label>
-              <select
+              <Select
                 id="essay-format"
                 value={essayFormat}
-                onChange={(e) => setEssayFormat(e.target.value as EssayFormat)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                onValueChange={(value) => setEssayFormat(value as EssayFormat)}
               >
                 <option value="TEXT_AND_FILE">Text Answer and/or File Upload</option>
                 <option value="TEXT_ONLY">Text Only (Markdown input)</option>
                 <option value="FILE_ONLY">File Upload Only (PDF, DOCX, ZIP)</option>
-              </select>
+              </Select>
             </div>
           )}
 
@@ -347,16 +345,15 @@ export const QuestionAuthoringModal: React.FC<QuestionAuthoringModalProps> = ({
                   <label htmlFor="code-lang" className="block text-xs font-bold text-slate-700 mb-1">
                     Language
                   </label>
-                  <select
+                  <Select
                     id="code-lang"
                     value={codeLanguage}
-                    onChange={(e) => setCodeLanguage(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                    onValueChange={(value) => setCodeLanguage(value)}
                   >
                     <option value="JAVA">Java 21</option>
                     <option value="PYTHON">Python 3.12</option>
                     <option value="CPP">C++ 20</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
 

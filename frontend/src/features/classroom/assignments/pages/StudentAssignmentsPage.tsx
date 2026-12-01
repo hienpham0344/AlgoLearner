@@ -2,23 +2,31 @@ import { AssignmentPendingBadge, AssignmentPendingValue } from '../components/sh
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { FileText, ArrowRight } from 'lucide-react';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
-import { useAuth } from '@/hooks/useAuth';
+import { ClassroomShell, useClassroomPrimaryOutlet } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
+import { classroomHref } from '@/features/classroom/navigation/classroomNavigation';
+import { assignmentError } from '../api/assignmentApi';
+import type { AssignmentSummaryView } from '../types';
 import { useAssignmentList } from '../hooks/useAssignments';
 import { AssignmentStatusBadge } from '../components/shared/AssignmentStatusBadge';
 import { AssignmentTypeBadge } from '../components/shared/AssignmentTypeBadge';
 import { DeadlineBadge } from '../components/shared/DeadlineBadge';
 import { ScoreDisplay } from '../components/shared/ScoreDisplay';
 
-export const StudentAssignmentsPage: React.FC = () => {
-  const { id: classId = '' } = useParams<{ id: string }>();
-  const { user } = useAuth();
+export interface StudentAssignmentsContentProps {
+  items: AssignmentSummaryView[];
+  pending: boolean;
+  error?: string;
+  onRetry: () => void;
+  itemHref: (item: AssignmentSummaryView) => string;
+  isPreview: boolean;
+}
 
-  const { data: assignments = [], isLoading } = useAssignmentList(classId, 'STUDENT');
-
+export function StudentAssignmentsContent({ items, pending, error, onRetry, itemHref, isPreview }: StudentAssignmentsContentProps) {
   const [filter, setFilter] = useState<'ALL' | 'OPEN' | 'UPCOMING' | 'COMPLETED'>('ALL');
 
-  const filteredAssignments = assignments.filter((a) => {
+  const filteredAssignments = items.filter((a) => {
     if (filter === 'ALL') return true;
     if (filter === 'OPEN') return a.status === 'PUBLISHED';
     if (filter === 'UPCOMING') return a.status === 'SCHEDULED';
@@ -26,16 +34,7 @@ export const StudentAssignmentsPage: React.FC = () => {
     return true;
   });
 
-  const layoutPersona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    fullName: user?.fullName || user?.username || 'Student',
-    email: user?.email || '',
-    role: 'STUDENT' as const,
-  };
-
   return (
-    <ClassroomLayout role="STUDENT" persona={layoutPersona} breadcrumbChild="Class Assignments">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
         <div className="pb-4 border-b border-slate-200">
@@ -46,16 +45,17 @@ export const StudentAssignmentsPage: React.FC = () => {
         </div>
 
         {/* Filter Tabs */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {(['ALL', 'OPEN', 'UPCOMING', 'COMPLETED'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setFilter(tab)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+              aria-pressed={filter === tab}
+              className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
                 filter === tab
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
             >
               {tab === 'ALL'
@@ -70,8 +70,13 @@ export const StudentAssignmentsPage: React.FC = () => {
         </div>
 
         {/* Assignments Cards */}
-        {!isLoading && filteredAssignments.length === 0 ? (
-          <div className="p-12 rounded-3xl border border-dashed border-slate-300 bg-white text-center space-y-2">
+        {error ? (
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
+            Failed to load assignments: {error}{' '}
+            <button type="button" className="font-semibold underline" onClick={onRetry}>Try again</button>
+          </div>
+        ) : !pending && filteredAssignments.length === 0 ? (
+          <div className="p-12 rounded-3xl border border-dashed border-slate-300 bg-white text-center space-y-2 classroom-content-reveal">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
               <FileText size={24} />
             </div>
@@ -79,15 +84,15 @@ export const StudentAssignmentsPage: React.FC = () => {
             <p className="text-xs text-slate-500">There are no assignments matching your current filter.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3" aria-busy={isLoading}>
-            {isLoading && <span className="sr-only" role="status">Loading assignments…</span>}
-            {(isLoading ? [undefined, undefined, undefined] : filteredAssignments).map((assignment, index) => (
+          <div className="grid grid-cols-1 gap-3" aria-busy={pending}>
+            {pending && <span className="sr-only" role="status">Loading assignments…</span>}
+            {(pending ? [undefined, undefined, undefined] : filteredAssignments).map((assignment, index) => (
               <Link
                 key={assignment?.id ?? index}
                 inert={!assignment}
                 aria-hidden={!assignment || undefined}
-                to={`/student/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment?.id ?? '')}`}
-                className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 block group"
+                to={assignment ? itemHref(assignment) : '#'}
+                className={`p-5 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 block group${assignment ? ' classroom-content-reveal' : ''}`}
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -114,6 +119,7 @@ export const StudentAssignmentsPage: React.FC = () => {
                     <span>
                       {!assignment ? <AssignmentPendingValue className="w-28" /> : assignment.maxAttempts === 0
                         ? 'Unlimited attempts'
+                        : isPreview ? `${assignment.maxAttempts} max attempts`
                         : `${assignment.myRemainingAttempts ?? assignment.maxAttempts} attempts left`}
                     </span>
                   </div>
@@ -122,7 +128,7 @@ export const StudentAssignmentsPage: React.FC = () => {
                 <div className="flex items-center justify-between sm:justify-end gap-6 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
                   <div className="text-right">
                     <span className="text-[10px] uppercase font-bold text-slate-400 block">Best Score</span>
-                    {assignment ? <ScoreDisplay score={assignment.myBestScore} /> : <AssignmentPendingValue className="w-12" />}
+                    {assignment ? <ScoreDisplay score={isPreview ? null : assignment.myBestScore} /> : <AssignmentPendingValue className="w-12" />}
                   </div>
 
                   <span className="p-2 rounded-xl bg-slate-50 text-slate-400 group-hover:bg-slate-900 group-hover:text-white transition-colors">
@@ -134,6 +140,30 @@ export const StudentAssignmentsPage: React.FC = () => {
           </div>
         )}
       </div>
-    </ClassroomLayout>
   );
+}
+
+function StudentAssignmentsList({ classId, model }: { classId: string; model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  // Share the shell's list key; the backend derives the role from authentication.
+  const { data: items = [], isLoading: queryLoading, isError, error, refetch } = useAssignmentList(classId, undefined, {
+    enabled: model.canAccess && source.assessmentSupported && source.authRole === 'STUDENT',
+  });
+  const isLoading = model.isLoading || queryLoading;
+
+  if (!source.assessmentSupported && !model.isLoading) return <p className="text-sm text-slate-600">Assignments are unavailable in demo mode.</p>;
+  const href = classroomHref({ role: 'STUDENT', classId, section: 'assignments' });
+  return <StudentAssignmentsContent items={items} pending={isLoading} error={isError ? assignmentError(error) : undefined}
+    onRetry={() => void refetch()} itemHref={item => `${href}/${encodeURIComponent(item.id)}`} isPreview={false} />;
+}
+
+export const StudentAssignmentsPage: React.FC = () => {
+  const outletModel = useClassroomPrimaryOutlet();
+  const { id: classId = '' } = useParams<{ id: string }>();
+  if (outletModel) {
+    return <StudentAssignmentsList key={classId} classId={classId} model={outletModel} />;
+  }
+  return <ClassroomShell classId={classId} role="STUDENT" level="primary" section="assignments">
+    {model => <StudentAssignmentsList key={classId} classId={classId} model={model} />}
+  </ClassroomShell>;
 };

@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Send } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import { AssignmentPendingValue } from '../shared/AssignmentPendingValue';
 
 export function AssessmentWorkspaceFrame({ title, status, actions, navigation, children, dialog }: {
@@ -35,8 +34,14 @@ export function AssessmentWorkspacePending({ title }: { title?: string }) {
     actions={<><AssignmentPendingValue className="w-16" /><Button size="sm" disabled className="bg-emerald-600 text-white font-bold gap-1.5 h-8 text-xs"><Send size={13} /><span>Submit</span></Button></>}
     navigation={<div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-3"><h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Questions</h3><AssignmentPendingValue className="w-full" /></div>}
   >
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8">
-      <LoadingScreen variant="page" message="Loading assessment workspace…" />
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8" aria-busy="true">
+      <span className="sr-only" role="status">Loading assessment workspace…</span>
+      <div className="space-y-4" aria-hidden="true">
+        <div className="text-xs"><AssignmentPendingValue className="w-24" /></div>
+        <div className="text-lg font-bold"><AssignmentPendingValue className="w-3/4" /></div>
+        <p><AssignmentPendingValue className="w-full" /></p>
+        <p><AssignmentPendingValue className="w-2/3" /></p>
+      </div>
     </div>
   </AssessmentWorkspaceFrame>;
 }

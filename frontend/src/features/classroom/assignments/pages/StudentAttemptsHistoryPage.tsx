@@ -1,47 +1,48 @@
+import { useQuery } from '@tanstack/react-query';
+import { assignmentApi } from '../api/assignmentApi';
+import { assignmentKeys } from '../api/assignmentKeys';
 import React, { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, History } from 'lucide-react';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
-import { useAuth } from '@/hooks/useAuth';
+import { useParams } from 'react-router-dom';
+import { History } from 'lucide-react';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
 import { useAssignmentDetail } from '../hooks/useAssignments';
-import { useOwnAttempts } from '../hooks/useStudentAttempt';
 import { formatVietnamDateTime } from '../utils/timeUtils';
 import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import { StudentAttemptDetail } from '../components/student/StudentAttemptDetail';
 
 export const StudentAttemptsHistoryPage: React.FC = () => {
   const { id: classId = '', assignmentId = '' } = useParams<{ id: string; assignmentId: string }>();
-  const { user } = useAuth();
+  const { data: assignment } = useAssignmentDetail(classId, assignmentId, { enabled: false });
+  return <ClassroomShell classId={classId} role="STUDENT" level="detail" section="assignments" breadcrumbChild={assignment ? `${assignment.title} — Attempts` : 'Attempts'}>
+    {model => <StudentAttemptsHistoryContent model={model} />}
+  </ClassroomShell>;
+};
 
-  const { data: assignment } = useAssignmentDetail(classId, assignmentId);
-  const { data: attempts = [], isLoading } = useOwnAttempts(classId, assignmentId);
+function StudentAttemptsHistoryContent({ model }: { model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const enabled = model.canAccess && source.assessmentSupported;
+  const { id: classId = '', assignmentId = '' } = useParams<{ id: string; assignmentId: string }>();
+
+  const { data: assignment } = useAssignmentDetail(classId, assignmentId, { enabled });
+  const { data: attempts = [], isLoading: attemptsLoading } = useQuery({
+    queryKey: assignmentKeys.ownAttempts(classId, assignmentId),
+    queryFn: ({ signal }) => assignmentApi.getOwnAttempts(classId, assignmentId, signal),
+    enabled: Boolean(classId && assignmentId) && enabled,
+    staleTime: 15_000,
+  });
 
   const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(null);
 
+  const isLoading = model.isLoading || attemptsLoading;
   const activeSelectedAttempt = attempts.find((a) => a.id === selectedAttemptId) || attempts[0];
 
-  const layoutPersona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    fullName: user?.fullName || user?.username || 'Student',
-    email: user?.email || '',
-    role: 'STUDENT' as const,
-  };
+  if (!source.assessmentSupported && !model.isLoading) return <p role="status" className="text-sm text-slate-600">Assignments are unavailable in demo mode.</p>;
 
   return (
-    <ClassroomLayout
-      role="STUDENT"
-      persona={layoutPersona}
-      breadcrumbChild={assignment ? `${assignment.title} — Attempts` : 'Attempts'}
-    >
+    <>
       <div className="max-w-5xl mx-auto space-y-6">
-        <Link
-          to={`/student/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignmentId)}`}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800"
-        >
-          <ArrowLeft size={14} /> Back to Overview
-        </Link>
-
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">Submission History</h1>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -106,6 +107,6 @@ export const StudentAttemptsHistoryPage: React.FC = () => {
           </div>
         )}
       </div>
-    </ClassroomLayout>
+    </>
   );
-};
+}

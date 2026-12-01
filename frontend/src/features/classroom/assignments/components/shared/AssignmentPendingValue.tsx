@@ -5,7 +5,7 @@ export function AssignmentPendingValue({ className = 'w-24' }: { className?: str
   return (
     <span className={`relative inline-block align-baseline max-w-full ${className}`} aria-hidden="true">
       <span className="invisible">0</span>
-      <Skeleton className="absolute! inset-x-0 top-[.25em] h-[.7em]!" />
+      <Skeleton className="absolute! inset-x-0 top-1/2 -translate-y-1/2 h-[.65em]!" />
     </span>
   );
 }

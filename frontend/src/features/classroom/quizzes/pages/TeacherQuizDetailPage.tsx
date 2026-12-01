@@ -2,14 +2,15 @@ import { QuizBadgeLoading } from '../components/shared/QuizLoading';
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import { QuizQuestionLoading } from '../components/shared/QuizLoading';
 import React, { useState } from 'react';
-import { useParams, Link, useNavigate, Navigate } from 'react-router-dom';
-import { Edit2, Copy, BarChart2, CheckCircle2, Lock, Trash2 } from 'lucide-react';
+import { useParams, Link, useNavigate, Navigate, useSearchParams } from 'react-router-dom';
+import { Edit2, Copy, BarChart2, Trash2, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuizDetail } from '../hooks/useQuizDetail';
 import {
-  useChangeQuizStatus,
   useDuplicateQuiz,
   usePublishGrades,
   useDeleteQuiz,
@@ -18,20 +19,13 @@ import { QuizStatusBadge } from '../components/shared/QuizStatusBadge';
 import { QuizKindBadge } from '../components/shared/QuizKindBadge';
 import { formatVietnamDateTime, formatDurationHuman } from '../utils/timeUtils';
 import { quizError } from '../api/quizApi';
+import { QuizStatusAction } from '../components/teacher/QuizStatusAction';
+import { QuizPreview } from '../components/teacher/QuizPreview';
 
 export const TeacherQuizDetailPage: React.FC = () => {
   const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
   const { user } = useAuth();
-  const navigate = useNavigate();
-
-  const { data: quiz, isLoading, isError, error } = useQuizDetail(classId, quizId);
-  const statusMutation = useChangeQuizStatus(classId, quizId);
-  const duplicateMutation = useDuplicateQuiz(classId);
-  const publishGradesMutation = usePublishGrades(classId, quizId);
-  const deleteMutation = useDeleteQuiz(classId);
-
-  const [actionError, setActionError] = useState<string | null>(null);
-
+  const { data: quiz } = useQuizDetail(classId, quizId, { enabled: false });
   if (user && user.role !== 'TEACHER') {
     return (
       <Navigate
@@ -44,25 +38,33 @@ export const TeacherQuizDetailPage: React.FC = () => {
       />
     );
   }
+  return <ClassroomShell classId={classId} role="TEACHER" level="detail" section="quizzes" breadcrumbChild={quiz?.title ?? 'Quiz'}>
+    {model => <TeacherQuizDetailContent model={model} />}
+  </ClassroomShell>;
+};
 
-  if (isError || (!quiz && !isLoading)) {
-    return (
-      <div className="p-8 text-center text-sm text-rose-800">
-        Error loading quiz: {quizError(error)}
-      </div>
-    );
-  }
+function TeacherQuizDetailContent({ model }: { model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const enabled = model.canAccess && source.assessmentSupported;
+  const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const { data: quiz, isLoading: detailLoading, isError, error } = useQuizDetail(classId, quizId, { enabled });
+  const duplicateMutation = useDuplicateQuiz(classId);
+  const publishGradesMutation = usePublishGrades(classId, quizId);
+  const deleteMutation = useDeleteQuiz(classId);
+
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const config = quiz?.teacherConfiguration;
 
-  const handleStatusChange = async (newStatus: 'DRAFT' | 'PUBLISHED' | 'CLOSED') => {
-    setActionError(null);
-    try {
-      await statusMutation.mutateAsync(newStatus);
-    } catch (err) {
-      setActionError(quizError(err));
-    }
-  };
+  const setPreview = (enabled: boolean) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (enabled) next.set('preview', 'student');
+    else next.delete('preview');
+    return next;
+  });
 
   const handleDuplicate = async () => {
     setActionError(null);
@@ -97,27 +99,24 @@ export const TeacherQuizDetailPage: React.FC = () => {
     }
   };
 
-  const persona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    email: user?.email || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    role: 'TEACHER' as const,
-  };
+  const isLoading = model.isLoading || detailLoading;
+  if (!source.assessmentSupported && !model.isLoading) return <p role="status" className="text-sm text-slate-600">Quizzes are unavailable in demo mode.</p>;
 
   return (
-    <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild={quiz?.title ?? 'Quiz'}>
+    <>
+      {isError || (!quiz && !isLoading) ? (
+        <div role="alert" className="p-8 text-center text-sm text-rose-800">
+          Error loading quiz: {quizError(error)}
+        </div>
+      ) : searchParams.get('preview') === 'student' ? (
+        quiz ? <QuizPreview key={quiz.id} quiz={quiz} onExit={() => setPreview(false)} embedded showBanner={false} />
+          : <p role="status" className="text-sm text-slate-600">Loading quiz preview…</p>
+      ) : (
       <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8" aria-busy={isLoading}>
         {isLoading && <span className="sr-only" role="status">Loading quiz details…</span>}
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div>
-            <Link
-              to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes`}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-800"
-            >
-              ← Back to Quizzes
-            </Link>
             <div className="mt-2 flex items-center gap-2">
               {quiz ? <QuizStatusBadge status={quiz.status} /> : <QuizBadgeLoading />}
               {quiz ? <QuizKindBadge kind={quiz.kind} /> : <QuizBadgeLoading />}
@@ -127,6 +126,9 @@ export const TeacherQuizDetailPage: React.FC = () => {
 
           {/* Quick Actions */}
           <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={!quiz} onClick={() => setPreview(true)}>
+              <Eye size={14} aria-hidden="true" /> Preview as student
+            </Button>
             <Link
               to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}/results`}
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
@@ -181,38 +183,7 @@ export const TeacherQuizDetailPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-slate-700">Quiz Status:</span>
-            {quiz?.status === 'DRAFT' && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => handleStatusChange('PUBLISHED')}
-                className="flex items-center gap-1 font-bold text-xs"
-              >
-                <CheckCircle2 size={14} /> Publish Quiz
-              </Button>
-            )}
-            {quiz?.status === 'PUBLISHED' && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => handleStatusChange('CLOSED')}
-                className="flex items-center gap-1 font-bold text-xs text-rose-700 border-rose-200 hover:bg-rose-50"
-              >
-                <Lock size={14} /> Close Quiz
-              </Button>
-            )}
-            {quiz?.status === 'CLOSED' && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => handleStatusChange('PUBLISHED')}
-                className="flex items-center gap-1 font-bold text-xs"
-              >
-                Reopen Quiz
-              </Button>
-            )}
+            {quiz && <QuizStatusAction classroomId={classId} quiz={quiz} onError={setActionError} />}
           </div>
 
           {config?.publication === 'MANUAL' && (
@@ -353,6 +324,7 @@ export const TeacherQuizDetailPage: React.FC = () => {
           ))}
         </div>
       </div>
-    </ClassroomLayout>
+      )}
+    </>
   );
-};
+}

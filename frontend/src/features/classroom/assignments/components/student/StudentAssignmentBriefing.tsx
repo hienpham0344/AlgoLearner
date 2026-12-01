@@ -16,6 +16,7 @@ interface StudentAssignmentBriefingProps {
   activeAttempt?: AttemptView | null;
   onStart: () => void;
   isStarting?: boolean;
+  preview?: boolean;
 }
 
 export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps> = ({
@@ -23,6 +24,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
   activeAttempt,
   onStart,
   isStarting = false,
+  preview = false,
 }) => {
   const { allowed, reason } = assignment ? canStudentStartAttempt(assignment) : { allowed: false, reason: '' };
 
@@ -92,12 +94,12 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
 
         {/* Action Controls */}
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <Link
+          {!preview && <Link
             to="attempts"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 hover:underline"
           >
             <History size={14} /> View Submission History
-          </Link>
+          </Link>}
 
           <div>
             {!assignment ? <Button size="lg" disabled className="w-full sm:w-auto font-bold gap-2 bg-slate-900 text-white"><Play size={16} />Start Assessment</Button> : hasActiveAttempt ? (
@@ -106,11 +108,11 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
                   <Play size={16} /> Resume In-Progress Attempt
                 </Button>
               </Link>
-            ) : allowed ? (
+            ) : allowed || preview ? (
               <Button
                 size="lg"
                 onClick={onStart}
-                disabled={isStarting}
+                disabled={isStarting || (preview && assignment.questions.length === 0)}
                 className="w-full sm:w-auto font-bold gap-2 bg-slate-900 hover:bg-slate-800 text-white"
               >
                 <Play size={16} /> {isStarting ? 'Starting Assessment...' : 'Start Assessment'}

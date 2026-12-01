@@ -1,14 +1,16 @@
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import { QuizQuestionLoading } from '../components/shared/QuizLoading';
 import React, { useState, useEffect } from 'react';
-import { useParams, Link, Navigate } from 'react-router-dom';
+import { useParams, Navigate, useSearchParams } from 'react-router-dom';
 import { Plus, Settings, Save, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuizDetail } from '../hooks/useQuizDetail';
 import { useUpdateQuiz } from '../hooks/useQuizzes';
-import { useAttemptList } from '../hooks/useQuizAttempt';
+import { useQuizAttemptList } from '../hooks/useQuizResult';
 import type { QuizConfig, QuizQuestion } from '../types';
 import { QuestionCard } from '../components/teacher/QuestionCard';
 import { QuestionAuthoringModal } from '../components/teacher/QuestionAuthoringModal';
@@ -19,9 +21,34 @@ import { quizError } from '../api/quizApi';
 export const TeacherQuizEditPage: React.FC = () => {
   const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  if (searchParams.get('preview') === 'student') {
+    return <Navigate to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}?preview=student`} replace />;
+  }
+  if (user && user.role !== 'TEACHER') {
+    return (
+      <Navigate
+        to={
+          user.role === 'STUDENT' && classId
+            ? `/student/classrooms/${encodeURIComponent(classId)}/quizzes`
+            : '/dashboard'
+        }
+        replace
+      />
+    );
+  }
+  return <ClassroomShell classId={classId} role="TEACHER" level="detail" section="quizzes" breadcrumbChild="Edit Quiz">
+    {model => <TeacherQuizEditContent model={model} />}
+  </ClassroomShell>;
+};
 
-  const { data: quiz, isLoading, isError, error } = useQuizDetail(classId, quizId);
-  const { data: attemptsData } = useAttemptList(classId, quizId, 0, 1);
+function TeacherQuizEditContent({ model }: { model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const enabled = model.canAccess && source.assessmentSupported;
+  const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
+
+  const { data: quiz, isLoading: detailLoading, isError, error } = useQuizDetail(classId, quizId, { enabled });
+  const { data: attemptsData } = useQuizAttemptList(classId, quizId, 0, 1, { enabled });
 
   const [title, setTitle] = useState('');
   const [config, setConfig] = useState<QuizConfig | null>(null);
@@ -44,27 +71,6 @@ export const TeacherQuizEditPage: React.FC = () => {
       }
     }
   }, [quiz]);
-
-  if (user && user.role !== 'TEACHER') {
-    return (
-      <Navigate
-        to={
-          user.role === 'STUDENT' && classId
-            ? `/student/classrooms/${encodeURIComponent(classId)}/quizzes`
-            : '/dashboard'
-        }
-        replace
-      />
-    );
-  }
-
-  if (isError || (!isLoading && (!quiz || !quiz.teacherConfiguration))) {
-    return (
-      <div className="p-8 text-center text-sm text-rose-800">
-        Error loading quiz: {quizError(error)}
-      </div>
-    );
-  }
 
   const handleSaveSettings = (newTitle: string, newConfig: Partial<QuizConfig>) => {
     setTitle(newTitle);
@@ -126,27 +132,21 @@ export const TeacherQuizEditPage: React.FC = () => {
     }
   };
 
-  const persona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    email: user?.email || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    role: 'TEACHER' as const,
-  };
+  const isLoading = model.isLoading || detailLoading;
+  if (!source.assessmentSupported && !model.isLoading) return <p role="status" className="text-sm text-slate-600">Quizzes are unavailable in demo mode.</p>;
 
   return (
-    <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Edit Quiz">
+    <>
+      {isError || (!isLoading && (!quiz || !quiz.teacherConfiguration)) ? (
+        <div role="alert" className="p-8 text-center text-sm text-rose-800">
+          Error loading quiz: {quizError(error)}
+        </div>
+      ) : (
       <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8" aria-busy={isLoading}>
         {isLoading && <span className="sr-only" role="status">Loading quiz editor…</span>}
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <Link
-              to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}`}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-800"
-            >
-              ← Back to Quiz Detail
-            </Link>
             <h1 className="mt-1 text-2xl font-bold text-slate-900">Edit Quiz</h1>
           </div>
 
@@ -310,6 +310,7 @@ export const TeacherQuizEditPage: React.FC = () => {
         />
         </>}
       </div>
-    </ClassroomLayout>
+      )}
+    </>
   );
-};
+}

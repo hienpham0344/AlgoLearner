@@ -1,10 +1,13 @@
 import { AssignmentPendingBadge, AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Plus, FileText, Copy, Trash2, Edit2, Users } from 'lucide-react';
+import { Plus, FileText, Copy, Trash2, Edit2, Users, Search } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
-import { useAuth } from '@/hooks/useAuth';
+import { ClassroomShell, useClassroomPrimaryOutlet } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
+import { classroomHref } from '@/features/classroom/navigation/classroomNavigation';
+import { StudentAssignmentsContent } from './StudentAssignmentsPage';
 import {
   useAssignmentList,
   useCreateAssignment,
@@ -16,30 +19,34 @@ import { AssignmentStatusBadge } from '../components/shared/AssignmentStatusBadg
 import { AssignmentTypeBadge } from '../components/shared/AssignmentTypeBadge';
 import { DeadlineBadge } from '../components/shared/DeadlineBadge';
 import { AssignmentFormModal } from '../components/teacher/AssignmentFormModal';
+import { AssignmentStatusAction } from '../components/teacher/AssignmentStatusAction';
 import { CloneAssignmentModal } from '../components/teacher/CloneAssignmentModal';
 import { assignmentError } from '../api/assignmentApi';
 
-export const TeacherAssignmentsPage: React.FC = () => {
-  const { id: classId = '' } = useParams<{ id: string }>();
-  const { user } = useAuth();
+function TeacherAssignmentsList({ classId, model }: { classId: string; model: ClassroomShellModel }) {
+  const source = useClassroomSource();
 
-  const { data: assignments = [], isLoading } = useAssignmentList(classId, 'TEACHER');
+  const { data: assignments = [], isLoading: queryLoading, isError, error, refetch } = useAssignmentList(classId, undefined, {
+    enabled: model.canAccess && source.assessmentSupported && source.authRole === 'TEACHER',
+  });
 
   const createMutation = useCreateAssignment(classId);
   const deleteMutation = useDeleteAssignment(classId);
   const cloneMutation = useCloneAssignment(classId);
 
   const [filter, setFilter] = useState<'ALL' | AssignmentStatus>('ALL');
+  const [search, setSearch] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [cloneTargetAssignmentId, setCloneTargetAssignmentId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const filteredAssignments = assignments.filter((a) => {
-    if (filter === 'ALL') return true;
-    return a.status === filter;
+    if (filter !== 'ALL' && a.status !== filter) return false;
+    return a.title.toLowerCase().includes(search.trim().toLowerCase());
   });
 
   const handleCreateAssignment = async (data: CreateAssignmentRequest) => {
+    if (source.isPreview) return;
     setActionError(null);
     try {
       await createMutation.mutateAsync(data);
@@ -50,6 +57,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
   };
 
   const handleDelete = async (assignmentId: string) => {
+    if (source.isPreview) return;
     if (window.confirm('Delete this assignment? This cannot be undone if there are no student attempts.')) {
       setActionError(null);
       try {
@@ -61,7 +69,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
   };
 
   const handleClone = async (targetClassroomId: string) => {
-    if (!cloneTargetAssignmentId) return;
+    if (source.isPreview || !cloneTargetAssignmentId) return;
     setActionError(null);
     try {
       await cloneMutation.mutateAsync({
@@ -75,69 +83,97 @@ export const TeacherAssignmentsPage: React.FC = () => {
     }
   };
 
-  const layoutPersona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    email: user?.email || '',
-    role: 'TEACHER' as const,
-  };
+  const isLoading = model.isLoading || queryLoading;
+
+  if (!source.assessmentSupported && !model.isLoading) return <p className="text-sm text-slate-600">Assignments are unavailable in demo mode.</p>;
+  if (source.isPreview) {
+    const href = classroomHref({ role: 'TEACHER', classId, section: 'assignments' });
+    return <StudentAssignmentsContent
+      items={assignments.filter(item => item.status !== 'DRAFT').map(item => ({
+        ...item, myBestScore: null, myRemainingAttempts: null,
+      }))}
+      pending={isLoading} error={isError ? assignmentError(error) : undefined} onRetry={() => void refetch()}
+      itemHref={item => `${href}/${encodeURIComponent(item.id)}?preview=student`} isPreview
+    />;
+  }
 
   return (
-    <ClassroomLayout role="TEACHER" persona={layoutPersona} breadcrumbChild="Assignments">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">Classroom Assignments</h1>
+            <h1 className="text-xl font-bold text-slate-900 tracking-tight">Class Assignments</h1>
             <p className="text-xs text-slate-500 mt-1">
-              Create and manage problem sets, quizzes, code assessments, and student submissions.
+              Create, configure, and manage assignments for this classroom.
             </p>
           </div>
 
           <Button
             size="sm"
             onClick={() => setIsCreateModalOpen(true)}
-            className="font-bold gap-1.5 bg-slate-900 hover:bg-slate-800 text-white"
+            className="font-bold gap-1.5"
           >
             <Plus size={16} /> Create Assignment
           </Button>
         </div>
 
         {actionError && (
-          <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl">
+          <div role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl">
             {actionError}
           </div>
         )}
 
         {/* Filter Bar */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {(['ALL', 'PUBLISHED', 'SCHEDULED', 'DRAFT', 'CLOSED'] as const).map((tab) => (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
+          <div className="flex items-center gap-1 overflow-x-auto">
+          {(['ALL', 'DRAFT', 'SCHEDULED', 'PUBLISHED', 'CLOSED'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setFilter(tab)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+              aria-pressed={filter === tab}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 filter === tab
                   ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
-              {tab === 'ALL' ? 'All Assignments' : tab.charAt(0) + tab.slice(1).toLowerCase()}
+              {tab === 'ALL' ? 'All' : tab.charAt(0) + tab.slice(1).toLowerCase()}
             </button>
           ))}
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search size={14} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              aria-label="Search assignment title"
+              placeholder="Search assignment title..."
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              className="w-full rounded-lg border border-slate-200 pl-8 pr-3 py-1.5 text-xs text-slate-900 focus:border-slate-800 focus:outline-hidden"
+            />
+          </div>
         </div>
 
+        {isError && (
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
+            Failed to load assignments: {assignmentError(error)}{' '}
+            <button type="button" className="font-semibold underline" onClick={() => void refetch()}>Try again</button>
+          </div>
+        )}
+
         {/* Assignments List */}
-        {!isLoading && filteredAssignments.length === 0 ? (
-          <div className="p-12 rounded-3xl border border-dashed border-slate-300 bg-white text-center space-y-3">
+        {!isLoading && !isError && filteredAssignments.length === 0 ? (
+          <div className="p-12 rounded-3xl border border-dashed border-slate-300 bg-white text-center space-y-3 classroom-content-reveal">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
               <FileText size={24} />
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900">No assignments found</h3>
               <p className="text-xs text-slate-500 mt-1">
-                Get started by creating your first classroom assignment.
+                {search.trim() || filter !== 'ALL'
+                  ? 'No assignments match your filter criteria.'
+                  : 'Get started by creating your first assignment for this classroom.'}
               </p>
             </div>
             <Button size="sm" onClick={() => setIsCreateModalOpen(true)} className="gap-1.5 mt-2">
@@ -152,7 +188,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
                 key={assignment?.id ?? index}
                 inert={!assignment}
                 aria-hidden={!assignment || undefined}
-                className="p-5 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+                className={`p-5 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs${assignment ? ' classroom-content-reveal' : ''}`}
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -187,11 +223,14 @@ export const TeacherAssignmentsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {assignment && (
+                    <AssignmentStatusAction classId={classId} assignment={assignment} onError={setActionError} />
+                  )}
                   <Link
                     to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment?.id ?? '')}/submissions`}
                   >
-                    <Button variant="outline" size="sm" className="gap-1 text-xs h-8">
+                    <Button variant="outline" size="sm" className="gap-1 text-xs h-8 text-slate-700 border-slate-300 hover:bg-slate-100 hover:border-slate-400 focus-visible:ring-offset-white">
                       <Users size={13} /> Submissions
                     </Button>
                   </Link>
@@ -199,7 +238,7 @@ export const TeacherAssignmentsPage: React.FC = () => {
                   <Link
                     to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment?.id ?? '')}`}
                   >
-                    <Button variant="outline" size="sm" className="gap-1 text-xs h-8">
+                    <Button variant="outline" size="sm" className="gap-1 text-xs h-8 text-slate-700 border-slate-300 hover:bg-slate-100 hover:border-slate-400 focus-visible:ring-offset-white">
                       <Edit2 size={13} /> Edit
                     </Button>
                   </Link>
@@ -239,12 +278,24 @@ export const TeacherAssignmentsPage: React.FC = () => {
 
         {/* Clone Modal */}
         <CloneAssignmentModal
+          key={cloneTargetAssignmentId}
+          sourceClassroomId={classId}
           isOpen={Boolean(cloneTargetAssignmentId)}
           onClose={() => setCloneTargetAssignmentId(null)}
           onClone={handleClone}
           isLoading={cloneMutation.isPending}
         />
       </div>
-    </ClassroomLayout>
   );
+}
+
+export const TeacherAssignmentsPage: React.FC = () => {
+  const outletModel = useClassroomPrimaryOutlet();
+  const { id: classId = '' } = useParams<{ id: string }>();
+  if (outletModel) {
+    return <TeacherAssignmentsList key={classId} classId={classId} model={outletModel} />;
+  }
+  return <ClassroomShell classId={classId} role="TEACHER" level="primary" section="assignments">
+    {model => <TeacherAssignmentsList key={classId} classId={classId} model={model} />}
+  </ClassroomShell>;
 };

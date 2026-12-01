@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { useParams, Link, useNavigate, Navigate } from 'react-router-dom';
+import { useParams, useNavigate, Navigate, useSearchParams } from 'react-router-dom';
 import { Plus, Settings, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
 import { useAuth } from '@/hooks/useAuth';
 import { useCreateQuiz } from '../hooks/useQuizzes';
 import type { QuizConfig, QuizQuestion } from '../types';
@@ -13,6 +13,15 @@ import { validateQuizConfig } from '../utils/quizValidation';
 import { quizApi, quizError } from '../api/quizApi';
 
 export const TeacherQuizCreatePage: React.FC = () => {
+  const { id: classId = '' } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  if (searchParams.get('preview') === 'student') {
+    return <Navigate to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes?preview=student`} replace />;
+  }
+  return <TeacherQuizCreateContent />;
+};
+
+function TeacherQuizCreateContent() {
   const { id: classId = '' } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -123,26 +132,12 @@ export const TeacherQuizCreatePage: React.FC = () => {
     }
   };
 
-  const persona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    email: user?.email || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    role: 'TEACHER' as const,
-  };
-
   return (
-    <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Create Quiz">
+    <ClassroomShell classId={classId} level="detail" section="quizzes" role="TEACHER" breadcrumbChild="Create Quiz">
       <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <Link
-              to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes`}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-800"
-            >
-              ← Back to Quizzes
-            </Link>
             <h1 className="mt-1 text-2xl font-bold text-slate-900">Create New Quiz</h1>
           </div>
 
@@ -320,6 +315,6 @@ export const TeacherQuizCreatePage: React.FC = () => {
           onClose={() => setIsQuestionModalOpen(false)}
         />
       </div>
-    </ClassroomLayout>
+    </ClassroomShell>
   );
-};
+}

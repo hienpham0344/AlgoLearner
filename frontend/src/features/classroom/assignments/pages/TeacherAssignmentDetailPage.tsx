@@ -1,24 +1,22 @@
 import React, { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   Plus,
   Settings,
-  Send,
-  Lock,
   Award,
   Users,
   AlertCircle,
+  Eye,
 } from 'lucide-react';
 import { AssignmentPendingBadge, AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
 import { useAuth } from '@/hooks/useAuth';
 import {
   useAssignmentDetail,
   useUpdateAssignment,
-  usePublishAssignment,
-  useCloseAssignment,
   usePublishGrades,
 } from '../hooks/useAssignments';
 import { useAssignmentQuestions } from '../hooks/useAssignmentQuestions';
@@ -31,16 +29,34 @@ import { QuestionCard } from '../components/teacher/QuestionCard';
 import { QuestionAuthoringModal } from '../components/teacher/QuestionAuthoringModal';
 import { AssignmentFormModal } from '../components/teacher/AssignmentFormModal';
 import { assignmentError } from '../api/assignmentApi';
+import { AssignmentPreview } from '../components/teacher/AssignmentPreview';
+import { AssignmentStatusAction } from '../components/teacher/AssignmentStatusAction';
 
 export const TeacherAssignmentDetailPage: React.FC = () => {
   const { id: classId = '', assignmentId = '' } = useParams<{ id: string; assignmentId: string }>();
   const { user } = useAuth();
+  const { data: assignment } = useAssignmentDetail(classId, assignmentId, { enabled: false });
+  if (user && user.role !== 'TEACHER') return <Navigate to="/dashboard" replace />;
+  return <ClassroomShell classId={classId} role="TEACHER" level="detail" section="assignments" breadcrumbChild={assignment?.title ?? 'Assignment'}>
+    {model => <TeacherAssignmentDetailContent model={model} />}
+  </ClassroomShell>;
+};
 
-  const { data: assignment, isLoading, error } = useAssignmentDetail(classId, assignmentId);
+function TeacherAssignmentDetailContent({ model }: { model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const enabled = model.canAccess && source.assessmentSupported;
+  const { id: classId = '', assignmentId = '' } = useParams<{ id: string; assignmentId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const preview = searchParams.get('preview') === 'student';
+  const setPreview = (enabled: boolean) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (enabled) next.set('preview', 'student'); else next.delete('preview');
+    return next;
+  });
+
+  const { data: assignment, isLoading: detailLoading, error } = useAssignmentDetail(classId, assignmentId, { enabled });
 
   const updateMutation = useUpdateAssignment(classId, assignmentId);
-  const publishMutation = usePublishAssignment(classId, assignmentId);
-  const closeMutation = useCloseAssignment(classId, assignmentId);
   const publishGradesMutation = usePublishGrades(classId, assignmentId);
 
   const { addQuestion, updateQuestion, deleteQuestion, reorderQuestions } =
@@ -51,14 +67,20 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
   const [editingQuestion, setEditingQuestion] = useState<QuestionView | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const isLoading = model.isLoading || detailLoading;
+  if (!source.assessmentSupported && !model.isLoading) return <p role="status" className="text-sm text-slate-600">Assignments are unavailable in demo mode.</p>;
+
   if (error || (!isLoading && !assignment)) {
-    return <div className="p-12 text-center text-rose-600 text-xs">Failed to load assignment details. {error ? assignmentError(error) : ''}</div>;
+    return <>
+      <div role="alert" className="p-12 text-center text-rose-600 text-xs">Failed to load assignment details. {error ? assignmentError(error) : ''}</div>
+    </>;
   }
 
   const questions = assignment?.questions || [];
   const totalPoints = questions.reduce((sum, q) => sum + (q.points || 0), 0);
 
   const handleSaveSettings = async (data: UpdateAssignmentRequest) => {
+    if (preview) return;
     setActionError(null);
     try {
       await updateMutation.mutateAsync(data);
@@ -69,6 +91,7 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
   };
 
   const handleSaveQuestion = async (data: AddQuestionRequest) => {
+    if (preview) return;
     setActionError(null);
     try {
       if (editingQuestion) {
@@ -86,6 +109,7 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
   };
 
   const handleDeleteQuestion = async (questionId: string) => {
+    if (preview) return;
     if (window.confirm('Delete this question? If this assignment has published revisions, the question will be retired for future attempts.')) {
       setActionError(null);
       try {
@@ -97,6 +121,7 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
   };
 
   const handleMoveQuestion = async (index: number, direction: 'UP' | 'DOWN') => {
+    if (preview) return;
     const targetIndex = direction === 'UP' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= questions.length) return;
 
@@ -112,27 +137,8 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
     }
   };
 
-  const handlePublish = async () => {
-    setActionError(null);
-    try {
-      await publishMutation.mutateAsync();
-    } catch (err) {
-      setActionError(assignmentError(err));
-    }
-  };
-
-  const handleClose = async () => {
-    if (window.confirm('Close this assignment? Students will no longer be able to start new attempts or submit.')) {
-      setActionError(null);
-      try {
-        await closeMutation.mutateAsync();
-      } catch (err) {
-        setActionError(assignmentError(err));
-      }
-    }
-  };
-
   const handlePublishGrades = async () => {
+    if (preview) return;
     if (window.confirm('Publish grades to students? Students will immediately be able to view their final scores.')) {
       setActionError(null);
       try {
@@ -144,27 +150,17 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
     }
   };
 
-  const layoutPersona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    email: user?.email || '',
-    role: 'TEACHER' as const,
-  };
-
   return (
-    <ClassroomLayout role="TEACHER" persona={layoutPersona} breadcrumbChild={assignment?.title ?? 'Assignment'}>
+    <>
+      {preview ? assignment ? <AssignmentPreview key={assignment.id} assignment={assignment} showBanner={false} onExit={() => setPreview(false)} />
+        : <p role="status" className="text-sm text-slate-600">Loading assignment…</p> :
       <div className="max-w-6xl mx-auto space-y-6" aria-busy={isLoading}>
         {/* Navigation & Actions Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <Link
-            to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments`}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800"
-          >
-            <ArrowLeft size={14} /> Back to Assignments
-          </Link>
-
           <div className="flex items-center gap-2 flex-wrap">
+            <Button variant="outline" size="sm" disabled={!assignment} onClick={() => setPreview(true)} className="gap-1.5 h-8 text-xs font-bold">
+              <Eye size={14} aria-hidden="true" /> Preview as student
+            </Button>
             <Link
               to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignmentId)}/submissions`}
             >
@@ -183,28 +179,10 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
               <Settings size={14} /> Edit Settings
             </Button>
 
-            {assignment?.status === 'DRAFT' && (
-              <Button
-                size="sm"
-                onClick={handlePublish}
-                disabled={publishMutation.isPending}
-                className="gap-1.5 h-8 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
-              >
-                <Send size={14} /> {publishMutation.isPending ? 'Publishing...' : 'Publish Assignment'}
-              </Button>
-            )}
+            {assignment && <AssignmentStatusAction classId={classId} assignment={assignment} onError={setActionError} />}
 
             {assignment?.status === 'PUBLISHED' && (
               <>
-                <Button
-                  size="sm"
-                  onClick={handleClose}
-                  disabled={closeMutation.isPending}
-                  className="gap-1.5 h-8 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white"
-                >
-                  <Lock size={14} /> Close Assignment
-                </Button>
-
                 {!assignment.isGradePublished && (
                   <Button
                     size="sm"
@@ -339,7 +317,7 @@ export const TeacherAssignmentDetailPage: React.FC = () => {
           initialData={editingQuestion}
           isLoading={addQuestion.isPending || updateQuestion.isPending}
         />
-      </div>
-    </ClassroomLayout>
+      </div>}
+    </>
   );
-};
+}

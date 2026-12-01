@@ -1,15 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, ChevronRight, Clock, FileText, Plus, Search } from 'lucide-react';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, Clock, FileText, Plus, Search } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { useIsPrototypeDemo } from '@/components/BackendStatusBanner';
-import { ClassroomLayout } from '../../components/ClassroomLayout';
-import { classroomApi } from '../../api/classroomApi';
-import { readStoredPersona } from '../../mock/useClassroomStore';
-import type { Classroom } from '../../types';
-import { lessonApi, lessonError, lessonKeys } from '../api/lessonApi';
-import { getSynchronizedClassroom, lessonMockStore } from '../mock/lessonMockStore';
+import { ClassroomShell, useClassroomPrimaryOutlet } from '../../components/ClassroomShell';
+import { useClassroomSource } from '../../context/ClassroomSourceContext';
+import type { ClassroomShellModel } from '../../hooks/useClassroomShellData';
+import { classroomHref } from '../../navigation/classroomNavigation';
+import { lessonApi, lessonError, lessonKeys, lessonListQueryKey } from '../api/lessonApi';
+import { lessonMockStore } from '../mock/lessonMockStore';
 import {
   estimateReadingMinutes,
   extractLessonOutline,
@@ -17,11 +16,13 @@ import {
   saveLessonReadProgress,
 } from '../lessonReading';
 import { canCompleteLesson, lessonDate, resolveLessonActivityPath, visibleLessons } from '../lessonRules';
+import type { PaginatedData } from '@/types/api';
 import type { Lesson, LessonInput, LessonRole } from '../types';
 import { LessonEditor } from '../components/LessonEditor';
 import { LessonContent } from '../components/LessonContent';
 import { LessonAttachments } from '../components/LessonAttachments';
 import { LessonProgress } from '../components/LessonProgress';
+import { LessonStatusAction } from '../components/LessonStatusAction';
 import { LessonConfirm, LessonErrorState, LessonPagination } from '../components/LessonState';
 import { InteractiveCourseBackground } from '@/features/dashboard/components/InteractiveCourseBackground';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
@@ -30,163 +31,106 @@ import 'katex/dist/katex.min.css';
 import '../styles/lessons.css';
 
 export function LessonWorkspacePage({ role }: { role: LessonRole }) {
+  const outletModel = useClassroomPrimaryOutlet();
   const { user, isLoading } = useAuth();
   if (isLoading) return <LoadingScreen variant="page" message="Loading account…" />;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== role) return <div className="p-8" role="alert">This lesson workspace is for {role.toLowerCase()} accounts. <Link to="/classrooms">Open my classrooms</Link></div>;
-  return <LessonScope role={role} userId={user.id} />;
+  return <LessonScope role={role} outletModel={outletModel} />;
 }
 
-function LessonScope({ role, userId }: { role: LessonRole; userId: string }) {
+function LessonScope({ role, outletModel }: { role: LessonRole; outletModel: ClassroomShellModel | null }) {
   const { id = '', lessonId } = useParams<{ id: string; lessonId: string }>();
-  const { user } = useAuth();
-  const isPrototypeDemo = useIsPrototypeDemo();
 
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [id, lessonId]);
 
-  const demoPersona = isPrototypeDemo ? readStoredPersona(role) : null;
-  const effectiveUserId = demoPersona ? demoPersona.id : userId;
+  if (!lessonId && outletModel) {
+    return <LessonWorkspaceContent model={outletModel} authRole={role} lessonId={lessonId} />;
+  }
 
-  const classroom = useQuery({
-    queryKey: ['lesson-classroom', effectiveUserId, id, isPrototypeDemo],
-    queryFn: async () => {
-      if (isPrototypeDemo) {
-        const match = getSynchronizedClassroom(id);
-        if (!match) throw new Error('Classroom not found.');
-        return match;
-      }
-      return classroomApi.get(id);
-    },
-    retry: false,
-    staleTime: 0,
-    refetchInterval: isPrototypeDemo ? false : 15_000,
-  });
+  return <ClassroomShell classId={id} role={role} level={lessonId ? 'detail' : 'primary'} section="lessons"
+    className="lesson-shell" breadcrumbChild={lessonId === 'new' ? 'New lesson' : 'Lesson detail'}>
+    {model => <LessonWorkspaceContent model={model} authRole={role} lessonId={lessonId} />}
+  </ClassroomShell>;
+}
 
-  const base = `/${role.toLowerCase()}/classrooms/${encodeURIComponent(id)}`;
-  const lessonsBase = `${base}/lessons`;
-  const layoutPersona = demoPersona || {
-    id: userId,
-    username: user?.username || '',
-    fullName: user?.fullName || user?.username || '',
-    email: user?.email || '',
-    role,
-  };
+function LessonWorkspaceContent({ model, authRole, lessonId }: {
+  model: ClassroomShellModel;
+  authRole: LessonRole;
+  lessonId?: string;
+}) {
+  const source = useClassroomSource();
+  const classroom = model.classroom;
+  if (!classroom && !model.isLoading) return null;
+  const viewRole = source.effectiveRole === 'TEACHER' ? 'TEACHER' : 'STUDENT';
+  const writable = Boolean(classroom && classroom.status === 'ACTIVE' && !source.isPreview);
+  const classroomName = classroom?.name || 'Classroom';
 
-  const syncClassroom = isPrototypeDemo ? (classroom.data as Classroom | undefined) : undefined;
-  const isMember =
-    !isPrototypeDemo
-    || role !== 'STUDENT'
-    || Boolean(syncClassroom?.members.some(m => m.studentId === effectiveUserId && m.status === 'ACTIVE'));
+  // The shell checks ownership using authRole and ACTIVE membership for prototype students.
+  return <div className="lesson-workspace" id="lesson-main">
+    {classroom?.status === 'ARCHIVED' && <p className="lesson-alert" role="status">This classroom is archived. Lessons are read-only.</p>}
+    {!lessonId ? <LessonList key={`${model.classId}-${source.isPreview}`} classId={model.classId}
+      classroomName={classroomName} userId={model.persona.id} role={viewRole} writable={writable}
+      metadataPending={model.isLoading || !model.canAccess} />
+      : !classroom ? <LessonDetailSkeleton
+          backTo={classroomHref({ role: authRole, classId: model.classId, section: 'lessons', preview: source.isPreview })}
+          classroomBase={classroomHref({ role: authRole, classId: model.classId, section: 'overview', preview: source.isPreview })}
+          classroomName={classroomName}
+        />
+      : lessonId === 'new' ? authRole === 'TEACHER' && writable
+        ? <LessonDetail key="new" classId={model.classId} classroomName={classroomName} userId={model.persona.id} role={authRole} writable create />
+        : <LessonErrorState error={new Error('You cannot create lessons in this classroom.')} />
+      : <LessonDetail key={`${model.classId}-${lessonId}-${source.isPreview}`} classId={model.classId}
+        classroomName={classroomName} userId={model.persona.id} role={authRole} lessonId={lessonId} writable={writable} />}
+  </div>;
+}
 
-  const breadcrumbNode = classroom.data ? (
-    <span className="inline-flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-      <Link to={base} className="hover:underline font-medium text-slate-600 truncate max-w-[200px] sm:max-w-[280px]">
-        {classroom.data.name}
-      </Link>
-      <ChevronRight size={13} className="shrink-0 text-slate-400" aria-hidden="true" />
-      {lessonId ? (
-        <>
-          <Link to={lessonsBase} className="hover:underline font-medium text-slate-600 shrink-0">
-            Class lessons
-          </Link>
-          <ChevronRight size={13} className="shrink-0 text-slate-400" aria-hidden="true" />
-          <span className="text-slate-900 font-bold truncate">
-            {lessonId === 'new' ? 'New lesson' : 'Lesson detail'}
-          </span>
-        </>
-      ) : (
-        <span className="text-slate-900 font-bold shrink-0">Class lessons</span>
-      )}
-    </span>
-  ) : (
-    'Class lessons'
-  );
-
-  return <ClassroomLayout className="lesson-shell" role={role} persona={layoutPersona} breadcrumbChild={breadcrumbNode}>
-    <div className="lesson-workspace" id="lesson-main">
-      {classroom.isPending ? <LoadingScreen variant="page" message="Loading classroom…" /> : classroom.isError ? <LessonErrorState error={classroom.error} retry={() => void classroom.refetch()} />
-        : classroom.data && (
-          role === 'TEACHER' && classroom.data.ownerId !== effectiveUserId
-            ? <LessonErrorState error={new Error('Only the classroom owner can manage these lessons.')} />
-            : !isMember
-              ? <LessonErrorState error={new Error('You must be an active member of this classroom to access its lessons.')} />
-              : <>
-                  {!lessonId && (
-                    <header className="lesson-page-header">
-                      <div className="min-w-0">
-                        <div className="lesson-header-crumb">
-                          <Link className="lesson-back" to={base}>
-                            <ArrowLeft size={14} aria-hidden="true" />
-                            <span>Back to classroom</span>
-                          </Link>
-                          <span className="text-slate-300" aria-hidden="true">/</span>
-                          <p className="lesson-eyebrow">{classroom.data.name} · Learning space</p>
-                        </div>
-                        <h1>Class lessons<span className="lesson-heading-dot">.</span></h1>
-                        <p className="lesson-muted">{role === 'TEACHER' ? 'Structure drafts, published lessons, and class materials in one workspace.' : 'Follow lessons in sequence, track reading progress, and continue where you left off.'}</p>
-                      </div>
-                      {role === 'TEACHER' && classroom.data.status === 'ACTIVE' && (
-                        <Link className="lesson-button shrink-0" to="new">
-                          <Plus size={16} aria-hidden="true" />
-                          <span>Create lesson</span>
-                        </Link>
-                      )}
-                    </header>
-                  )}
-                  {classroom.data.status === 'ARCHIVED' && <p className="lesson-alert" role="status">This classroom is archived. Lessons are read-only.</p>}
-                  {!lessonId ? (
-                    <LessonList
-                      key={id}
-                      classId={id}
-                      classroomBase={base}
-                      classroomName={classroom.data.name}
-                      userId={effectiveUserId}
-                      role={role}
-                      writable={classroom.data.status === 'ACTIVE'}
-                    />
-                  ) : lessonId === 'new' ? role === 'TEACHER' && classroom.data.status === 'ACTIVE' ? <LessonDetail key="new" classId={id} classroomName={classroom.data.name} userId={effectiveUserId} role={role} writable create /> : <LessonErrorState error={new Error('You cannot create lessons in this classroom.')} />
-                    : <LessonDetail key={lessonId} classId={id} classroomName={classroom.data.name} userId={effectiveUserId} role={role} lessonId={lessonId} writable={classroom.data.status === 'ACTIVE'} />}
-                </>
-        )}
-    </div>
-  </ClassroomLayout>;
+function lessonHref(base: string, lessonId: string): string {
+  const [pathname, search] = base.split('?');
+  return `${pathname}/${encodeURIComponent(lessonId)}${search ? `?${search}` : ''}`;
 }
 
 type LessonFilter = 'ALL' | 'TODO' | 'COMPLETED' | 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
 
 function LessonList({
   classId,
-  classroomBase,
   classroomName,
   userId,
   role,
   writable,
+  metadataPending = false,
 }: {
   classId: string;
-  classroomBase: string;
   classroomName: string;
   userId: string;
   role: LessonRole;
   writable: boolean;
+  metadataPending?: boolean;
 }) {
-  const isPrototypeDemo = useIsPrototypeDemo();
+  const source = useClassroomSource();
+  const isPrototypeDemo = source.lesson === 'mock';
+  const classroomBase = classroomHref({ role: source.authRole, classId, section: 'overview', preview: source.isPreview });
+  const lessonsBase = classroomHref({ role: source.authRole, classId, section: 'lessons', preview: source.isPreview });
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<LessonFilter>('ALL');
   const [search, setSearch] = useState('');
 
   const query = useQuery({
-    queryKey: [...lessonKeys.list(userId, classId, page), isPrototypeDemo],
+    queryKey: lessonListQueryKey({ userId, classId, page, source: source.lesson, viewRole: role, preview: source.isPreview }),
     queryFn: ({ signal }) => isPrototypeDemo
       ? Promise.resolve(lessonMockStore.list(classId, role, userId, page))
       : lessonApi.list(classId, page, signal),
+    enabled: !metadataPending,
     retry: false,
     staleTime: 0,
-    refetchInterval: !isPrototypeDemo && role === 'STUDENT' ? 15_000 : false,
+    refetchInterval: !metadataPending && !isPrototypeDemo && role === 'STUDENT' ? 15_000 : false,
   });
 
-  const items = visibleLessons(query.data?.items || [], role);
+  const pending = metadataPending || query.isPending;
+  const items = visibleLessons(metadataPending ? [] : query.data?.items || [], role).map(lesson =>
+    source.isPreview ? { ...lesson, progress: null } : lesson);
   const publishedItems = items.filter(item => item.status === 'PUBLISHED');
   const completedCount = publishedItems.filter(item => Boolean(item.progress?.completed)).length;
   const remainingItems = publishedItems.filter(item => !item.progress?.completed);
@@ -210,7 +154,7 @@ function LessonList({
   }, [items, filter, search]);
 
   const filterOptions: Array<{ id: LessonFilter; label: string; count: number }> =
-    role === 'STUDENT'
+    source.isPreview ? [{ id: 'ALL', label: 'All lessons', count: items.length }] : role === 'STUDENT'
       ? [
           { id: 'ALL', label: 'All lessons', count: items.length },
           { id: 'TODO', label: 'Remaining', count: remainingItems.length },
@@ -224,39 +168,55 @@ function LessonList({
         ];
 
   return <>
-    {query.isError ? <LessonErrorState error={query.error} retry={() => void query.refetch()} /> : <>
-      {!query.isPending && items.length === 0 ? (
-        <section className="lesson-panel lesson-empty">
-          <BookOpen size={32} strokeWidth={1.4} aria-hidden="true" />
-          <h2>{role === 'TEACHER' ? 'A good lesson starts with an idea.' : 'Your next lesson is on its way.'}</h2>
-          <p className="lesson-muted">{role === 'TEACHER' ? 'Create a draft, add your notes and publish when it is ready.' : 'Published lessons will appear here when your teacher shares them.'}</p>
-          {role === 'TEACHER' && writable && <Link className="lesson-button" to="new"><Plus size={16} aria-hidden="true" />Create first lesson</Link>}
-        </section>
-      ) : (
-        <div className="lesson-list-layout">
-          {/* Left Primary Column: Curriculum Filter + Lesson Cards */}
-          <div className="lesson-list-main">
-            <div className="lesson-library-bar">
-              <div>
-                <h2>Your curriculum</h2>
-                <p className="lesson-muted">{role === 'TEACHER' ? 'Drafts, published lessons and your archive.' : 'Published lessons from your teacher.'}</p>
-              </div>
+    {!metadataPending && query.isError ? <LessonErrorState error={query.error} retry={() => void query.refetch()} /> : (
+      <div className="lesson-list-layout">
+        {/* Left Primary Column: Curriculum Filter + Lesson Cards */}
+        <div className="lesson-list-main">
+          <div className="lesson-library-bar">
+            <div>
+              <h2>Your curriculum</h2>
+              <p className="lesson-muted">{role === 'TEACHER' ? 'Drafts, published lessons and your archive.' : 'Published lessons from your teacher.'}</p>
             </div>
+            {role === 'TEACHER' && (metadataPending
+              ? <button type="button" className="lesson-button shrink-0" disabled><Plus size={16} aria-hidden="true" /><span>Create lesson</span></button>
+              : writable && <Link className="lesson-button shrink-0" to={lessonHref(lessonsBase, 'new')}><Plus size={16} aria-hidden="true" /><span>Create lesson</span></Link>)}
+          </div>
 
-            <div className="lesson-filter-bar">
+          {!pending && items.length === 0 ? (
+            <section className="lesson-panel lesson-empty classroom-content-reveal">
+              <BookOpen size={32} strokeWidth={1.4} aria-hidden="true" />
+              <h2>{role === 'TEACHER' ? 'A good lesson starts with an idea.' : 'Your next lesson is on its way.'}</h2>
+              <p className="lesson-muted">{role === 'TEACHER' ? 'Create a draft, add your notes and publish when it is ready.' : 'Published lessons will appear here when your teacher shares them.'}</p>
+              {role === 'TEACHER' && writable && <Link className="lesson-button" to={lessonHref(lessonsBase, 'new')}><Plus size={16} aria-hidden="true" />Create first lesson</Link>}
+            </section>
+          ) : (
+            <>
+              <div className="lesson-filter-bar" inert={metadataPending || undefined}>
               <div className="lesson-filter-tabs" role="tablist" aria-label="Filter lessons">
-                {filterOptions.map(option => (
+                {filterOptions.map((option, index) => (
                   <button
                     key={option.id}
                     type="button"
                     role="tab"
+                    tabIndex={filter === option.id ? 0 : -1}
                     aria-selected={filter === option.id}
                     data-active={filter === option.id}
                     className="lesson-filter-pill"
                     onClick={() => setFilter(option.id)}
+                    onKeyDown={event => {
+                      let nextIndex: number | null = null;
+                      if (event.key === 'ArrowRight') nextIndex = (index + 1) % filterOptions.length;
+                      else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + filterOptions.length) % filterOptions.length;
+                      else if (event.key === 'Home') nextIndex = 0;
+                      else if (event.key === 'End') nextIndex = filterOptions.length - 1;
+                      if (nextIndex === null) return;
+                      event.preventDefault();
+                      setFilter(filterOptions[nextIndex].id);
+                      event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
+                    }}
                   >
                     <span>{option.label}</span>
-                    <span className="lesson-filter-count">{query.isPending ? <LessonValue className="lesson-loading-number" /> : option.count}</span>
+                    <span className="lesson-filter-count">{pending ? <LessonValue className="lesson-loading-number" /> : option.count}</span>
                   </button>
                 ))}
               </div>
@@ -273,12 +233,12 @@ function LessonList({
               </div>
             </div>
 
-            {query.isPending ? (
+            {pending ? (
               <div role="status"><span className="sr-only">Loading lessons…</span><ol className="lesson-list" aria-busy="true">
                 {[0, 1, 2].map(row => <li key={row}><LessonListRowSkeleton role={role} /></li>)}
               </ol></div>
             ) : filteredItems.length === 0 ? (
-              <div className="lesson-panel text-center py-10 space-y-3">
+              <div className="lesson-panel text-center py-10 space-y-3 classroom-content-reveal">
                 <p className="text-sm font-semibold text-slate-900">No matching lessons found</p>
                 <p className="lesson-muted">Adjust the status filter or search query to see all lessons.</p>
                 <button
@@ -290,7 +250,7 @@ function LessonList({
                 </button>
               </div>
             ) : (
-              <ol className="lesson-list">
+              <ol className="lesson-list classroom-content-reveal">
                 {filteredItems.map((lesson) => {
                   const originalIdx = items.findIndex(item => item.id === lesson.id);
                   const completed = role === 'STUDENT' && Boolean(lesson.progress?.completed);
@@ -299,7 +259,7 @@ function LessonList({
                   return (
                     <li key={lesson.id}>
                       <LessonListRow
-                        href={encodeURIComponent(lesson.id)}
+                        href={lessonHref(lessonsBase, lesson.id)}
                         completed={completed}
                         status={lesson.status}
                         number={String(page * 20 + originalIdx + 1).padStart(2, '0')}
@@ -312,13 +272,16 @@ function LessonList({
                         description={<>{lesson.completionMode === 'MANUAL' ? 'Mark complete when you are ready' : 'Complete linked assignments or quizzes'} · {lesson.materialCount ?? lesson.attachments.length} materials</>}
                         updated={<>Updated {lessonDate(lesson.updatedAt)} · UTC+7</>}
                         action={<>{role === 'TEACHER' ? 'Manage' : completed ? 'Review' : 'Open lesson'}<ArrowUpRight size={15} /></>}
+                        quickAction={role === 'TEACHER' && writable ? <LessonStatusAction classId={classId} userId={userId} lesson={lesson} /> : undefined}
                       />
                     </li>
                   );
                 })}
               </ol>
             )}
-            <LessonPagination page={page} totalPages={query.data?.pagination.totalPages || 0} onPage={setPage} />
+            <LessonPagination page={page} totalPages={metadataPending ? 0 : query.data?.pagination.totalPages || 0} onPage={setPage} />
+            </>
+          )}
           </div>
 
           {/* Right Sticky Context Rail: Progress / Up Next / Class Navigation */}
@@ -327,21 +290,23 @@ function LessonList({
               <div className="lesson-rail-card" data-completed={publishedItems.length > 0 && completedCount === publishedItems.length}>
                 <div className="lesson-rail-head">
                   <span className="lesson-rail-eyebrow">COURSE PROGRESS</span>
-                  <span className="lesson-rail-pct">{query.isPending ? <LessonValue className="lesson-loading-number" /> : `${coursePercent}%`}</span>
+                  {!source.isPreview && <span className="lesson-rail-pct">{pending ? <LessonValue className="lesson-loading-number" /> : `${coursePercent}%`}</span>}
                 </div>
-                <div className="lesson-meter-track" role={query.isPending ? undefined : "progressbar"} aria-label="Course completion" aria-valuemin={query.isPending ? undefined : 0} aria-valuemax={query.isPending ? undefined : 100} aria-valuenow={query.isPending ? undefined : coursePercent}>
+                {source.isPreview ? <p className="lesson-rail-meta">Student preview · Progress is not tracked.</p> : <>
+                <div className="lesson-meter-track" role={pending ? undefined : "progressbar"} aria-label="Course completion" aria-valuemin={pending ? undefined : 0} aria-valuemax={pending ? undefined : 100} aria-valuenow={pending ? undefined : coursePercent}>
                   <div className="lesson-meter-fill" style={{ width: `${coursePercent}%` }} />
                 </div>
                 <p className="lesson-rail-meta">
-                  {query.isPending ? <LessonValue /> : <>{completedCount} of {publishedItems.length} published lessons completed
+                  {pending ? <LessonValue /> : <>{completedCount} of {publishedItems.length} published lessons completed
                   {remainingMinutes > 0 ? ` · ~${remainingMinutes} min remaining` : ''}</>}
                 </p>
+                </>}
 
-                {query.isPending ? <div className="mt-4 pt-4 border-t border-slate-200 space-y-2.5"><span className="lesson-rail-eyebrow block">UP NEXT</span><LessonValue /></div> : nextLesson ? (
+                {pending ? <div className="mt-4 pt-4 border-t border-slate-200 space-y-2.5"><span className="lesson-rail-eyebrow block">UP NEXT</span><LessonValue /></div> : nextLesson ? (
                   <div className="mt-4 pt-4 border-t border-slate-200 space-y-2.5">
                     <span className="lesson-rail-eyebrow block">UP NEXT</span>
                     <p className="text-sm font-bold text-slate-900 leading-snug">{nextLesson.title}</p>
-                    <Link to={encodeURIComponent(nextLesson.id)} className="lesson-button w-full">
+                    <Link to={lessonHref(lessonsBase, nextLesson.id)} className="lesson-button w-full">
                       <span>Continue next lesson</span>
                       <ArrowRight size={15} aria-hidden="true" />
                     </Link>
@@ -349,7 +314,7 @@ function LessonList({
                 ) : publishedItems.length > 0 ? (
                   <div className="mt-4 pt-4 border-t border-slate-200 space-y-2.5">
                     <p className="lesson-completed"><CheckCircle2 size={14} aria-hidden="true" />All lessons completed</p>
-                    <Link to={encodeURIComponent(publishedItems[0].id)} className="lesson-button secondary w-full">
+                    <Link to={lessonHref(lessonsBase, publishedItems[0].id)} className="lesson-button secondary w-full">
                       <span>Review from lesson 01</span>
                     </Link>
                   </div>
@@ -359,24 +324,24 @@ function LessonList({
               <div className="lesson-rail-card space-y-3">
                 <div className="lesson-rail-head">
                   <span className="lesson-rail-eyebrow">CURRICULUM STATUS</span>
-                  <span className="text-xs font-mono font-bold text-slate-700">{query.isPending ? <LessonValue className="lesson-loading-number" /> : items.length} total</span>
+                  <span className="text-xs font-mono font-bold text-slate-700">{pending ? <LessonValue className="lesson-loading-number" /> : items.length} total</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
-                    <strong className="block text-base font-extrabold text-emerald-800">{query.isPending ? <LessonValue className="lesson-loading-number" /> : publishedItems.length}</strong>
+                    <strong className="block text-base font-extrabold text-emerald-800">{pending ? <LessonValue className="lesson-loading-number" /> : publishedItems.length}</strong>
                     <span className="text-[11px] font-semibold text-emerald-700">Published</span>
                   </div>
                   <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200">
-                    <strong className="block text-base font-extrabold text-amber-800">{query.isPending ? <LessonValue className="lesson-loading-number" /> : draftCount}</strong>
+                    <strong className="block text-base font-extrabold text-amber-800">{pending ? <LessonValue className="lesson-loading-number" /> : draftCount}</strong>
                     <span className="text-[11px] font-semibold text-amber-700">Drafts</span>
                   </div>
                   <div className="p-2.5 rounded-lg bg-slate-100 border border-slate-200">
-                    <strong className="block text-base font-extrabold text-slate-700">{query.isPending ? <LessonValue className="lesson-loading-number" /> : archivedCount}</strong>
+                    <strong className="block text-base font-extrabold text-slate-700">{pending ? <LessonValue className="lesson-loading-number" /> : archivedCount}</strong>
                     <span className="text-[11px] font-semibold text-slate-600">Archived</span>
                   </div>
                 </div>
-                {writable && (
-                  <Link className="lesson-button w-full" to="new">
+                {(writable || metadataPending) && (
+                  metadataPending ? <button className="lesson-button w-full" type="button" disabled><Plus size={15} aria-hidden="true" /><span>Create new lesson</span></button> : <Link className="lesson-button w-full" to={lessonHref(lessonsBase, 'new')}>
                     <Plus size={15} aria-hidden="true" />
                     <span>Create new lesson</span>
                   </Link>
@@ -386,18 +351,18 @@ function LessonList({
 
             <div className="lesson-rail-card space-y-2.5">
               <span className="lesson-rail-eyebrow block">CLASSROOM SHORTCUTS</span>
-              <p className="text-xs font-semibold text-slate-800 truncate">{classroomName}</p>
+              <p className="text-xs font-semibold text-slate-800 truncate">{metadataPending ? <LessonValue /> : classroomName}</p>
               <div className="flex flex-col gap-1.5 pt-1">
                 <Link to={classroomBase} className="lesson-rail-shortcut">
                   <span>Classroom overview</span>
                   <ArrowUpRight size={14} aria-hidden="true" />
                 </Link>
-                <Link to={`${classroomBase}?tab=announcements`} className="lesson-rail-shortcut">
+                <Link to={classroomHref({ role: source.authRole, classId, section: 'announcements', preview: source.isPreview })} className="lesson-rail-shortcut">
                   <span>Announcements</span>
                   <ArrowUpRight size={14} aria-hidden="true" />
                 </Link>
                 {role === 'TEACHER' && (
-                  <Link to={`${classroomBase}?tab=members`} className="lesson-rail-shortcut">
+                  <Link to={classroomHref({ role: source.authRole, classId, section: 'members', preview: source.isPreview })} className="lesson-rail-shortcut">
                     <span>Members &amp; access</span>
                     <ArrowUpRight size={14} aria-hidden="true" />
                   </Link>
@@ -406,8 +371,7 @@ function LessonList({
             </div>
           </aside>
         </div>
-      )}
-    </>}
+    )}
   </>;
 }
 
@@ -439,34 +403,47 @@ function LessonDetail({
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const isPrototypeDemo = useIsPrototypeDemo();
-  const classroomBase = `/${role.toLowerCase()}/classrooms/${encodeURIComponent(classId)}`;
-  const base = `${classroomBase}/lessons`;
+  const [, setSearchParams] = useSearchParams();
+  const source = useClassroomSource();
+  const preview = source.isPreview;
+  const authRole = role;
+  const viewRole = preview ? 'STUDENT' : authRole;
+  const [previewCompleted, setPreviewCompleted] = useState(false);
+  function setPreview(enabled: boolean) {
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (enabled) next.set('preview', 'student'); else next.delete('preview');
+      return next;
+    });
+  }
+  const isPrototypeDemo = source.lesson === 'mock';
+  const classroomBase = classroomHref({ role: authRole, classId, section: 'overview', preview });
+  const base = classroomHref({ role: authRole, classId, section: 'lessons', preview });
   const [editing, setEditing] = useState(create);
   const [action, setAction] = useState<Action | null>(null);
   const [notice, setNotice] = useState('');
   const readingRef = useRef<HTMLElement>(null);
   const [readPercent, setReadPercent] = useState<number>(() =>
-    create || !lessonId ? 0 : readSavedLessonProgress(userId, lessonId),
+    create || !lessonId || preview ? 0 : readSavedLessonProgress(userId, lessonId),
   );
   const [activeSectionId, setActiveSectionId] = useState<string>('');
 
   const listQuery = useQuery({
-    queryKey: [...lessonKeys.list(userId, classId, 0), isPrototypeDemo],
+    queryKey: lessonListQueryKey({ userId, classId, source: source.lesson, viewRole, preview }),
     queryFn: ({ signal }) => isPrototypeDemo
-      ? Promise.resolve(lessonMockStore.list(classId, role, userId, 0))
+      ? Promise.resolve(lessonMockStore.list(classId, viewRole, userId, 0))
       : lessonApi.list(classId, 0, signal),
     enabled: !create,
     retry: false,
     staleTime: 0,
   });
-  const orderedLessons = visibleLessons(listQuery.data?.items || [], role);
+  const orderedLessons = visibleLessons(listQuery.data?.items || [], viewRole);
   const currentIdx = orderedLessons.findIndex(item => item.id === lessonId);
   const prevLesson = currentIdx > 0 ? orderedLessons[currentIdx - 1] : null;
   const nextLesson = currentIdx >= 0 && currentIdx + 1 < orderedLessons.length ? orderedLessons[currentIdx + 1] : null;
 
   const detail = useQuery({
-    queryKey: [...lessonKeys.detail(userId, classId, lessonId), isPrototypeDemo],
+    queryKey: [...lessonKeys.detail(userId, classId, lessonId), source.lesson, viewRole],
     queryFn: ({ signal }) => isPrototypeDemo
       ? Promise.resolve(lessonMockStore.get(classId, lessonId, role, userId))
       : lessonApi.get(classId, lessonId, signal),
@@ -478,19 +455,83 @@ function LessonDetail({
   const policy = useQuery({
     queryKey: [...lessonKeys.capabilities(userId, classId), isPrototypeDemo],
     queryFn: () => isPrototypeDemo ? Promise.resolve(lessonMockStore.getCapabilities()) : lessonApi.capabilities(classId),
-    enabled: role === 'TEACHER',
+    enabled: role === 'TEACHER' && !preview,
     retry: false,
   });
   const options = useQuery({
     queryKey: [...lessonKeys.activities(userId, classId), isPrototypeDemo],
     queryFn: () => isPrototypeDemo ? Promise.resolve(lessonMockStore.getActivities(classId)) : lessonApi.activities(classId),
-    enabled: role === 'TEACHER' && editing && policy.data?.activityLinkingAvailable === true,
+    enabled: viewRole === 'TEACHER' && editing && policy.data?.activityLinkingAvailable === true,
     retry: false,
   });
   const mutation = useMutation({ mutationFn: async (operation: () => Promise<void>) => operation(), onError: () => { if (!create) void client.invalidateQueries({ queryKey: lessonKeys.detail(userId, classId, lessonId) }); } });
   const refresh = async () => { await client.invalidateQueries({ queryKey: lessonKeys.root(userId, classId) }); };
+  const rootKey = lessonKeys.root(userId, classId);
+  const listFilter = { queryKey: [...rootKey, 'list'] };
+
+  async function patchLessonCache(saved: Lesson, mode: 'create' | 'update') {
+    const detailKey = lessonKeys.detail(userId, classId, saved.id);
+    await Promise.all([
+      client.cancelQueries(listFilter),
+      client.cancelQueries({ queryKey: detailKey }),
+    ]);
+    client.setQueryData([...detailKey, source.lesson, viewRole], saved);
+    client.setQueriesData<Lesson>({ queryKey: detailKey }, old => (old ? saved : old));
+    client.setQueriesData<PaginatedData<Lesson>>(listFilter, old => {
+      if (!old) return old;
+      const idx = old.items.findIndex(item => item.id === saved.id);
+      if (idx >= 0) {
+        const nextItems = [...old.items];
+        nextItems[idx] = saved;
+        return { ...old, items: nextItems };
+      }
+      if (mode !== 'create') return old;
+      const size = Math.max(1, old.pagination.size);
+      const totalElements = old.pagination.totalElements + 1;
+      const totalPages = Math.ceil(totalElements / size);
+      const items = old.pagination.page === 0 ? [saved, ...old.items].slice(0, size) : old.items;
+      return {
+        items,
+        pagination: {
+          ...old.pagination,
+          totalElements,
+          totalPages,
+          isLast: totalPages === 0 || old.pagination.page >= totalPages - 1,
+        },
+      };
+    });
+    void client.invalidateQueries({ queryKey: rootKey });
+  }
+
+  async function removeLessonFromCache(targetLessonId: string) {
+    const detailKey = lessonKeys.detail(userId, classId, targetLessonId);
+    await Promise.all([
+      client.cancelQueries(listFilter),
+      client.cancelQueries({ queryKey: detailKey }),
+    ]);
+    client.removeQueries({ queryKey: detailKey });
+    client.setQueriesData<PaginatedData<Lesson>>(listFilter, old => {
+      if (!old) return old;
+      const removed = old.items.some(item => item.id === targetLessonId);
+      const items = old.items.filter(item => item.id !== targetLessonId);
+      const size = Math.max(1, old.pagination.size);
+      const totalElements = removed ? Math.max(0, old.pagination.totalElements - 1) : old.pagination.totalElements;
+      const totalPages = totalElements === 0 ? 0 : Math.ceil(totalElements / size);
+      return {
+        items,
+        pagination: {
+          ...old.pagination,
+          totalElements,
+          totalPages,
+          isLast: totalPages === 0 || old.pagination.page >= totalPages - 1,
+        },
+      };
+    });
+    void client.invalidateQueries({ queryKey: rootKey });
+  }
+
   const lesson = detail.data;
-  const editable = role === 'TEACHER' && writable && lesson?.status !== 'ARCHIVED';
+  const editable = viewRole === 'TEACHER' && writable && lesson?.status !== 'ARCHIVED';
 
   const outline = useMemo(
     () => (lesson ? extractLessonOutline(lesson, true) : []),
@@ -500,14 +541,14 @@ function LessonDetail({
     () => (lesson ? estimateReadingMinutes(lesson) : 1),
     [lesson],
   );
-  const isCompleted = Boolean(lesson?.progress?.completed);
+  const isCompleted = preview ? previewCompleted : Boolean(lesson?.progress?.completed);
   const displayPercent = isCompleted ? 100 : readPercent;
   const remainingMinutes = displayPercent >= 95 ? 0 : Math.max(1, Math.ceil(totalMinutes * (1 - displayPercent / 100)));
   const activeOutlineIndex = Math.max(0, outline.findIndex(item => item.id === activeSectionId));
 
   useEffect(() => {
     if (create || editing || !lesson) return;
-    if (lesson.progress?.completed) {
+    if (!preview && lesson.progress?.completed) {
       setReadPercent(100);
       saveLessonReadProgress(userId, lesson.id, 100);
     }
@@ -529,7 +570,7 @@ function LessonDetail({
 
       setReadPercent(prev => {
         const next = Math.max(prev, computed);
-        if (next > prev) {
+        if (!preview && next > prev) {
           saveLessonReadProgress(userId, lesson.id, next);
         }
         return next;
@@ -555,35 +596,46 @@ function LessonDetail({
       window.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
     };
-  }, [create, editing, lesson, outline, userId]);
+  }, [create, editing, lesson, outline, userId, preview]);
 
   async function save(input: LessonInput) {
+    if (viewRole !== 'TEACHER' || !writable) return;
     await mutation.mutateAsync(async () => {
       const saved = isPrototypeDemo
         ? (create ? lessonMockStore.create(classId, input, userId) : lessonMockStore.update(classId, lessonId, input, userId))
-        : (create ? await lessonApi.create(classId, input) : await lessonApi.update(classId, lessonId, input));
-      await refresh(); setEditing(false); setNotice('Lesson saved.');
-      if (create) navigate(`${base}/${encodeURIComponent(saved.id)}`, { replace: true });
+        : (create ? await lessonApi.create(classId, input) : await lessonApi.update(classId, lessonId, input, lesson));
+      await patchLessonCache(saved, create ? 'create' : 'update');
+      setEditing(false);
+      setNotice('Lesson saved.');
+      if (create) navigate(lessonHref(base, saved.id), { replace: true });
     });
   }
   async function transition() {
-    if (!action) return;
+    if (!action || viewRole !== 'TEACHER' || !writable) return;
     setNotice('');
     try {
       await mutation.mutateAsync(async () => {
-        if (isPrototypeDemo) {
-          if (action === 'delete') lessonMockStore.remove(classId, lessonId);
-          else lessonMockStore.transition(classId, lessonId, action, userId);
-        } else {
-          if (action === 'delete') await lessonApi.remove(classId, lessonId);
-          else await lessonApi.transition(classId, lessonId, action);
+        if (action === 'delete') {
+          if (isPrototypeDemo) lessonMockStore.remove(classId, lessonId);
+          else await lessonApi.remove(classId, lessonId);
+          await removeLessonFromCache(lessonId);
+          setAction(null);
+          setNotice('Lesson updated.');
+          navigate(base, { replace: true });
+          return;
         }
-        await refresh(); setAction(null); setNotice('Lesson updated.');
-        if (action === 'delete') navigate(base, { replace: true });
+        const updated = isPrototypeDemo
+          ? lessonMockStore.transition(classId, lessonId, action, userId)
+          : await lessonApi.transition(classId, lessonId, action);
+        await patchLessonCache(updated, 'update');
+        setAction(null);
+        setNotice('Lesson updated.');
       });
     } catch { setAction(null); }
   }
   async function complete() {
+    if (preview) { setPreviewCompleted(true); return; }
+    if (viewRole !== 'STUDENT' || !writable || !lesson || !canCompleteLesson(lesson)) return;
     setNotice('');
     try { await mutation.mutateAsync(async () => {
       const saved = isPrototypeDemo
@@ -592,7 +644,8 @@ function LessonDetail({
       if (!saved.progress?.completed) throw new Error('The server did not confirm completion. Refresh and try again.');
       saveLessonReadProgress(userId, lessonId, 100);
       setReadPercent(100);
-      await refresh(); setNotice('Your completion has been saved.');
+      await patchLessonCache(saved, 'update');
+      setNotice('Your completion has been saved.');
     }); } catch { /* Mutation feedback is rendered below. */ }
   }
 
@@ -616,7 +669,7 @@ function LessonDetail({
       {!create && currentIdx >= 0 && (
         <div className="lesson-top-nav">
           {prevLesson ? (
-            <Link to={`${base}/${encodeURIComponent(prevLesson.id)}`} className="lesson-top-nav-btn" aria-label={`Previous lesson: ${prevLesson.title}`}>
+            <Link to={lessonHref(base, prevLesson.id)} className="lesson-top-nav-btn" aria-label={`Previous lesson: ${prevLesson.title}`}>
               <ArrowLeft size={13} aria-hidden="true" />
               <span>Prev</span>
             </Link>
@@ -630,7 +683,7 @@ function LessonDetail({
             Lesson {currentIdx + 1} of {orderedLessons.length}
           </span>
           {nextLesson ? (
-            <Link to={`${base}/${encodeURIComponent(nextLesson.id)}`} className="lesson-top-nav-btn" aria-label={`Next lesson: ${nextLesson.title}`}>
+            <Link to={lessonHref(base, nextLesson.id)} className="lesson-top-nav-btn" aria-label={`Next lesson: ${nextLesson.title}`}>
               <span>Next</span>
               <ArrowRight size={13} aria-hidden="true" />
             </Link>
@@ -649,13 +702,13 @@ function LessonDetail({
     {compactBar}
     {mutation.isError && <p className="lesson-alert" role="alert">{lessonError(mutation.error)}</p>}
     {notice && <p className="lesson-notice" role="status">{notice}</p>}
-    {role === 'TEACHER' && (policy.isError || options.isError) && <div className="lesson-dependency" role="status"><p>File uploads or activity linking are currently unavailable. You can continue editing lesson content.</p><button className="lesson-button text" type="button" onClick={() => { void policy.refetch(); if (policy.data?.activityLinkingAvailable) void options.refetch(); }}>Retry available services</button></div>}
+    {viewRole === 'TEACHER' && (policy.isError || options.isError) && <div className="lesson-dependency" role="status"><p>File uploads or activity linking are currently unavailable. You can continue editing lesson content.</p><button className="lesson-button text" type="button" onClick={() => { void policy.refetch(); if (policy.data?.activityLinkingAvailable) void options.refetch(); }}>Retry available services</button></div>}
     {editing && (create || editable) ? <LessonEditor lesson={lesson} activities={activities} activityLinkingAvailable={policy.data?.activityLinkingAvailable === true && options.isSuccess} pending={mutation.isPending} onSave={save} onCancel={() => create ? navigate(base) : setEditing(false)} /> : lesson && (
       <div className="lesson-detail-layout">
         <div className="lesson-detail-main">
           <LessonReadingPanel sectionRef={readingRef} percent={displayPercent} title={lesson.title} metadata={<>
               <div className="flex items-center gap-2.5 flex-wrap">
-                <StatusBadge status={lesson.status} />
+                {!preview && <StatusBadge status={lesson.status} />}
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
                   <Clock size={13} aria-hidden="true" />
                   ~{totalMinutes} min read
@@ -663,13 +716,16 @@ function LessonDetail({
               </div>
               <span className="lesson-muted">Updated {lessonDate(lesson.updatedAt)} · UTC+7</span>
             </>}>
-            {role === 'TEACHER' && writable && <div className="lesson-actions lesson-lifecycle">
+            {viewRole === 'TEACHER' && <div className="lesson-actions lesson-lifecycle">
+              <button className="lesson-button secondary" type="button" onClick={() => setPreview(true)}>Preview as student</button>
+              {writable && <>
               {editable && <button className="lesson-button secondary" type="button" disabled={mutation.isPending} onClick={() => { mutation.reset(); setNotice(''); setEditing(true); }}>Edit lesson</button>}
               {lesson.status === 'DRAFT' && <button className="lesson-button" type="button" disabled={mutation.isPending} onClick={() => setAction('publish')}>Publish lesson</button>}
               {lesson.status === 'PUBLISHED' && <button className="lesson-button secondary" type="button" disabled={mutation.isPending} onClick={() => setAction('draft')}>Move to draft</button>}
               {lesson.status === 'ARCHIVED' ? <button className="lesson-button" type="button" disabled={mutation.isPending} onClick={() => setAction('restore')}>Restore lesson</button> : <button className="lesson-button secondary" type="button" disabled={mutation.isPending} onClick={() => setAction('archive')}>Archive lesson</button>}
               <button className="lesson-button text danger" type="button" disabled={mutation.isPending || !lesson.canDelete} aria-describedby={!lesson.canDelete ? 'lesson-delete-reason' : undefined} onClick={() => setAction('delete')}>Delete lesson</button>
               {!lesson.canDelete && <p id="lesson-delete-reason" className="lesson-muted">This lesson has related learning data. Archive it to preserve history.</p>}
+              </>}
             </div>}
             <LessonContent lesson={lesson} />
           </LessonReadingPanel>
@@ -677,26 +733,34 @@ function LessonDetail({
           <div id="lesson-materials-completion" className="lesson-support-grid">
             <LessonAttachments lesson={lesson} editable={editable} policy={policy.data || null} onChanged={refresh} />
             <section className="lesson-panel"><h2><FileText size={18} aria-hidden="true" />Linked activities</h2>
-              {lesson.activities.filter(activity => role === 'TEACHER' || activity.available).length === 0 && <p className="lesson-muted">No available activities linked yet.</p>}
-              <ul className="lesson-activity-list">{lesson.activities.filter(activity => role === 'TEACHER' || activity.available).map(activity => {
-                const path = activity.available ? resolveLessonActivityPath(activity, classId, role) : null;
-                return <li key={activity.id}><div><small>{activity.type.toLowerCase()}{lesson.requiredActivityIds.includes(activity.id) ? ' · Required for completion' : ''}</small><strong>{activity.title}</strong></div>{path ? <Link className="lesson-button text" to={path}>Open <ArrowUpRight size={15} aria-hidden="true" /><span className="sr-only">{activity.title}</span></Link> : <span className="lesson-muted">Unavailable</span>}</li>;
+              {lesson.activities.filter(activity => viewRole === 'TEACHER' || activity.available).length === 0 && <p className="lesson-muted">No available activities linked yet.</p>}
+              <ul className="lesson-activity-list">{lesson.activities.filter(activity => viewRole === 'TEACHER' || activity.available).map(activity => {
+                const path = activity.available ? resolveLessonActivityPath(activity, classId, authRole) : null;
+                let href: string | null = null;
+                if (path) {
+                  const url = new URL(path, 'https://algolearner.invalid');
+                  const canonical = classroomHref({ role: authRole, classId,
+                    section: activity.type === 'QUIZ' ? 'quizzes' : 'assignments', search: url.search, preview });
+                  url.search = canonical.split('?')[1] || '';
+                  href = url.pathname + url.search;
+                }
+                return <li key={activity.id}><div><small>{activity.type.toLowerCase()}{lesson.requiredActivityIds.includes(activity.id) ? ' · Required for completion' : ''}</small><strong>{activity.title}</strong></div>{href ? <Link className="lesson-button text" to={href}>Open <ArrowUpRight size={15} aria-hidden="true" /><span className="sr-only">{activity.title}</span></Link> : <span className="lesson-muted">Unavailable</span>}</li>;
               })}</ul>
-              <div className="lesson-completion"><h3>{role === 'TEACHER' ? 'Completion mode' : 'Your completion'}</h3><p>{lesson.completionMode === 'MANUAL' ? 'Students mark this lesson as completed.' : 'Completion depends on the configured requirements of linked assignments or quizzes.'}</p>
-                {role === 'STUDENT' && (lesson.progress?.completed ? <p className="lesson-completed"><CheckCircle2 size={17} aria-hidden="true" />Completed · {lessonDate(lesson.progress.completedAt)} · UTC+7</p>
-                  : lesson.completionMode === 'MANUAL' ? <button className="lesson-button" type="button" disabled={!writable || !canCompleteLesson(lesson) || mutation.isPending} onClick={() => void complete()}>Mark as completed</button>
+              <div className="lesson-completion"><h3>{viewRole === 'TEACHER' ? 'Completion mode' : 'Your completion'}</h3><p>{lesson.completionMode === 'MANUAL' ? 'Students mark this lesson as completed.' : 'Completion depends on the configured requirements of linked assignments or quizzes.'}</p>
+                {viewRole === 'STUDENT' && (isCompleted ? <p className="lesson-completed"><CheckCircle2 size={17} aria-hidden="true" />{preview ? 'Completed in preview' : <>Completed · {lessonDate(lesson.progress?.completedAt || null)} · UTC+7</>}</p>
+                  : lesson.completionMode === 'MANUAL' ? <button className="lesson-button" type="button" disabled={!preview && (!writable || !canCompleteLesson(lesson) || mutation.isPending)} onClick={() => void complete()}>Mark as completed</button>
                   : <><p className="lesson-muted">Not completed yet. Return here after completing the required activities.</p><button className="lesson-button secondary" type="button" disabled={detail.isFetching} onClick={() => void detail.refetch()}>Refresh completion</button></>)}
               </div>
             </section>
           </div>
 
-          {role === 'TEACHER' && <LessonProgress userId={userId} classId={classId} lessonId={lesson.id} />}
+          {viewRole === 'TEACHER' && <LessonProgress userId={userId} classId={classId} lessonId={lesson.id} />}
 
           {(prevLesson || nextLesson) && (
             <nav className="mt-6 flex flex-wrap items-center justify-between gap-3 pt-5 border-t border-slate-200" aria-label="Lesson sequence">
               {prevLesson ? (
                 <Link
-                  to={`${base}/${encodeURIComponent(prevLesson.id)}`}
+                  to={lessonHref(base, prevLesson.id)}
                   className="lesson-button secondary"
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
@@ -707,7 +771,7 @@ function LessonDetail({
               )}
               {nextLesson && (
                 <Link
-                  to={`${base}/${encodeURIComponent(nextLesson.id)}`}
+                  to={lessonHref(base, nextLesson.id)}
                   className="lesson-button"
                 >
                   <span>Next: {nextLesson.title}</span>
@@ -722,7 +786,7 @@ function LessonDetail({
           <div className="lesson-console" data-completed={isCompleted}>
             {/* 1. Dashboard-Style Constellation Progress Head */}
             <div className="lesson-console-head">
-              <InteractiveCourseBackground />
+              <InteractiveCourseBackground variant="subtle" />
               <div className="lesson-console-head-inner">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -780,11 +844,11 @@ function LessonDetail({
                     : `~${remainingMinutes} min left · ${100 - displayPercent}% remaining`}
                 </p>
 
-                {role === 'STUDENT' && !isCompleted && lesson.completionMode === 'MANUAL' && (
+                {viewRole === 'STUDENT' && !isCompleted && lesson.completionMode === 'MANUAL' && (
                   <button
                     type="button"
                     className="lesson-console-cta"
-                    disabled={!writable || !canCompleteLesson(lesson) || mutation.isPending}
+                    disabled={!preview && (!writable || !canCompleteLesson(lesson) || mutation.isPending)}
                     onClick={() => void complete()}
                   >
                     Complete this lesson
@@ -847,11 +911,11 @@ function LessonDetail({
                   <ul className="lesson-stepper-list">
                     {orderedLessons.map((item, idx) => {
                       const isCurrent = item.id === lesson.id;
-                      const done = role === 'STUDENT' && Boolean(item.progress?.completed);
+                      const done = viewRole === 'STUDENT' && (!preview && Boolean(item.progress?.completed));
                       return (
                         <li key={item.id}>
                           <Link
-                            to={`${base}/${encodeURIComponent(item.id)}`}
+                            to={lessonHref(base, item.id)}
                             className="lesson-stepper-link"
                             data-current={isCurrent}
                             data-done={done}

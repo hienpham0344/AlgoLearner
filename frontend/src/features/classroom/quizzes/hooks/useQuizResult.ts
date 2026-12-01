@@ -7,11 +7,39 @@ import { quizApi } from '../api/quizApi';
 import { quizKeys } from '../api/quizKeys';
 import type { AccessOverrideRequest, GradeOverrideRequest } from '../types';
 
-export function useQuizResult(classroomId: string, quizId: string, studentId: string) {
+export function useQuizResult(classroomId: string, quizId: string, studentId: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: quizKeys.result(classroomId, quizId, studentId),
     queryFn: ({ signal }) => quizApi.getResult(classroomId, quizId, studentId, signal),
-    enabled: Boolean(classroomId && quizId && studentId),
+    enabled: Boolean(classroomId && quizId && studentId) && enabled,
+  });
+}
+
+export function useQuizAttemptList(
+  classroomId: string,
+  quizId: string,
+  page = 0,
+  size = 20,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: quizKeys.attemptList(classroomId, quizId, page, size),
+    queryFn: ({ signal }) => quizApi.listAttempts(classroomId, quizId, page, size, signal),
+    enabled: Boolean(classroomId && quizId) && enabled,
+  });
+}
+
+export function useQuizAttemptDetail(
+  classroomId: string,
+  quizId: string,
+  attemptId: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: quizKeys.attempt(classroomId, quizId, attemptId),
+    queryFn: ({ signal }) => quizApi.getAttempt(classroomId, quizId, attemptId, signal),
+    enabled: Boolean(classroomId && quizId && attemptId) && enabled,
+    staleTime: 10_000,
   });
 }
 

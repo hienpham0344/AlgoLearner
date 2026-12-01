@@ -2,7 +2,10 @@ import { QUIZ_LIST_ROW_CLASS, QuizListLoading } from '../components/shared/QuizL
 import React, { useState } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
 import { FileQuestion, ArrowRight, Clock } from 'lucide-react';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell, useClassroomPrimaryOutlet } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
+import type { QuizView } from '../types';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuizList } from '../hooks/useQuizzes';
 import { QuizStatusBadge } from '../components/shared/QuizStatusBadge';
@@ -11,12 +14,9 @@ import { formatVietnamDateTime, formatDurationHuman, isPastDeadline } from '../u
 import { quizError } from '../api/quizApi';
 
 export const StudentQuizzesPage: React.FC = () => {
+  const outletModel = useClassroomPrimaryOutlet();
   const { id: classId = '' } = useParams<{ id: string }>();
   const { user } = useAuth();
-  const [page, setPage] = useState(0);
-
-  const { data: pageData, isLoading, isError, error } = useQuizList(classId, page, 20);
-
   if (user && user.role !== 'STUDENT') {
     return (
       <Navigate
@@ -30,27 +30,57 @@ export const StudentQuizzesPage: React.FC = () => {
     );
   }
 
-  const quizzes = pageData?.items || [];
-
-  const persona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    email: user?.email || '',
-    fullName: user?.fullName || user?.username || 'Student',
-    role: 'STUDENT' as const,
-  };
+  if (outletModel) {
+    return <StudentQuizzesList key={classId} classId={classId} model={outletModel} />;
+  }
 
   return (
-    <ClassroomLayout role="STUDENT" persona={persona} breadcrumbChild="Quizzes">
+    <ClassroomShell classId={classId} role="STUDENT" level="primary" section="quizzes">
+      {model => <StudentQuizzesList key={classId} classId={classId} model={model} />}
+    </ClassroomShell>
+  );
+};
+
+function StudentQuizzesList({ classId, model }: { classId: string; model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const [page, setPage] = useState(0);
+  const { data, isLoading: queryLoading, isError, error, refetch } = useQuizList(classId, page, 20, {
+    enabled: model.canAccess && source.assessmentSupported,
+  });
+
+  const isLoading = model.isLoading || queryLoading;
+
+  if (!source.assessmentSupported && !model.isLoading) {
+    return <p role="status" className="text-sm text-slate-600">Quizzes are unavailable in demo mode.</p>;
+  }
+
+  return <StudentQuizzesContent items={data?.items ?? []} loading={isLoading}
+    error={isError ? quizError(error) : null} onRetry={() => { void refetch(); }}
+    itemHref={quiz => `/student/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quiz.id)}`}
+    pagination={data ? { page, totalPages: data.pagination.totalPages, onPageChange: setPage } : undefined}
+    isPreview={false} />;
+}
+
+export type StudentQuizListItem = Pick<QuizView,
+  'id' | 'title' | 'status' | 'kind' | 'timeLimitSeconds' | 'maxAttempts' | 'startTime' | 'deadline'>;
+
+export interface StudentQuizzesContentProps {
+  items: readonly StudentQuizListItem[];
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  itemHref: (quiz: StudentQuizListItem) => string;
+  pagination?: { page: number; totalPages: number; onPageChange: (page: number) => void };
+  isPreview: boolean;
+}
+
+export function StudentQuizzesContent({
+  items: quizzes, loading: isLoading, error, onRetry, itemHref, pagination, isPreview,
+}: StudentQuizzesContentProps) {
+  return (
       <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-8">
         {/* Header */}
         <div>
-          <Link
-            to={`/student/classrooms/${encodeURIComponent(classId)}`}
-            className="text-xs font-semibold text-slate-500 hover:text-slate-800"
-          >
-            ← Back to Classroom
-          </Link>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Class Quizzes</h1>
           <p className="mt-0.5 text-xs text-slate-500">
             View available tests, practice assessments, and your submission results.
@@ -60,28 +90,29 @@ export const StudentQuizzesPage: React.FC = () => {
         {/* Content */}
         {isLoading && <QuizListLoading />}
 
-        {isError && (
+        {error && (
           <div
             role="alert"
             className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-center text-xs text-rose-800"
           >
-            Failed to load quizzes: {quizError(error)}
+            <p>Failed to load quizzes: {error}</p>
+            <button type="button" onClick={onRetry} className="mt-2 font-semibold underline">Retry</button>
           </div>
         )}
 
-        {!isLoading && !isError && quizzes.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/50 p-12 text-center">
+        {!isLoading && !error && quizzes.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/50 p-12 text-center classroom-content-reveal">
             <FileQuestion size={40} className="mx-auto text-slate-400 mb-3" />
             <h3 className="text-sm font-bold text-slate-900">No quizzes available</h3>
             <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
-              There are currently no quizzes published for this classroom. Check back later!
+              {isPreview ? 'There are currently no quizzes to preview in this classroom.' : 'There are currently no quizzes published for this classroom. Check back later!'}
             </p>
           </div>
         )}
 
         {/* Quizzes List */}
-        {!isLoading && !isError && quizzes.length > 0 && (
-          <div className="grid gap-3.5">
+        {!isLoading && !error && quizzes.length > 0 && (
+          <div className="grid gap-3.5 classroom-content-reveal">
             {quizzes.map((quiz) => {
               const pastDeadline = isPastDeadline(quiz.deadline);
 
@@ -103,7 +134,7 @@ export const StudentQuizzesPage: React.FC = () => {
                     </div>
 
                     <Link
-                      to={`/student/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quiz.id)}`}
+                      to={itemHref(quiz)}
                       className="block text-base font-bold text-slate-900 hover:underline truncate"
                     >
                       {quiz.title}
@@ -126,10 +157,10 @@ export const StudentQuizzesPage: React.FC = () => {
                   {/* Actions */}
                   <div className="shrink-0">
                     <Link
-                      to={`/student/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quiz.id)}`}
+                      to={itemHref(quiz)}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition-colors"
                     >
-                      <span>View Quiz</span>
+                      <span>{isPreview ? 'Preview Quiz' : 'View Quiz'}</span>
                       <ArrowRight size={13} />
                     </Link>
                   </div>
@@ -140,23 +171,23 @@ export const StudentQuizzesPage: React.FC = () => {
         )}
 
         {/* Pagination */}
-        {pageData && pageData.pagination.totalPages > 1 && (
+        {!isLoading && !error && pagination && pagination.totalPages > 1 && (
           <div className="flex items-center justify-between border-t border-slate-200 pt-4 text-xs font-medium text-slate-600">
             <button
               type="button"
-              disabled={page === 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={pagination.page === 0}
+              onClick={() => pagination.onPageChange(Math.max(0, pagination.page - 1))}
               className="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-40"
             >
               Previous
             </button>
             <span>
-              Page {page + 1} of {pageData.pagination.totalPages}
+              Page {pagination.page + 1} of {pagination.totalPages}
             </span>
             <button
               type="button"
-              disabled={page + 1 >= pageData.pagination.totalPages}
-              onClick={() => setPage((p) => p + 1)}
+              disabled={pagination.page + 1 >= pagination.totalPages}
+              onClick={() => pagination.onPageChange(pagination.page + 1)}
               className="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-40"
             >
               Next
@@ -164,6 +195,5 @@ export const StudentQuizzesPage: React.FC = () => {
           </div>
         )}
       </div>
-    </ClassroomLayout>
   );
-};
+}

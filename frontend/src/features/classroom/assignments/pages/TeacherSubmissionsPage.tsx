@@ -1,18 +1,21 @@
+import { useQuery } from '@tanstack/react-query';
+import { assignmentApi } from '../api/assignmentApi';
+import { assignmentKeys } from '../api/assignmentKeys';
 import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
-import React, { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   RefreshCw,
   AlertTriangle,
   Search,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
-import { useAuth } from '@/hooks/useAuth';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
+import { classroomHref } from '@/features/classroom/navigation/classroomNavigation';
 import { useAssignmentDetail } from '../hooks/useAssignments';
 import {
-  useTeacherSubmissions,
   useGradeEssay,
   useOverrideGrade,
   useRejudgeAssignment,
@@ -34,10 +37,30 @@ import { assignmentError } from '../api/assignmentApi';
 
 export const TeacherSubmissionsPage: React.FC = () => {
   const { id: classId = '', assignmentId = '' } = useParams<{ id: string; assignmentId: string }>();
-  const { user } = useAuth();
+  const { data: assignment } = useAssignmentDetail(classId, assignmentId, { enabled: false });
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const preview = searchParams.get('preview') === 'student';
+  const href = classroomHref({ role: 'TEACHER', classId, section: 'assignments' });
+  useEffect(() => {
+    if (preview) navigate(`${href}/${encodeURIComponent(assignmentId)}?preview=student`, { replace: true });
+  }, [preview, href, assignmentId, navigate]);
+  // Do not mount submission queries or management mutations while redirecting preview.
+  return preview ? null : <ClassroomShell classId={classId} role="TEACHER" level="detail" section="assignments" breadcrumbChild={assignment ? `${assignment.title} — Submissions` : 'Submissions'}>
+    {model => <TeacherSubmissionsContent classId={classId} assignmentId={assignmentId} model={model} />}
+  </ClassroomShell>;
+};
 
-  const { data: assignment } = useAssignmentDetail(classId, assignmentId);
-  const { data: submissions = [], isLoading } = useTeacherSubmissions(classId, assignmentId);
+function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: string; assignmentId: string; model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const enabled = model.canAccess && source.assessmentSupported;
+  const { data: assignment } = useAssignmentDetail(classId, assignmentId, { enabled });
+  const { data: submissions = [], isLoading: submissionsLoading } = useQuery({
+    queryKey: assignmentKeys.submissions(classId, assignmentId),
+    queryFn: ({ signal }) => assignmentApi.getSubmissions(classId, assignmentId, signal),
+    enabled: Boolean(classId && assignmentId) && enabled,
+    staleTime: 15_000,
+  });
 
   const gradeEssayMutation = useGradeEssay(classId, assignmentId);
   const overrideGradeMutation = useOverrideGrade(classId, assignmentId);
@@ -132,30 +155,15 @@ export const TeacherSubmissionsPage: React.FC = () => {
     }
   };
 
-  const layoutPersona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    email: user?.email || '',
-    role: 'TEACHER' as const,
-  };
+  const isLoading = model.isLoading || submissionsLoading;
+  if (!source.assessmentSupported && !model.isLoading) return <p role="status" className="text-sm text-slate-600">Assignments are unavailable in demo mode.</p>;
 
   return (
-    <ClassroomLayout
-      role="TEACHER"
-      persona={layoutPersona}
-      breadcrumbChild={assignment ? `${assignment.title} — Submissions` : 'Submissions'}
-    >
+    <>
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Navigation & Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <Link
-              to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignmentId)}`}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 mb-2"
-            >
-              <ArrowLeft size={14} /> Back to Assignment
-            </Link>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               Submissions & Gradebook
             </h1>
@@ -369,6 +377,6 @@ export const TeacherSubmissionsPage: React.FC = () => {
           isLoading={rejudgeMutation.isPending}
         />
       </div>
-    </ClassroomLayout>
+    </>
   );
-};
+}

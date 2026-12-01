@@ -10,7 +10,7 @@ export function LessonValue({ className = '' }: { className?: string }) {
   </span>;
 }
 
-export function LessonListRow({ href, number, metadata, title, description, updated, action, completed, status, loading = false }: {
+export function LessonListRow({ href, number, metadata, title, description, updated, action, quickAction, completed, status, loading = false }: {
   href?: string;
   number: ReactNode;
   metadata: ReactNode;
@@ -18,17 +18,26 @@ export function LessonListRow({ href, number, metadata, title, description, upda
   description: ReactNode;
   updated: ReactNode;
   action: ReactNode;
+  quickAction?: ReactNode;
   completed?: boolean;
   status?: string;
   loading?: boolean;
 }) {
-  const content = <>
-    <span className="lesson-number">{number}</span>
-    <div className="lesson-list-copy">
+  const copy = <>
       <div className="lesson-item-meta">{metadata}</div>
       <h3 aria-hidden={loading || undefined}>{title}</h3>
       <p>{description}</p>
       <small>{updated}</small>
+  </>;
+  if (href && quickAction) return <div className="lesson-list-item" data-completed={completed} data-status={status}>
+    <span className="lesson-number">{number}</span>
+    <Link to={href} className="lesson-list-copy">{copy}</Link>
+    <div className="lesson-row-actions">{quickAction}<Link to={href} className="lesson-list-cta">{action}</Link></div>
+  </div>;
+  const content = <>
+    <span className="lesson-number">{number}</span>
+    <div className="lesson-list-copy">
+      {copy}
     </div>
     <span className="lesson-list-cta" aria-hidden="true">{action}</span>
   </>;

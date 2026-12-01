@@ -1,13 +1,14 @@
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import React, { useState } from 'react';
-import { useParams, Link, Navigate } from 'react-router-dom';
-import { User, ShieldAlert, History, Edit3, ArrowLeft } from 'lucide-react';
+import { useParams, Navigate, useSearchParams } from 'react-router-dom';
+import { User, ShieldAlert, History, Edit3 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
+import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuizDetail } from '../hooks/useQuizDetail';
-import { useAttemptList } from '../hooks/useQuizAttempt';
-import { useAccessOverride, useGradeOverride } from '../hooks/useQuizResult';
+import { useQuizAttemptList, useAccessOverride, useGradeOverride } from '../hooks/useQuizResult';
 import type { AttemptView, AccessOverrideRequest, GradeOverrideRequest } from '../types';
 import { AccessOverrideModal } from '../components/teacher/AccessOverrideModal';
 import { GradeOverrideModal } from '../components/teacher/GradeOverrideModal';
@@ -18,29 +19,10 @@ import { quizError } from '../api/quizApi';
 export const TeacherQuizResultsPage: React.FC = () => {
   const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
   const { user } = useAuth();
-
-  const [page, setPage] = useState(0);
-  const [activeModal, setActiveModal] = useState<{
-    type: 'ACCESS_OVERRIDE' | 'GRADE_OVERRIDE' | 'GRADE_HISTORY';
-    studentId: string;
-    studentName?: string;
-    currentScore?: number | null;
-  } | null>(null);
-
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  const { data: quiz, isLoading: isQuizLoading } = useQuizDetail(classId, quizId);
-  const {
-    data: attemptsPage,
-    isLoading: isAttemptsLoading,
-    isError,
-    error,
-    refetch,
-  } = useAttemptList(classId, quizId, page, 50);
-
-  const accessOverrideMutation = useAccessOverride(classId, quizId, activeModal?.studentId || '');
-  const gradeOverrideMutation = useGradeOverride(classId, quizId, activeModal?.studentId || '');
-
+  const [searchParams] = useSearchParams();
+  if (searchParams.get('preview') === 'student') {
+    return <Navigate to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}?preview=student`} replace />;
+  }
   if (user && user.role !== 'TEACHER') {
     return (
       <Navigate
@@ -53,6 +35,37 @@ export const TeacherQuizResultsPage: React.FC = () => {
       />
     );
   }
+  return <ClassroomShell classId={classId} role="TEACHER" level="detail" section="quizzes" breadcrumbChild="Quiz Results">
+    {model => <TeacherQuizResultsContent model={model} />}
+  </ClassroomShell>;
+};
+
+function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
+  const source = useClassroomSource();
+  const enabled = model.canAccess && source.assessmentSupported;
+  const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
+
+  const [page, setPage] = useState(0);
+  const [activeModal, setActiveModal] = useState<{
+    type: 'ACCESS_OVERRIDE' | 'GRADE_OVERRIDE' | 'GRADE_HISTORY';
+    studentId: string;
+    studentName?: string;
+    currentScore?: number | null;
+  } | null>(null);
+
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const { data: quiz, isLoading: detailLoading } = useQuizDetail(classId, quizId, { enabled });
+  const {
+    data: attemptsPage,
+    isLoading: attemptsLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuizAttemptList(classId, quizId, page, 50, { enabled });
+
+  const accessOverrideMutation = useAccessOverride(classId, quizId, activeModal?.studentId || '');
+  const gradeOverrideMutation = useGradeOverride(classId, quizId, activeModal?.studentId || '');
 
   const attempts = attemptsPage?.items || [];
 
@@ -78,26 +91,16 @@ export const TeacherQuizResultsPage: React.FC = () => {
     }
   };
 
-  const persona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    email: user?.email || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    role: 'TEACHER' as const,
-  };
+  const isQuizLoading = model.isLoading || detailLoading;
+  const isAttemptsLoading = model.isLoading || attemptsLoading;
+  if (!source.assessmentSupported && !model.isLoading) return <p role="status" className="text-sm text-slate-600">Quizzes are unavailable in demo mode.</p>;
 
   return (
-    <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Quiz Results">
+    <>
       <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <Link
-              to={`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800"
-            >
-              <ArrowLeft size={13} /> Back to Quiz
-            </Link>
             <h1 className="mt-1 text-2xl font-bold text-slate-900">
               Student Attempts & Results
             </h1>
@@ -128,8 +131,6 @@ export const TeacherQuizResultsPage: React.FC = () => {
               Refresh
             </Button>
           </div>
-
-
 
           {isError && (
             <div role="alert" className="p-6 text-center text-xs text-rose-800">
@@ -336,6 +337,6 @@ export const TeacherQuizResultsPage: React.FC = () => {
           />
         )}
       </div>
-    </ClassroomLayout>
+    </>
   );
-};
+}
