@@ -315,6 +315,78 @@ export function AdminComboChart({
           );
         })}
 
+        {/* Column Value Label Layer (shows value for active or latest column) */}
+        <g style={{ pointerEvents: 'none' }}>
+          {coords.map((pt, index) => {
+            const showBarLabel = isPinnedOrHovered
+              ? displayIndex === index
+              : index === coords.length - 1;
+            if (!showBarLabel) return null;
+
+            const compactBarLabel =
+              barSuffix === '%'
+                ? `${pt.barValue.toLocaleString('en-US')}%`
+                : pt.barValue.toLocaleString('en-US');
+            const barTextW = compactBarLabel.length * 6.4;
+            const fitsInside = pt.barH >= 22 && barTextW <= barW - 8;
+
+            if (fitsInside) {
+              const preferredY = pt.barY + 15;
+              const collidesWithLine =
+                pt.lineY !== null && Math.abs(pt.lineY - (preferredY - 3)) < 16;
+              const textY = collidesWithLine ? BASELINE_Y - 9 : preferredY;
+              return (
+                <text
+                  key={`bar-val-${pt.date ?? pt.label}-${index}`}
+                  x={pt.cx}
+                  y={textY}
+                  textAnchor="middle"
+                  fill="#ffffff"
+                  fontSize="10"
+                  fontWeight={700}
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {compactBarLabel}
+                </text>
+              );
+            }
+
+            const pillW = Math.max(30, barTextW + 12);
+            const pillX = Math.max(
+              PAD_L,
+              Math.min(SVG_W - PAD_R - pillW, pt.cx - pillW / 2),
+            );
+            const preferredPillY = Math.max(PAD_T + 2, pt.barY - 19);
+            const pillCollidesLine =
+              pt.lineY !== null && Math.abs(pt.lineY - (preferredPillY + 8)) < 18;
+            const pillY = pillCollidesLine ? BASELINE_Y - 18 : preferredPillY;
+
+            return (
+              <g key={`bar-val-${pt.date ?? pt.label}-${index}`}>
+                <rect
+                  x={pillX}
+                  y={pillY}
+                  width={pillW}
+                  height={16}
+                  rx={4}
+                  fill="#222427"
+                />
+                <text
+                  x={pillX + pillW / 2}
+                  y={pillY + 11.5}
+                  textAnchor="middle"
+                  fill="#ffffff"
+                  fontSize="9.5"
+                  fontWeight={600}
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {compactBarLabel}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+
         {/* Trend Line Layer (drawn above columns, pointer-events none) */}
         {hasLineData && linePointsAttr && (
           <g style={{ pointerEvents: 'none' }}>
