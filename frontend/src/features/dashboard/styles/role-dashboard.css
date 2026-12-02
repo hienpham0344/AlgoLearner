@@ -19,6 +19,43 @@
   padding-left: 12px;
 }
 
+.role-ledger-row-link {
+  box-sizing: border-box;
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.role-ledger-row-link:focus-visible {
+  background: var(--dash-hover);
+  outline: 2px solid var(--dash-ink);
+  outline-offset: -2px;
+}
+
+.role-ledger-row-link :is(.role-ledger-head strong, .role-mono-code) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.role-ledger-arrow {
+  flex-shrink: 0;
+  color: var(--dash-muted);
+  transition: color 180ms ease, transform 180ms ease;
+}
+
+.role-ledger-row-link:is(:hover, :focus-visible) .role-ledger-arrow {
+  color: var(--dash-ink);
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .role-ledger-row-link,
+  .role-ledger-arrow {
+    transition: none;
+  }
+}
+
 .role-ledger-main {
   flex: 1;
   min-width: 0;

@@ -25,6 +25,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
+import { Select } from '@/components/ui/Select';
 import type { ApiErrorResponse } from '@/types/api';
 import {
   adminAuditApi,
@@ -43,12 +44,12 @@ import {
   AdminPageHeader,
   AdminPrototypeBanner,
   AdminStatusPill,
+  type AdminStatusPillProps,
 } from '../components/AdminEditorialPrimitives';
 import {
   AuditDetailDrawer,
   type AuditDetailEntry,
 } from '../components/AuditDetailDrawer';
-import '../../dashboard/styles/role-dashboard.css';
 import '../../classroom/styles/classroom.css';
 
 export type AuditWorkspaceTab = 'security' | 'technical';
@@ -104,6 +105,34 @@ const KNOWN_LIVE_AUDIT_ACTIONS: readonly string[] = [
 function parseTabParam(raw: string | null, fallback: AuditWorkspaceTab): AuditWorkspaceTab {
   if (raw === 'security' || raw === 'technical') return raw;
   return fallback;
+}
+
+function formatAuditActionLabel(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+
+function getAuditCategoryTone(category: string): AdminStatusPillProps['tone'] {
+  switch (category) {
+    case 'SECURITY':
+    case 'MODERATION':
+    case 'VIOLATION':
+      return 'crimson';
+    case 'ACCOUNT':
+    case 'GRADING':
+    case 'CONFIG':
+    case 'SETTINGS':
+      return 'amber';
+    case 'AUTH':
+    case 'COURSE':
+    case 'CLASSROOM':
+    case 'CONTENT':
+      return 'sage';
+    default:
+      return 'neutral';
+  }
 }
 
 function getTechnicalLevelTone(level: TechnicalLogLevel): 'neutral' | 'amber' | 'crimson' {
@@ -563,11 +592,11 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
         </>
       }
     >
-      <div className="admin-page">
+      <div className="admin-page admin-audit-page">
         {isDemoMode && <AdminPrototypeBanner />}
 
         {/* Editorial Tab Switcher synced with ?tab=security|technical */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+        <div className="admin-audit-tabbar">
           <div
             className="classroom-tabs"
             role="tablist"
@@ -598,13 +627,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               {technicalTabLabel}
             </button>
           </div>
-          <span
-            style={{
-              fontFamily: 'var(--admin-mono)',
-              fontSize: '10.5px',
-              color: 'var(--admin-secondary-ink)',
-            }}
-          >
+          <span className="admin-audit-reference">
             SRS 4.16 · FR-AUD-001 &amp; FR-AUD-002
           </span>
         </div>
@@ -615,7 +638,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
             id="panel-security-audit"
             role="tabpanel"
             aria-labelledby="tab-security-audit"
-            style={{ display: 'grid', gap: '16px' }}
+            className="admin-audit-panel"
           >
             <AdminPageHeader
               eyebrow="FR-AUD-001 · IMMUTABLE GOVERNANCE LEDGER"
@@ -659,143 +682,10 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               }
             />
 
-            {/* URL-synced Filter Bar */}
-            <div className="admin-card" style={{ padding: '16px 18px' }}>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-                  gap: '10px',
-                  alignItems: 'end',
-                }}
-              >
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <label htmlFor="audit-filter-from" className="admin-field-label" style={{ fontSize: '11.5px', color: 'var(--admin-secondary-ink)' }}>
-                    From (UTC+7)
-                  </label>
-                  <input
-                    id="audit-filter-from"
-                    type="date"
-                    className="admin-input"
-                    value={fromDate}
-                    onChange={(event) => updateParam('from', event.target.value)}
-                    aria-invalid={hasInvalidDateRange || undefined}
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <label htmlFor="audit-filter-to" className="admin-field-label" style={{ fontSize: '11.5px', color: 'var(--admin-secondary-ink)' }}>
-                    To (UTC+7)
-                  </label>
-                  <input
-                    id="audit-filter-to"
-                    type="date"
-                    className="admin-input"
-                    value={toDate}
-                    onChange={(event) => updateParam('to', event.target.value)}
-                    aria-invalid={hasInvalidDateRange || undefined}
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <label htmlFor="audit-filter-category" className="admin-field-label" style={{ fontSize: '11.5px', color: 'var(--admin-secondary-ink)' }}>
-                    Category
-                  </label>
-                  <select
-                    id="audit-filter-category"
-                    className="admin-select"
-                    value={categoryFilter}
-                    onChange={(event) => updateParam('category', event.target.value)}
-                  >
-                    <option value="ALL">All Categories</option>
-                    {AUDIT_CATEGORIES.map((category) => (
-                      <option key={category} value={category}>
-                        {category}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <label htmlFor="audit-filter-actor-role" className="admin-field-label" style={{ fontSize: '11.5px', color: 'var(--admin-secondary-ink)' }}>
-                    Actor Role
-                  </label>
-                  <select
-                    id="audit-filter-actor-role"
-                    className="admin-select"
-                    value={actorRoleFilter}
-                    onChange={(event) => updateParam('actorRole', event.target.value)}
-                  >
-                    {ACTOR_ROLES.map((role) => (
-                      <option key={role} value={role}>
-                        {role === 'ALL' ? 'All Roles' : role}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <label htmlFor="audit-filter-outcome" className="admin-field-label" style={{ fontSize: '11.5px', color: 'var(--admin-secondary-ink)' }}>
-                    Outcome
-                  </label>
-                  <select
-                    id="audit-filter-outcome"
-                    className="admin-select"
-                    value={outcomeFilter}
-                    onChange={(event) => updateParam('outcome', event.target.value)}
-                  >
-                    {OUTCOME_OPTIONS.map((outcome) => (
-                      <option key={outcome} value={outcome}>
-                        {outcome === 'ALL' ? 'All Outcomes' : outcome}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <label htmlFor="audit-filter-action" className="admin-field-label" style={{ fontSize: '11.5px', color: 'var(--admin-secondary-ink)' }}>
-                    Action
-                  </label>
-                  <select
-                    id="audit-filter-action"
-                    className="admin-select"
-                    value={actionFilter}
-                    onChange={(event) => updateParam('action', event.target.value)}
-                  >
-                    <option value="ALL">All Actions</option>
-                    {actionOptions.map((action) => (
-                      <option key={action} value={action}>
-                        {action}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: '10px',
-                  marginTop: '12px',
-                  paddingTop: '12px',
-                  borderTop: '1px solid var(--dash-line)',
-                }}
-              >
-                <div style={{ position: 'relative', flex: '1 1 280px', minWidth: 0 }}>
-                  <Search
-                    size={14}
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--admin-secondary-ink)',
-                      pointerEvents: 'none',
-                    }}
-                  />
+            <div className="admin-card admin-audit-toolbar">
+              <div className="admin-audit-toolbar-primary">
+                <div className="admin-audit-search">
+                  <Search size={14} aria-hidden="true" />
                   <label htmlFor="audit-filter-query" className="sr-only">
                     Search correlation ID, target ID, action, actor, or reason
                   </label>
@@ -803,7 +693,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                     id="audit-filter-query"
                     type="search"
                     className="admin-input"
-                    style={{ width: '100%', paddingLeft: '32px' }}
                     placeholder="Search correlationId, targetId, action, actor, or reason..."
                     value={queryFilter}
                     onChange={(event) => updateParam('q', event.target.value)}
@@ -819,57 +708,145 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                   <RotateCcw size={14} aria-hidden="true" />
                   Reset
                 </button>
+
+                <span className="admin-audit-result" aria-live="polite">
+                  {isLiveLoading ? (
+                    'Querying live audit trail…'
+                  ) : (
+                    <>
+                      Showing <strong>{displayedAuditLogs.length}</strong> of{' '}
+                      {(isDemoMode ? auditLogs.length : livePagination.totalElements).toLocaleString('en-US')} events
+                      {!isDemoMode && (
+                        <span className="admin-audit-result-detail">
+                          Page {livePagination.page + 1} of {totalLivePages}
+                          {liveAuditQuery.isFetching ? ' · Updating…' : ''}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <div className="admin-audit-facets">
+                <div className="admin-audit-facet">
+                  <label htmlFor="audit-filter-from" className="admin-field-label">
+                    From (UTC+7)
+                  </label>
+                  <input
+                    id="audit-filter-from"
+                    type="date"
+                    className="admin-input"
+                    value={fromDate}
+                    onChange={(event) => updateParam('from', event.target.value)}
+                    aria-invalid={hasInvalidDateRange || undefined}
+                  />
+                </div>
+
+                <div className="admin-audit-facet">
+                  <label htmlFor="audit-filter-to" className="admin-field-label">
+                    To (UTC+7)
+                  </label>
+                  <input
+                    id="audit-filter-to"
+                    type="date"
+                    className="admin-input"
+                    value={toDate}
+                    onChange={(event) => updateParam('to', event.target.value)}
+                    aria-invalid={hasInvalidDateRange || undefined}
+                  />
+                </div>
+
+                <div className="admin-audit-facet">
+                  <label htmlFor="audit-filter-category" className="admin-field-label">
+                    Category
+                  </label>
+                  <Select
+                    id="audit-filter-category"
+                    size="sm"
+                    value={categoryFilter}
+                    onValueChange={(value) => updateParam('category', value)}
+                  >
+                    <option value="ALL">All Categories</option>
+                    {AUDIT_CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="admin-audit-facet">
+                  <label htmlFor="audit-filter-actor-role" className="admin-field-label">
+                    Actor Role
+                  </label>
+                  <Select
+                    id="audit-filter-actor-role"
+                    size="sm"
+                    value={actorRoleFilter}
+                    onValueChange={(value) => updateParam('actorRole', value)}
+                  >
+                    {ACTOR_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {role === 'ALL' ? 'All Roles' : role}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="admin-audit-facet">
+                  <label htmlFor="audit-filter-outcome" className="admin-field-label">
+                    Outcome
+                  </label>
+                  <Select
+                    id="audit-filter-outcome"
+                    size="sm"
+                    value={outcomeFilter}
+                    onValueChange={(value) => updateParam('outcome', value)}
+                  >
+                    {OUTCOME_OPTIONS.map((outcome) => (
+                      <option key={outcome} value={outcome}>
+                        {outcome === 'ALL' ? 'All Outcomes' : outcome}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="admin-audit-facet">
+                  <label htmlFor="audit-filter-action" className="admin-field-label">
+                    Action
+                  </label>
+                  <Select
+                    id="audit-filter-action"
+                    size="sm"
+                    value={actionFilter}
+                    onValueChange={(value) => updateParam('action', value)}
+                  >
+                    <option value="ALL">All Actions</option>
+                    {actionOptions.map((action) => (
+                      <option key={action} value={action}>
+                        {action}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
 
               {hasInvalidDateRange && (
-                <p className="admin-field-error" role="alert" style={{ marginTop: '10px' }}>
+                <p className="admin-field-error" role="alert">
                   Start date (From) must be on or before end date (To).
                 </p>
               )}
 
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                  marginTop: '10px',
-                  fontSize: '12px',
-                  color: 'var(--admin-secondary-ink)',
-                }}
-              >
-                <span aria-live="polite">
-                  {isDemoMode ? (
-                    <>
-                      Showing <strong style={{ color: 'var(--dash-ink)' }}>{displayedAuditLogs.length}</strong> of{' '}
-                      {auditLogs.length} audit events
-                    </>
-                  ) : isLiveLoading ? (
-                    'Querying live audit trail…'
-                  ) : (
-                    <>
-                      Showing{' '}
-                      <strong style={{ color: 'var(--dash-ink)' }}>
-                        {displayedAuditLogs.length}
-                      </strong>{' '}
-                      of {livePagination.totalElements.toLocaleString('en-US')} audit events · Page{' '}
-                      {livePagination.page + 1} of {totalLivePages}
-                      {liveAuditQuery.isFetching ? ' · Updating…' : ''}
-                    </>
-                  )}
-                </span>
-
-                <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              {(classroomIdFilter.trim() || activeCorrelationMatch) && (
+                <div className="admin-audit-filter-chips">
                   {classroomIdFilter.trim() && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <span className="admin-audit-filter-chip">
                       <AdminStatusPill tone="sage" mono>
                         Classroom: {classroomIdFilter.trim()}
                       </AdminStatusPill>
                       <button
                         type="button"
                         className="admin-btn admin-btn-ghost"
-                        style={{ minHeight: '24px', padding: '2px 6px', fontSize: '11px' }}
                         onClick={() => updateParam('classroomId', '')}
                       >
                         <X size={12} aria-hidden="true" />
@@ -879,7 +856,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                   )}
 
                   {activeCorrelationMatch && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <span className="admin-audit-filter-chip">
                       <AdminStatusPill tone="ink" mono>
                         <Filter size={11} aria-hidden="true" />
                         Trace: {activeCorrelationMatch}
@@ -887,7 +864,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                       <button
                         type="button"
                         className="admin-btn admin-btn-ghost"
-                        style={{ minHeight: '24px', padding: '2px 6px', fontSize: '11px' }}
                         onClick={() => updateParam('q', '')}
                       >
                         <X size={12} aria-hidden="true" />
@@ -896,32 +872,13 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                     </span>
                   )}
                 </div>
-              </div>
+              )}
             </div>
 
-            {/* Editorial Ledger List */}
-            <div className="admin-card" style={{ padding: '12px 18px 18px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                  paddingBottom: '10px',
-                }}
-              >
-                <h2 className="admin-card-title" style={{ fontSize: '15px' }}>
-                  Audit Event Ledger
-                </h2>
-                <span
-                  style={{
-                    fontSize: '11.5px',
-                    color: 'var(--admin-secondary-ink)',
-                  }}
-                >
-                  Select an event to inspect state diff &amp; metadata · Click any correlation chip to isolate trace
-                </span>
+            <div className="admin-card admin-audit-ledger">
+              <div className="admin-audit-ledger-header">
+                <h2 className="admin-card-title">Audit Event Ledger</h2>
+                <span>Select an event to inspect it or use a correlation trace to filter the ledger.</span>
               </div>
 
               {isLiveLoading ? (
@@ -1017,158 +974,122 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                 </div>
               ) : (
                 <>
-                  <div className="role-ledger-list" role="list" aria-label="Security audit events">
-                    {displayedAuditLogs.map((entry) => {
-                      const entryCorrelationId = entry.correlationId.trim();
-                      const isActiveTrace =
-                        entryCorrelationId.length > 0 &&
-                        queryFilter.trim().toLowerCase() === entryCorrelationId.toLowerCase();
+                  <div
+                    className="admin-table-wrap admin-audit-table-wrap"
+                    role="region"
+                    aria-label="Audit Event Ledger"
+                    tabIndex={0}
+                  >
+                    <table className="admin-table admin-audit-table" aria-label="Security audit events">
+                      <thead>
+                        <tr>
+                          <th scope="col" className="admin-audit-time-col">Time (UTC+7)</th>
+                          <th scope="col">Event &amp; Reason</th>
+                          <th scope="col" className="admin-audit-target-col">Target</th>
+                          <th scope="col" className="admin-audit-actor-col">Actor</th>
+                          <th scope="col" className="admin-audit-outcome-col">Outcome &amp; Trace</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {displayedAuditLogs.map((entry) => {
+                          const [date, time] = formatUtcToVn(entry.createdAt).split(' ');
+                          const entryCorrelationId = entry.correlationId.trim();
+                          const isActiveTrace =
+                            entryCorrelationId.length > 0 &&
+                            queryFilter.trim().toLowerCase() === entryCorrelationId.toLowerCase();
+                          const actorName = entry.actorUsername && entry.actorUsername !== entry.actorId
+                            ? `@${entry.actorUsername}`
+                            : entry.actorId;
+                          const actorTone = entry.actorRole === 'ADMIN'
+                            ? 'ink'
+                            : entry.actorRole === 'TEACHER' ? 'amber' : 'neutral';
 
-                      return (
-                        <div
-                          key={entry.id}
-                          role="listitem"
-                          className="role-ledger-row"
-                          style={{ cursor: 'pointer', alignItems: 'flex-start' }}
-                          onClick={() => handleSelectEntry(entry)}
-                        >
-                          <div className="role-ledger-main">
-                            <div className="role-ledger-head" style={{ flexWrap: 'wrap', rowGap: '4px' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', minWidth: 0 }}>
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    handleSelectEntry(entry);
-                                  }}
-                                  style={{
-                                    border: 'none',
-                                    padding: 0,
-                                    background: 'transparent',
-                                    textAlign: 'left',
-                                    cursor: 'pointer',
-                                    font: 'inherit',
-                                  }}
-                                  aria-label={`Inspect ${entry.action} on ${entry.targetType} ${entry.targetId}`}
-                                >
-                                  <strong style={{ fontFamily: 'var(--admin-mono)', fontSize: '12.5px' }}>
-                                    {entry.action}
-                                  </strong>
-                                </button>
-                                <span className="role-ledger-tag">{entry.category}</span>
-                                <span
-                                  className="role-mono-code"
-                                  style={{ color: 'var(--admin-secondary-ink)', fontWeight: 500 }}
-                                >
-                                  {entry.targetType} / {entry.targetId}
-                                </span>
-                              </div>
-                              <time dateTime={entry.createdAt} title={`UTC: ${entry.createdAt}`}>
-                                {formatUtcToVn(entry.createdAt)}
-                              </time>
-                            </div>
-
-                            <p
-                              style={{
-                                margin: '5px 0 0',
-                                fontSize: '12.5px',
-                                color: entry.reason ? 'var(--dash-ink)' : 'var(--admin-secondary-ink)',
-                                lineHeight: 1.45,
-                              }}
+                          return (
+                            <tr
+                              key={entry.id}
+                              data-failed={entry.outcome !== 'SUCCESS'}
+                              data-selected={selectedEntry?.id === entry.id}
+                              onClick={() => handleSelectEntry(entry)}
                             >
-                              {entry.reason || 'No reason recorded.'}
-                            </p>
-
-                            <div className="role-ledger-meta">
-                              <span>
-                                Actor:{' '}
-                                {entry.actorUsername && entry.actorUsername !== entry.actorId ? (
-                                  <>
-                                    <strong style={{ color: 'var(--dash-ink)', fontWeight: 600 }}>
-                                      @{entry.actorUsername}
-                                    </strong>{' '}
-                                    <span className="role-mono-code" style={{ opacity: 0.78 }}>
-                                      ({entry.actorId})
-                                    </span>{' '}
-                                  </>
+                              <td>
+                                <time className="admin-audit-time" dateTime={entry.createdAt} title={`UTC: ${entry.createdAt}`}>
+                                  <span>{date}</span>
+                                  {time && <span className="admin-audit-time-clock">{time}</span>}
+                                </time>
+                              </td>
+                              <td>
+                                <div className="admin-audit-event-heading">
+                                  <button
+                                    type="button"
+                                    className="admin-audit-action-btn"
+                                    aria-label={`Inspect ${entry.action} on ${entry.targetType} ${entry.targetId}`}
+                                    aria-haspopup="dialog"
+                                    title={entry.action}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      handleSelectEntry(entry);
+                                    }}
+                                  >
+                                    {formatAuditActionLabel(entry.action)}
+                                  </button>
+                                  <AdminStatusPill tone={getAuditCategoryTone(entry.category)} className="admin-audit-cat" mono>
+                                    {entry.category}
+                                  </AdminStatusPill>
+                                </div>
+                                {entry.reason ? (
+                                  <p className="admin-audit-reason" title={entry.reason}>{entry.reason}</p>
                                 ) : (
-                                  <>
-                                    <span className="role-mono-code">{entry.actorId}</span>{' '}
-                                  </>
+                                  <p className="admin-audit-reason admin-audit-reason-empty">No reason recorded.</p>
                                 )}
-                                <span className="role-ledger-tag" data-emphasis={entry.actorRole === 'ADMIN' ? 'true' : undefined}>
-                                  {entry.actorRole}
-                                </span>
-                              </span>
-                              {entry.classroomId && (
-                                <span>
-                                  Classroom: <span className="role-mono-code">{entry.classroomId}</span>
-                                </span>
-                              )}
-                              {entry.clientIp && (
-                                <span>
-                                  IP: <span className="role-mono-code">{entry.clientIp}</span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              alignItems: 'flex-end',
-                              gap: '6px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <AdminStatusPill
-                              tone={entry.outcome === 'SUCCESS' ? 'sage' : 'crimson'}
-                              dot
-                              mono
-                            >
-                              {entry.outcome}
-                            </AdminStatusPill>
-
-                            {entryCorrelationId && (
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  handleFilterCorrelation(entryCorrelationId);
-                                }}
-                                aria-label={`Filter audit log by correlation trace ${entryCorrelationId}`}
-                                title={`Filter by trace ${entryCorrelationId}`}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '2px 7px',
-                                  borderRadius: '999px',
-                                  border: isActiveTrace
-                                    ? '1px solid var(--admin-sage)'
-                                    : '1px solid var(--dash-line)',
-                                  background: isActiveTrace
-                                    ? 'var(--admin-sage-surface)'
-                                    : 'var(--admin-paper)',
-                                  color: isActiveTrace
-                                    ? 'var(--admin-sage)'
-                                    : 'var(--admin-secondary-ink)',
-                                  fontFamily: 'var(--admin-mono)',
-                                  fontSize: '10px',
-                                  fontWeight: 600,
-                                  cursor: 'pointer',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                <Filter size={10} aria-hidden="true" />
-                                {entryCorrelationId}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                              </td>
+                              <td>
+                                <div className="admin-audit-target">
+                                  <span className="admin-audit-target-id" title={entry.targetId}>{entry.targetId}</span>
+                                  <span className="admin-audit-target-type">{formatAuditActionLabel(entry.targetType)}</span>
+                                </div>
+                              </td>
+                              <td>
+                                <div className="admin-audit-actor-heading">
+                                  <span className="admin-audit-actor-name" title={actorName}>{actorName}</span>
+                                  <AdminStatusPill tone={actorTone} mono>{entry.actorRole}</AdminStatusPill>
+                                </div>
+                                <div className="admin-audit-actor-meta">
+                                  {actorName !== entry.actorId && <span title={entry.actorId}>({entry.actorId})</span>}
+                                  {entry.clientIp && <span title={entry.clientIp}>IP {entry.clientIp}</span>}
+                                  {entry.classroomId && <span title={entry.classroomId}>Classroom {entry.classroomId}</span>}
+                                </div>
+                              </td>
+                              <td>
+                                <div className="admin-audit-outcome">
+                                  <div className="admin-audit-outcome-stack">
+                                    <AdminStatusPill tone={entry.outcome === 'SUCCESS' ? 'sage' : 'crimson'} dot mono>
+                                      {entry.outcome}
+                                    </AdminStatusPill>
+                                    {entryCorrelationId && (
+                                      <button
+                                        type="button"
+                                        className="admin-audit-trace-btn"
+                                        data-active={isActiveTrace}
+                                        aria-label={`Filter audit log by correlation trace ${entryCorrelationId}`}
+                                        title={`Filter by trace ${entryCorrelationId}`}
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          handleFilterCorrelation(entryCorrelationId);
+                                        }}
+                                      >
+                                        <Filter size={12} aria-hidden="true" />
+                                        <span>{entryCorrelationId}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                  <ChevronRight className="admin-audit-chevron" size={15} aria-hidden="true" />
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
 
                   {/* Live Server-Side Pagination Controls */}
@@ -1235,7 +1156,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
             id="panel-technical-logs"
             role="tabpanel"
             aria-labelledby="tab-technical-logs"
-            style={{ display: 'grid', gap: '16px' }}
+            className="admin-audit-panel"
           >
             <AdminPageHeader
               eyebrow="FR-AUD-002 · RUNTIME OBSERVABILITY"
@@ -1363,15 +1284,12 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                 <AdminKpiStrip items={technicalHealthKpis} columns={3} />
 
                 {/* Technical Log Filters */}
-                <div className="admin-card" style={{ padding: '16px 18px' }}>
-                  <div
-                    className="admin-toolbar"
-                    style={{ paddingBottom: 0, justifyContent: 'space-between', rowGap: '10px' }}
-                  >
+                <div className="admin-card admin-audit-toolbar">
+                  <div className="admin-audit-technical-toolbar">
                     <div
                       role="group"
                       aria-label="Filter technical logs by severity level"
-                      style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}
+                      className="admin-audit-severity"
                     >
                       {TECH_LEVELS.map((level) => {
                         const active = techLevel === level;
@@ -1389,7 +1307,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                             type="button"
                             aria-pressed={active}
                             className={`admin-btn ${active ? activeBtnClass : 'admin-btn-secondary'}`}
-                            style={{ minHeight: '30px', padding: '4px 10px', fontSize: '11.5px' }}
                             onClick={() => setTechLevel(level)}
                           >
                             {level}
@@ -1398,15 +1315,16 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                       })}
                     </div>
 
-                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', flex: '1 1 320px', justifyContent: 'flex-end' }}>
+                    <div className="admin-audit-technical-filters">
                       <label htmlFor="tech-module-filter" className="sr-only">
                         Filter by service module
                       </label>
-                      <select
+                      <Select
                         id="tech-module-filter"
-                        className="admin-select"
+                        size="sm"
+                        className="form-select-trigger--inline"
                         value={techModule}
-                        onChange={(event) => setTechModule(event.target.value)}
+                        onValueChange={(value) => setTechModule(value)}
                       >
                         <option value="ALL">All Modules</option>
                         {techModules.map((mod) => (
@@ -1414,21 +1332,10 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                             {mod}
                           </option>
                         ))}
-                      </select>
+                      </Select>
 
-                      <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: '340px', minWidth: '180px' }}>
-                        <Search
-                          size={14}
-                          aria-hidden="true"
-                          style={{
-                            position: 'absolute',
-                            left: '10px',
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            color: 'var(--admin-secondary-ink)',
-                            pointerEvents: 'none',
-                          }}
-                        />
+                      <div className="admin-audit-search">
+                        <Search size={14} aria-hidden="true" />
                         <label htmlFor="tech-log-search" className="sr-only">
                           Search by request ID or message
                         </label>
@@ -1436,7 +1343,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                           id="tech-log-search"
                           type="search"
                           className="admin-input"
-                          style={{ width: '100%', paddingLeft: '32px' }}
                           placeholder="Search requestId or message..."
                           value={techQuery}
                           onChange={(event) => setTechQuery(event.target.value)}
@@ -1461,25 +1367,10 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                   </div>
                 </div>
 
-                {/* Monospace Technical Log Table */}
-                <div className="admin-card" style={{ padding: '14px 18px 18px' }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: '12px',
-                      gap: '8px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <h2 className="admin-card-title" style={{ fontSize: '15px' }}>
-                      Runtime Stream
-                    </h2>
-                    <span
-                      aria-live="polite"
-                      style={{ fontSize: '12px', color: 'var(--admin-secondary-ink)' }}
-                    >
+                <div className="admin-card admin-audit-ledger">
+                  <div className="admin-audit-ledger-header">
+                    <h2 className="admin-card-title">Runtime Stream</h2>
+                    <span aria-live="polite">
                       {filteredTechnicalLogs.length} of {technicalLogs.length} entries
                     </span>
                   </div>
@@ -1492,7 +1383,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                     </div>
                   ) : (
                     <div className="admin-table-wrap">
-                      <table className="admin-table">
+                      <table className="admin-table admin-audit-technical-table" aria-label="Technical log events">
                         <thead>
                           <tr>
                             <th scope="col">Timestamp (UTC+7)</th>
@@ -1505,14 +1396,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                         <tbody>
                           {filteredTechnicalLogs.map((log) => (
                             <tr key={log.id}>
-                              <td
-                                style={{
-                                  fontFamily: 'var(--admin-mono)',
-                                  fontSize: '11.5px',
-                                  whiteSpace: 'nowrap',
-                                  color: 'var(--admin-secondary-ink)',
-                                }}
-                              >
+                              <td className="admin-audit-runtime-meta">
                                 <time dateTime={log.createdAt} title={`UTC: ${log.createdAt}`}>
                                   {formatUtcToVn(log.createdAt)}
                                 </time>
@@ -1522,36 +1406,9 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                                   {log.level}
                                 </AdminStatusPill>
                               </td>
-                              <td
-                                style={{
-                                  fontFamily: 'var(--admin-mono)',
-                                  fontSize: '11.5px',
-                                  fontWeight: 600,
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {log.module}
-                              </td>
-                              <td
-                                style={{
-                                  fontFamily: 'var(--admin-mono)',
-                                  fontSize: '12px',
-                                  lineHeight: 1.5,
-                                  color: 'var(--dash-ink)',
-                                }}
-                              >
-                                {log.message}
-                              </td>
-                              <td
-                                style={{
-                                  fontFamily: 'var(--admin-mono)',
-                                  fontSize: '11.5px',
-                                  whiteSpace: 'nowrap',
-                                  color: 'var(--admin-secondary-ink)',
-                                }}
-                              >
-                                {log.requestId}
-                              </td>
+                              <td className="admin-audit-runtime-module">{log.module}</td>
+                              <td className="admin-audit-runtime-message">{log.message}</td>
+                              <td className="admin-audit-runtime-meta">{log.requestId}</td>
                             </tr>
                           ))}
                         </tbody>

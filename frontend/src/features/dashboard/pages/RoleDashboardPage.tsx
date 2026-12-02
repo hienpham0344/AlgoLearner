@@ -14,6 +14,7 @@ import {
   type AdminDashboardResponse,
   type TeacherDashboardResponse,
 } from '../api/dashboardApi';
+import { resolveAdminActivityHref, resolveAdminAuditEventHref } from '../adminDashboardNavigation';
 import { InteractiveCourseBackground } from '../components/InteractiveCourseBackground';
 import { readStoredClassrooms, readStoredPersona } from '@/features/classroom/mock/useClassroomStore';
 import { getClassroomLessonSummary } from '@/features/classroom/lessons/mock/lessonMockStore';
@@ -722,19 +723,22 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
             {pending ? <PendingLedgerRow /> : recentActivities.length ? (
               <div className="role-ledger-list" role="list">
                 {recentActivities.map(item => (
-                  <div className="role-ledger-row" key={item.eventId} role="listitem">
-                    <div className="role-ledger-main">
-                      <div className="role-ledger-head">
-                        <strong>{item.summary}</strong>
-                        <time dateTime={item.occurredAt}>
-                          {formatRelativeTimestamp(item.occurredAt)}
-                        </time>
+                  <div key={item.eventId} role="listitem">
+                    <Link className="role-ledger-row role-ledger-row-link" to={resolveAdminActivityHref(item)}>
+                      <div className="role-ledger-main">
+                        <div className="role-ledger-head">
+                          <strong>{item.summary}</strong>
+                          <time dateTime={item.occurredAt}>
+                            {formatRelativeTimestamp(item.occurredAt)}
+                          </time>
+                        </div>
+                        <p className="role-ledger-meta">
+                          <span className="role-mono-code">{item.sourceModule}</span>
+                          <span className="role-mono-code">{item.action}</span>
+                        </p>
                       </div>
-                      <p className="role-ledger-meta">
-                        <span className="role-mono-code">{item.sourceModule}</span>
-                        <span className="role-mono-code">{item.action}</span>
-                      </p>
-                    </div>
+                      <ArrowRight className="role-ledger-arrow" size={14} aria-hidden="true" />
+                    </Link>
                   </div>
                 ))}
               </div>
@@ -763,21 +767,24 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
             {pending ? <PendingLedgerRow /> : importantAuditEvents.length ? (
               <div className="role-ledger-list" role="list">
                 {importantAuditEvents.map(item => (
-                  <div className="role-ledger-row" key={item.auditId} role="listitem">
-                    <div className="role-ledger-main">
-                      <div className="role-ledger-head">
-                        <strong>{formatAuditAction(item.action)}</strong>
-                        <span className="role-ledger-tag" data-emphasis={item.outcome === 'SUCCESS'}>
-                          {item.outcome}
-                        </span>
+                  <div key={item.auditId} role="listitem">
+                    <Link className="role-ledger-row role-ledger-row-link" to={resolveAdminAuditEventHref(item)}>
+                      <div className="role-ledger-main">
+                        <div className="role-ledger-head">
+                          <strong>{formatAuditAction(item.action)}</strong>
+                          <span className="role-ledger-tag" data-emphasis={item.outcome === 'SUCCESS'}>
+                            {item.outcome}
+                          </span>
+                        </div>
+                        <p className="role-ledger-meta">
+                          <span className="role-mono-code">{item.action}</span>
+                          <time dateTime={item.occurredAt}>
+                            {formatRelativeTimestamp(item.occurredAt)}
+                          </time>
+                        </p>
                       </div>
-                      <p className="role-ledger-meta">
-                        <span className="role-mono-code">{item.action}</span>
-                        <time dateTime={item.occurredAt}>
-                          {formatRelativeTimestamp(item.occurredAt)}
-                        </time>
-                      </p>
-                    </div>
+                      <ArrowRight className="role-ledger-arrow" size={14} aria-hidden="true" />
+                    </Link>
                   </div>
                 ))}
               </div>
