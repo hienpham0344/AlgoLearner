@@ -273,13 +273,21 @@ test('demo inspect validates and saves testcase weights, and lists read-only pra
   const doc = ui.document;
   const dialog = () => doc.querySelector('[role="dialog"]');
   try {
+    const cards = doc.querySelectorAll('button.admin-inspect-assignment-card');
+    assert.ok(cards.length >= 2);
+    assert.ok(cards[0].querySelector('span.admin-inspect-assignment-meta'));
     await ui.click(button(doc, 'Edit Weights'));
     assert.equal(button(dialog(), 'Save weights').disabled, true);
-    const weight = dialog().querySelector('input[type="number"]');
+    const weightInputs = [...dialog().querySelectorAll('input[type="number"]')];
+    const weight = weightInputs[0];
     await ui.fill(weight, '-3');
     await ui.fill(dialog().querySelector('textarea'), 'Correct BFS testcase weights');
     assert.equal(button(dialog(), 'Save weights').disabled, true);
-    await ui.fill(weight, '3');
+    for (const input of weightInputs) await ui.fill(input, '0');
+    assert.equal(button(dialog(), 'Save weights').disabled, true);
+    await ui.fill(weightInputs[0], '3');
+    await ui.fill(weightInputs[1], '2');
+    await ui.fill(weightInputs[2], '2');
     await ui.click(button(dialog(), 'Save weights'));
     assert.match(doc.querySelector('[role="status"]').textContent, /weights updated/i);
     assert.match(doc.body.textContent, /TC #13.*Total7/);

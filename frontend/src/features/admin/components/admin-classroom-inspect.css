@@ -1,0 +1,26 @@
+/* Override .classroom-workspace button inline-flex/nowrap rules for stacked assignment selector cards */
+.classroom-workspace button.admin-inspect-assignment-card {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  white-space: normal !important;
+  text-align: left !important;
+  min-width: 0;
+}
+
+.classroom-workspace button.admin-inspect-assignment-card > span {
+  display: block !important;
+  white-space: normal !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  overflow-wrap: anywhere;
+}
+
+.classroom-workspace button.admin-inspect-assignment-card > span.admin-inspect-assignment-meta {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+}

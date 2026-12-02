@@ -16,6 +16,7 @@ import {
 import { adminAuditKeys } from '../api/adminAuditApi';
 import { formatUtcToVn } from '../utils/adminFormatters';
 import { AdminSlideDrawer, AdminStatusPill } from './AdminEditorialPrimitives';
+import './admin-classroom-inspect.css';
 
 export interface AdminClassroomInspectPanelProps {
   mode: 'backend' | 'demo';
@@ -183,9 +184,9 @@ function InspectWorkspace({ mode, classroomId, classroomStatus, classroomName }:
           <ul className="space-y-2" aria-label="Classroom assignments">
             {assignments.map(item => <li key={item.assignmentId}>
               <button type="button" aria-pressed={assignmentId === item.assignmentId} onClick={() => setSelection(item.assignmentId)}
-                className="w-full rounded-lg border border-slate-200 p-3 text-left text-sm hover:bg-slate-50 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50">
+                className="admin-inspect-assignment-card w-full rounded-lg border border-slate-200 p-3 text-left text-sm hover:bg-slate-50 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50">
                 <span className="block font-bold">{item.title}</span>
-                <span className="mt-1 flex flex-wrap items-center gap-2 text-xs"><span>{item.type}</span><Status value={item.status} /></span>
+                <span className="admin-inspect-assignment-meta mt-1 flex flex-wrap items-center gap-2 text-xs"><span>{item.type}</span><Status value={item.status} /></span>
                 <span className="mt-2 block text-xs text-slate-700">Deadline {formatUtcToVn(item.deadline)}</span>
                 <span className="block text-xs text-slate-700">{item.submittedAttemptCount} submitted · {item.gradedAttemptCount} graded · {getCodeQuestions(item).length} code questions</span>
               </button>
@@ -367,8 +368,9 @@ function JudgeOperationDrawer({ operation, assignment, archived, pending, error,
   const reasonId = useId();
   const trimmed = reason.trim();
   const weights = values.map(Number);
+  const weightSum = weights.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
   const validWeights = !question || (values.length > 0 && values.every((value, index) =>
-    value.trim() !== '' && Number.isFinite(weights[index]) && weights[index] >= 0));
+    value.trim() !== '' && Number.isFinite(weights[index]) && weights[index] >= 0) && weightSum > 0);
   const disabled = archived || pending || !trimmed || trimmed.length > 500 || !validWeights;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -386,7 +388,7 @@ function JudgeOperationDrawer({ operation, assignment, archived, pending, error,
     <form id={formId} onSubmit={submit} className="space-y-4">
       {question ? <fieldset className="space-y-2">
         <legend className="text-sm font-semibold">Per-testcase weights</legend>
-        <p className="text-sm text-slate-700">Use finite numbers greater than or equal to zero.</p>
+        <p className="text-sm text-slate-700">Use finite numbers greater than or equal to zero with a positive total sum.</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {values.map((value, index) => <label key={index} className="block text-sm font-semibold">TC #{index + 1}
             <input type="number" required min={0} step="any" className="admin-input mt-1 w-full"

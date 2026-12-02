@@ -156,6 +156,7 @@ export function ClassroomHeaderActions({ model, showPreviewExit = true, teacherD
       await task();
       if (active.current) {
         setEditOpen(false);
+        setTransferOpen(false);
         setNotice(success);
       }
     } catch (failure) {
@@ -260,11 +261,12 @@ export function ClassroomHeaderActions({ model, showPreviewExit = true, teacherD
       {!demo && teacherDirectory?.isError && <p role="alert" className="mt-2 text-sm text-rose-800">
         Unable to load teacher accounts. <button type="button" className="underline" onClick={() => void teacherDirectory.refetch()}>Retry</button>
       </p>}
-      {error && !confirmation && !editOpen && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}
+      {error && !confirmation && !editOpen && !transferOpen && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}
       {typeof document !== 'undefined' && (modal || transferOpen) && createPortal(<>
         {transferOpen && <div ref={transferRef}>
           <TransferOwnershipModal isOpen classroom={transferClassroom} teachers={teachers}
-            onClose={() => setTransferOpen(false)} onTransfer={transferOwner} />
+            onClose={() => { if (!busy.current) { setTransferOpen(false); setError(''); } }} onTransfer={transferOwner} />
+          {error && <p role="alert" className="fixed bottom-4 right-4 z-[60] max-w-md rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 shadow-lg">{error}</p>}
         </div>}
         {modal}
       </>, document.body)}

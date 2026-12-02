@@ -620,20 +620,34 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
 
 
 function BackendAdminOverview({ classId, activeMembersCount }: { classId: string; activeMembersCount?: number }) {
-  const params = { classroomId: classId, page: 0, size: 5 };
+  const byClassroomParams = { classroomId: classId, page: 0, size: 5 };
+  const byTargetParams = { q: classId, page: 0, size: 5 };
   const trail = useQuery({
-    queryKey: adminAuditKeys.list(params),
-    queryFn: ({ signal }) => adminAuditApi.list(params, signal),
+    queryKey: [...adminAuditKeys.all, 'classroom-overview', classId] as const,
+    queryFn: async ({ signal }) => {
+      const [byClassroom, byTarget] = await Promise.all([
+        adminAuditApi.list(byClassroomParams, signal),
+        adminAuditApi.list(byTargetParams, signal),
+      ]);
+      const seen = new Map<string, typeof byClassroom.items[number]>();
+      for (const entry of [...byClassroom.items, ...byTarget.items]) {
+        const matchesClassroom = entry.classroomId === classId || entry.targetId === classId;
+        if (matchesClassroom && !seen.has(entry.id)) seen.set(entry.id, entry);
+      }
+      return Array.from(seen.values())
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 5);
+    },
     retry: false,
   });
 
   return <div className="classroom-content-reveal space-y-4">
     <ClassroomPolicyOverview canHardDelete={(activeMembersCount ?? 0) > 0 ? false : undefined} />
     <RecentClassroomAuditTrail
-      href={`/admin/audit-logs?classroomId=${encodeURIComponent(classId)}`}
+      href={`/admin/audit-logs?q=${encodeURIComponent(classId)}`}
       loading={trail.isPending}
       onRetry={trail.isError ? () => void trail.refetch() : undefined}
-      entries={(trail.data?.items ?? []).map(entry => ({
+      entries={(trail.data ?? []).map(entry => ({
         id: entry.id,
         action: entry.action,
         actor: `${entry.actorUsername || entry.actorId || 'System'}${entry.actorRole ? ` (${entry.actorRole})` : ''}`,
