@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, Check, CheckCircle2, Code2, Copy, FileCode, Plus } from 'lucide-react';
+import { Award, BarChart3, Check, CheckCircle2, Code2, Copy, FileCode, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { Lesson } from '../lessons/types';
 import type { ClassroomAnnouncement, JoinMode } from '../types';
@@ -98,6 +98,7 @@ export function ClassroomTeacherOverview({
               <Link to={moduleHref('quizzes')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center shrink-0"><CheckCircle2 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Quizzes &amp; Review Queue</strong><span className="text-[11px] text-slate-600 block truncate">Timed quizzes &amp; manual feedback</span></div></div></Link>
               <Link to={moduleHref('practice')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-900 flex items-center justify-center shrink-0"><Code2 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Class Practice</strong><span className="text-[11px] text-slate-600 block truncate">Ungraded coding exercises &amp; judge</span></div></div></Link>
               <Link to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/gradebook`} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-900 flex items-center justify-center shrink-0"><Award size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Gradebook</strong><span className="text-[11px] text-slate-600 block truncate">Class grades, weights &amp; submissions</span></div></div></Link>
+              <Link to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/reports`} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-orange-100 text-[#d64527] flex items-center justify-center shrink-0"><BarChart3 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Reports &amp; Export</strong><span className="text-[11px] text-slate-600 block truncate">Analytics, charts &amp; CSV/Excel export</span></div></div></Link>
             </div>
           </div>
         </div>

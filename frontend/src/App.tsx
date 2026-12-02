@@ -64,6 +64,8 @@ const StudentQuizResultPage = lazy(() => import('@/features/classroom/quizzes/pa
 const TeacherPracticeLibraryPage = lazy(loadTeacherPracticeLibraryPage);
 const TeacherPracticeDetailPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeDetailPage })));
 const TeacherPracticeEditorPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeEditorPage })));
+const TeacherReportsPage = lazy(() => import('@/features/reports').then(m => ({ default: m.TeacherReportsPage })));
+const AdminReportsPage = lazy(() => import('@/features/reports').then(m => ({ default: m.AdminReportsPage })));
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
@@ -153,6 +155,7 @@ export const App: React.FC = () => {
         <Route path="assignments" element={<TeacherAssignmentsPage />} />
         <Route path="quizzes" element={<TeacherQuizzesPage />} />
         <Route path="practice" element={<TeacherPracticeLibraryPage />} />
+        <Route path="reports" element={<TeacherReportsPage />} />
       </Route>
 
       <Route
@@ -198,6 +201,7 @@ export const App: React.FC = () => {
       <Route path="/teacher/classrooms/:id/quizzes/:quizId/edit" element={<ClassroomSourceRoute role="TEACHER" detail><TeacherQuizEditPage /></ClassroomSourceRoute>} />
       <Route path="/teacher/classrooms/:id/quizzes/:quizId/results" element={<ClassroomSourceRoute role="TEACHER" detail><TeacherQuizResultsPage /></ClassroomSourceRoute>} />
       <Route path="/teacher/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherGradebookPage /></ProtectedRoute>} />
+      <Route path="/admin/reports" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminReportsPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId" element={<ClassroomSourceRoute role="STUDENT" detail><StudentQuizDetailPage /></ClassroomSourceRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/attempt" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentQuizAttemptPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/quizzes/:quizId/result" element={<ClassroomSourceRoute role="STUDENT" detail><StudentQuizResultPage /></ClassroomSourceRoute>} />

@@ -45,6 +45,7 @@ export function getWorkspaceNavItems(
       { label: 'System log', href: '/admin/system-logs', iconKey: 'logs', isCurrent: pathname === '/admin/system-logs' },
       { label: 'Security audit', href: '/admin/security-audit', iconKey: 'audit', isCurrent: pathname === '/admin/security-audit' },
       { label: 'Moderation', href: '/admin/accounts', iconKey: 'moderation', isCurrent: pathname === '/admin/accounts' },
+      { label: 'Reports', href: '/admin/reports', iconKey: 'logs', isCurrent: pathname === '/admin/reports' },
     ];
   }
 
