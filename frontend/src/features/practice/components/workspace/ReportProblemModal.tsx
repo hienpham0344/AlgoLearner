@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { AlertCircle, CheckCircle2, Flag, ImagePlus, Trash2, X } from 'lucide-react';
+import { Select } from '@/components/ui/Select';
 import type { ApiErrorResponse } from '@/types/api';
 import { classifyPracticeError, publicPracticeApi } from '../../api/practiceApi';
 import type { ProblemReportReason } from '../../types';
@@ -69,7 +70,7 @@ export const ReportProblemModal: React.FC<ReportProblemModalProps> = ({
   const [submittedReportId, setSubmittedReportId] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const reasonSelectRef = useRef<HTMLSelectElement | null>(null);
+  const reasonSelectRef = useRef<HTMLButtonElement | null>(null);
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -280,13 +281,14 @@ export const ReportProblemModal: React.FC<ReportProblemModalProps> = ({
           <form onSubmit={handleSubmit} className="practice-report-modal-body" noValidate>
             <div className="practice-report-field">
               <label htmlFor="report-problem-reason">Reason</label>
-              <select
-                ref={reasonSelectRef}
+              <Select
+                triggerRef={reasonSelectRef}
                 id="report-problem-reason"
+                size="sm"
                 aria-label="Report reason"
                 value={reason}
-                onChange={event => {
-                  setReason(event.target.value as ProblemReportReason);
+                onValueChange={value => {
+                  setReason(value as ProblemReportReason);
                   setSubmitError(null);
                 }}
                 disabled={reportMutation.isPending}
@@ -296,7 +298,7 @@ export const ReportProblemModal: React.FC<ReportProblemModalProps> = ({
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="practice-report-field">

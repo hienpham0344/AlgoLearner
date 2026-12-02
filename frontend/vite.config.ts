@@ -34,6 +34,15 @@ export default defineConfig(({ mode }) => ({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  optimizeDeps: {
+    // Prepare the lazy editor dependencies before the first workspace visit in dev.
+    include: [
+      '@monaco-editor/react',
+      'monaco-editor/editor/editor.api.js',
+      'monaco-editor/languages/definitions/java/register.js',
+      'monaco-editor/languages/definitions/python/register.js',
+    ],
+  },
   build: {
     rollupOptions: {
       output: {

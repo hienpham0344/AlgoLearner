@@ -131,6 +131,29 @@ test('public catalog filters, saved bookmarks, editorial tab, and report problem
   );
   await page.getByRole('button', { name: 'Remove problem from saved list' }).click();
 
+  // Keep report state local to this test when Playwright reuses the demo server.
+  let reportOpen = false;
+  await page.route('**/api/v1/problems/pub-interval-merge/reports', async route => {
+    if (reportOpen) {
+      await route.fulfill({
+        status: 409,
+        json: {
+          success: false,
+          errorCode: 'REPORT_ALREADY_OPEN',
+          message: 'You already have an open report for this problem.',
+          timestamp: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    reportOpen = true;
+    await route.fulfill({
+      status: 201,
+      json: { success: true, data: 'rep-public-catalog-test', timestamp: new Date().toISOString() },
+    });
+  });
+
   // Workspace Report Problem Modal: validation, success, 409, and 429
   await page.getByRole('button', { name: 'Report problem' }).click();
   const dialog = page.getByRole('dialog', { name: 'Report problem' });
@@ -141,9 +164,14 @@ test('public catalog filters, saved bookmarks, editorial tab, and report problem
   await expect(dialog.getByRole('alert')).toContainText(/Please describe the issue/i);
 
   // Successful report submission
-  await dialog.getByLabel('Report reason').selectOption('INCORRECT_DESCRIPTION');
+  await dialog.getByRole('combobox', { name: 'Report reason' }).click();
+  await page.getByRole('option', { name: 'Incorrect description' }).click();
   await dialog.getByLabel('Report description').fill('Boundary condition for single-element interval is ambiguous.');
+  const reportRequest = page.waitForRequest(request =>
+    request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/problems/pub-interval-merge/reports',
+  );
   await dialog.getByRole('button', { name: 'Submit report' }).click();
+  expect((await reportRequest).postDataJSON()).toMatchObject({ reason: 'INCORRECT_DESCRIPTION' });
   await expect(dialog.getByText('Report submitted')).toBeVisible();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toHaveCount(0);
