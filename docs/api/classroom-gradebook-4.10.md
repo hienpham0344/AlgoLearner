@@ -16,10 +16,10 @@ Base path `/api/v1/classrooms/{classId}/gradebook`. Các mốc thời gian dùng
 
 | Method | Path | Payload hoặc kết quả |
 |---|---|---|
-| GET | base path | `PageResponse<TeacherGradebookRow>` với danh tính Student, các ô điểm và Overall |
+| GET | base path | `PageResponse<TeacherGradebookRow>` với danh tính Student, các ô điểm và Overall. Query `search` tùy chọn tìm một phần username trong toàn bộ roster ACTIVE, không phân biệt hoa/thường; `page`/`size` áp dụng sau khi lọc. Ký tự `%` và `_` trong từ khóa được hiểu là ký tự thường. |
 | GET | `/summary` | Số Student, item, ô graded/completed, lượt nộp, lượt trễ và trung bình Current |
 | GET | `/students/{studentId}` | `TeacherGradebookRow` của Student trong lớp |
-| GET | `/items/{itemId}/submissions?sourceType=ASSIGNMENT\|QUIZ` | Trang attempt đã nộp với `submittedAt`, `late`, `status` và `answers` gồm code, essay, file hoặc tùy chọn nếu có |
+| GET | `/items/{itemId}/submissions?sourceType=ASSIGNMENT\|QUIZ` | Trang attempt đã nộp với `submittedAt`, `late`, `status` và `answers` gồm code, essay, file hoặc tùy chọn nếu có. Query `studentId` tùy chọn chỉ lấy attempt của Student ACTIVE trong lớp; Student ngoài lớp trả 403. |
 | GET | `/scheme` | Scheme active, revision và gradebook version. Mode và revision là null khi chưa áp dụng |
 | POST | `/scheme-preview` | `{"items":[{"sourceType":"QUIZ","sourceId":"<UUID>"}]}` trả danh sách item với trọng số chia đều |
 | PUT | `/scheme` | `mode`, `expectedVersion`, `items`, `reason`. Mỗi item có `sourceType`, `sourceId`, `weight`, `required` |

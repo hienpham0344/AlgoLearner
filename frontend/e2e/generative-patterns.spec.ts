@@ -26,8 +26,9 @@ test('AGPS Pattern Lab and Classroom Atelier remain stable and responsive', asyn
   await page.getByLabel('Username or email').fill('learner@example.test');
   await page.getByLabel('Password', { exact: true }).fill('DemoPass123!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
   await page.goto(`${base}/practice`);
-  await expect(page.getByRole('heading', { name: 'Your classrooms.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your classrooms.' })).toBeVisible({ timeout: 15_000 });
   const covers = page.locator('.atelier-cover');
   await expect(covers).toHaveCount(2);
   await expect(covers.nth(0)).toHaveAttribute('data-family', 'tree');

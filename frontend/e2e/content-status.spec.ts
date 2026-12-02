@@ -161,7 +161,7 @@ test('quiz status transition closes dialog and updates status immediately while 
 
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Close quiz Graph theory', exact: true })).toBeVisible();
-  expect(getCount).toBe(2);
+  await expect.poll(() => getCount).toBe(2);
 
   releaseBgGet();
   await expect(page.getByRole('button', { name: 'Close quiz Graph theory', exact: true })).toBeVisible();

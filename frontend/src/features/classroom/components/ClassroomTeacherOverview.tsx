@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, CheckCircle2, Copy, FileCode, Plus } from 'lucide-react';
+import { Award, Check, CheckCircle2, Copy, FileCode, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { Lesson } from '../lessons/types';
 import type { ClassroomAnnouncement, JoinMode } from '../types';
@@ -96,6 +96,7 @@ export function ClassroomTeacherOverview({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Link to={moduleHref('assignments')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0"><FileCode size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Assignments &amp; Code Judge</strong><span className="text-[11px] text-slate-600 block truncate">Automated test suite &amp; grading</span></div></div></Link>
               <Link to={moduleHref('quizzes')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center shrink-0"><CheckCircle2 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Quizzes &amp; Review Queue</strong><span className="text-[11px] text-slate-600 block truncate">Timed quizzes &amp; manual feedback</span></div></div></Link>
+              <Link to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/gradebook`} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-900 flex items-center justify-center shrink-0"><Award size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Gradebook</strong><span className="text-[11px] text-slate-600 block truncate">Class grades, weights &amp; submissions</span></div></div></Link>
             </div>
           </div>
         </div>
