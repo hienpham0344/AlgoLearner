@@ -21,17 +21,21 @@ export interface AdminComboChartProps {
   onActiveIndexChange: (index: number | null) => void;
 }
 
-function niceUpperBound(maxVal: number, isPercent = false): number {
+function niceUpperBound(maxVal: number, isPercent = false, headroomFactor = 1.1): number {
   if (isPercent) return 100;
-  if (maxVal <= 0) return 10;
-  const rawStep = maxVal / 3;
+  if (maxVal <= 0) return 12;
+  const padded = maxVal * headroomFactor;
+  const rawStep = padded / 4;
   const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
   const residual = rawStep / magnitude;
   let niceStep = magnitude;
-  if (residual > 5) niceStep = 10 * magnitude;
-  else if (residual > 2) niceStep = 5 * magnitude;
+  if (residual > 8) niceStep = 10 * magnitude;
+  else if (residual > 5) niceStep = 8 * magnitude;
+  else if (residual > 4) niceStep = 5 * magnitude;
+  else if (residual > 2.5) niceStep = 4 * magnitude;
+  else if (residual > 2) niceStep = 2.5 * magnitude;
   else if (residual > 1) niceStep = 2 * magnitude;
-  return Math.max(3, Math.ceil(maxVal / niceStep) * niceStep);
+  return Math.max(4, Math.ceil(padded / niceStep) * niceStep);
 }
 
 function formatAxisTick(value: number, suffix = ''): string {
@@ -82,20 +86,20 @@ export function AdminComboChart({
 
   const hasLineData = points.some((pt) => pt.lineValue !== null && Number.isFinite(pt.lineValue));
   const rawMaxBar = Math.max(1, ...points.map((pt) => pt.barValue));
-  const maxBar = niceUpperBound(rawMaxBar, barSuffix === '%');
+  const maxBar = niceUpperBound(rawMaxBar, barSuffix === '%', hasLineData ? 1.55 : 1.15);
 
   const lineValues = points
     .map((pt) => pt.lineValue)
     .filter((v): v is number => v !== null && Number.isFinite(v));
   const rawMaxLine = lineValues.length ? Math.max(1, ...lineValues) : 10;
-  const maxLine = niceUpperBound(rawMaxLine, lineSuffix === '%');
+  const maxLine = niceUpperBound(rawMaxLine, lineSuffix === '%', 1.08);
 
   // SVG coordinate system (fixed aspect ratio prevents oval dot distortion)
   const SVG_W = 680;
-  const SVG_H = 236;
+  const SVG_H = 248;
   const PAD_L = 48;
   const PAD_R = hasLineData ? 52 : 18;
-  const PAD_T = 22;
+  const PAD_T = 28;
   const PAD_B = 34;
   const PLOT_W = SVG_W - PAD_L - PAD_R;
   const PLOT_H = SVG_H - PAD_T - PAD_B;
@@ -130,7 +134,7 @@ export function AdminComboChart({
   const highlighted = coords[highlightedIndex];
   const isPinnedOrHovered = displayIndex !== null;
 
-  const tickFractions = [0, 1 / 3, 2 / 3, 1];
+  const tickFractions = [0, 0.25, 0.5, 0.75, 1];
 
   return (
     <div
@@ -426,29 +430,31 @@ export function AdminComboChart({
                       lineSuffix === '%'
                         ? `${pt.lineValue.toLocaleString('en-US')}%`
                         : pt.lineValue.toLocaleString('en-US');
-                    const badgeW = Math.max(40, compactLabel.length * 6.6 + 14);
+                    const badgeW = Math.max(40, compactLabel.length * 6.8 + 16);
                     const badgeX = Math.max(
                       PAD_L,
                       Math.min(SVG_W - PAD_R - badgeW, pt.cx - badgeW / 2),
                     );
-                    const badgeY = Math.max(2, pt.lineY - 23);
+                    const badgeY = Math.max(2, pt.lineY - 26);
                     return (
                       <g>
                         <rect
                           x={badgeX}
                           y={badgeY}
                           width={badgeW}
-                          height={16}
-                          rx={4}
-                          fill="#315641"
+                          height={18}
+                          rx={5}
+                          fill="#ffffff"
+                          stroke="#315641"
+                          strokeWidth={1.35}
                         />
                         <text
                           x={badgeX + badgeW / 2}
-                          y={badgeY + 11.5}
+                          y={badgeY + 12.5}
                           textAnchor="middle"
-                          fill="#ffffff"
-                          fontSize="9.5"
-                          fontWeight={600}
+                          fill="#244231"
+                          fontSize="10"
+                          fontWeight={700}
                           fontFamily="JetBrains Mono, monospace"
                         >
                           {compactLabel}
