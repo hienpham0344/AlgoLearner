@@ -13,13 +13,17 @@ import { gradebookApi, gradebookError } from '../api/gradebookApi';
 import { gradebookKeys } from '../api/gradebookKeys';
 import { formatPercentage, gradeItemKey } from '../gradebookUtils';
 import { DEFAULT_COLUMNS, readColumnVisibility, type ColumnVisibility, type GradebookSelection, type GradebookView, type OptionalColumn } from '../workspaceModel';
-import type { GradeItemOption, GradeSourceType } from '../types';
+import type { GradeItemOption, GradeSourceType, UnifiedOverrideTarget } from '../types';
+import { GradebookGovernanceControls } from './GradebookGovernanceControls';
+import { GradebookHistoryDrawer } from './GradebookHistoryDrawer';
 import { GradebookInspector } from './GradebookInspector';
 import { GradebookPopover } from './GradebookPopover';
 import { GradebookMobileList, AcademicLedgerTable, PerformanceMatrix } from './GradebookViews';
+import { GradeOverrideSheet } from './GradeOverrideSheet';
 import { SchemeEditor } from './SchemeEditor';
 import '../styles/gradebook.css';
 import '../styles/gradebook-workspace.css';
+import '../styles/gradebook-student-override.css';
 
 type SourceFilter = 'ALL' | GradeSourceType;
 const columnOptions: { id: OptionalColumn; label: string }[] = [
@@ -40,6 +44,14 @@ export function TeacherGradebookWorkspace() {
   const [columns, setColumns] = useState<ColumnVisibility>(() => readColumnVisibility(preferenceKey));
   const [schemeOpen, setSchemeOpen] = useState(false);
   const [selection, setSelection] = useState<GradebookSelection | null>(null);
+  const [overrideTarget, setOverrideTarget] = useState<UnifiedOverrideTarget | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyStudentFilter, setHistoryStudentFilter] = useState<{
+    studentId: string;
+    studentName: string;
+  } | null>(null);
+  const [govNotice, setGovNotice] = useState<string | null>(null);
+  const [govError, setGovError] = useState<string | null>(null);
   const [exportError, setExportError] = useState('');
 
   useEffect(() => { setColumns(readColumnVisibility(preferenceKey)); }, [preferenceKey]);
@@ -105,6 +117,27 @@ export function TeacherGradebookWorkspace() {
   const visibleOptions = options.filter(item => (sourceFilter === 'ALL' || item.sourceType === sourceFilter)
     && item.title.toLowerCase().includes(itemSearch.trim().toLowerCase()));
   const rosterRows = roster.data?.items || [];
+  const liveSelection = useMemo<GradebookSelection | null>(() => {
+    if (!selection) return null;
+    const latestRow = rosterRows.find(r => r.student.studentId === selection.student.studentId);
+    if (!latestRow) return selection;
+    if (selection.kind === 'student') {
+      return { ...selection, student: latestRow.student };
+    }
+    const latestCell =
+      latestRow.grades.find(
+        g => g.sourceType === selection.item.sourceType && g.sourceId === selection.item.sourceId,
+      ) ?? selection.cell;
+    return { ...selection, student: latestRow.student, cell: latestCell };
+  }, [rosterRows, selection]);
+  const publishStudents = useMemo(
+    () =>
+      rosterRows.map(row => ({
+        studentId: row.student.studentId,
+        studentName: row.student.username,
+      })),
+    [rosterRows],
+  );
   const totalCells = summary.data ? summary.data.students * summary.data.items : 0;
   const completion = totalCells > 0 && summary.data ? summary.data.completedCells / totalCells * 100 : null;
   const isArchived = classroom.data?.status === 'ARCHIVED';
@@ -142,6 +175,24 @@ export function TeacherGradebookWorkspace() {
             <small>{summary.data ? `${summary.data.submissions} official submissions` : 'Official submissions only'}</small></div>
         </section>
         <div className="gb-hero-actions">
+          <GradebookGovernanceControls
+            classId={classId}
+            schemeVersion={scheme.data?.version ?? 0}
+            studentOptions={publishStudents}
+            disabled={isArchived}
+            onOpenHistory={() => {
+              setHistoryStudentFilter(null);
+              setHistoryOpen(true);
+            }}
+            onNotice={message => {
+              setGovError(null);
+              setGovNotice(message);
+            }}
+            onError={message => {
+              setGovNotice(null);
+              setGovError(message);
+            }}
+          />
           <button className="gb-action-secondary" type="button" disabled={!scheme.data || isArchived} onClick={() => setSchemeOpen(true)}><Settings2 size={15} /> Settings</button>
           <div className="gb-export"><GradebookPopover label="Export" icon={<Download size={15} />} align="end" className="gb-export-trigger">
             <button type="button" role="menuitem" data-close-popover disabled={exportMutation.isPending} onClick={() => exportMutation.mutate('csv')}>Download CSV</button>
@@ -150,6 +201,8 @@ export function TeacherGradebookWorkspace() {
         </div>
       </div>
       {isArchived && <p className="gb-notice" role="status">This class is archived. Grades remain available to read and export; scheme changes are disabled.</p>}
+      {govNotice && <p className="gb-notice" role="status" aria-live="polite">{govNotice} <button type="button" onClick={() => setGovNotice(null)}>Dismiss</button></p>}
+      {govError && <p className="gb-error" role="alert">{govError} <button type="button" onClick={() => setGovError(null)}>Dismiss</button></p>}
       {classroom.isError && <p className="gb-error" role="alert">{classroomError(classroom.error)} <button type="button" onClick={() => void classroom.refetch()}>Retry</button></p>}
       {exportError && <p className="gb-error" role="alert">{exportError} <button type="button" onClick={() => setExportError('')}>Dismiss</button></p>}
 
@@ -215,9 +268,26 @@ export function TeacherGradebookWorkspace() {
           <Link to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments`}>Manage assignments</Link></div>
       </section>
     </div>
-    {selection && <GradebookInspector key="gradebook-inspector"
-      classId={classId} selection={selection} options={options} scheme={scheme.data ?? null} onClose={() => setSelection(null)} onSelect={setSelection} />}
+    {liveSelection && <GradebookInspector key="gradebook-inspector"
+      classId={classId} selection={liveSelection} options={options} scheme={scheme.data ?? null}
+      isArchived={isArchived} overrideOpen={Boolean(overrideTarget)} onOverride={setOverrideTarget}
+      onClose={() => setSelection(null)} onSelect={setSelection} />}
     {schemeOpen && scheme.data && <SchemeEditor classId={classId} scheme={scheme.data} options={options} onClose={() => setSchemeOpen(false)}
       onReload={() => { void scheme.refetch(); setSchemeOpen(false); }} />}
+    <GradeOverrideSheet
+      target={overrideTarget}
+      onClose={() => setOverrideTarget(null)}
+      onSuccess={msg => {
+        setGovError(null);
+        setGovNotice(msg);
+      }}
+    />
+    <GradebookHistoryDrawer
+      classId={classId}
+      open={historyOpen}
+      studentFilter={historyStudentFilter}
+      onClearStudentFilter={() => setHistoryStudentFilter(null)}
+      onClose={() => setHistoryOpen(false)}
+    />
   </ClassroomLayout>;
 }

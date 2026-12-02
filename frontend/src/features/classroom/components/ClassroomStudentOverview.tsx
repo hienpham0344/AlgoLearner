@@ -52,6 +52,14 @@ export function ClassroomStudentOverview({ model }: { model: ClassroomShellModel
             <span>Class practice</span>
             <ArrowUpRight size={14} className="text-slate-600" aria-hidden="true" />
           </Link>
+          {!source.isPreview && (
+            <Link
+              to={`/student/classrooms/${encodeURIComponent(classroom.id)}/gradebook`}
+              className="text-sm font-semibold text-slate-900 hover:underline"
+            >
+              My grades
+            </Link>
+          )}
         </div>
         {!source.assessmentSupported && <p className="mt-2 text-xs text-slate-600">Assessments are unavailable in this demo.</p>}
       </section>
