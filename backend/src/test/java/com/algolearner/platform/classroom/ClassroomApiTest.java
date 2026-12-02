@@ -207,9 +207,12 @@ class ClassroomApiTest extends com.algolearner.platform.support.PostgresIntegrat
         String notificationId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(notificationResponse)
                 .path("data").path("items").path(0).path("id").asText();
         var unrelatedStudent = account("unrelated", AccountRole.STUDENT);
+        var adminAccount = account("admin_notif", AccountRole.ADMIN);
         mvc.perform(post("/api/v1/notifications/{id}/read", notificationId).with(actor(unrelatedStudent)))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("NOTIFICATION_NOT_FOUND"));
         mvc.perform(post("/api/v1/notifications/{id}/read", notificationId).with(actor(otherTeacher)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("NOTIFICATION_NOT_FOUND"));
+        mvc.perform(post("/api/v1/notifications/{id}/read", notificationId).with(actor(adminAccount)))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/notifications/{id}/read", notificationId).with(actor(student)))
                 .andExpect(status().isNoContent());
@@ -218,6 +221,8 @@ class ClassroomApiTest extends com.algolearner.platform.support.PostgresIntegrat
         mvc.perform(get("/api/v1/notifications").with(actor(student)))
                 .andExpect(jsonPath("$.data.items[0].readAt").isNotEmpty());
         mvc.perform(get("/api/v1/notifications").with(actor(otherTeacher)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get("/api/v1/notifications").with(actor(adminAccount)))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/classrooms/{id}/invitations/{invitationId}/revoke", classroomId, invitationId)
                         .with(actor(teacher))).andExpect(status().isNoContent());

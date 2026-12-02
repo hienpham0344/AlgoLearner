@@ -217,7 +217,7 @@ public class JdbcDashboardRepository implements DashboardRepository {
                     String targetType = invitationId != null ? "CLASS_INVITATION"
                             : announcementId != null ? "ANNOUNCEMENT" : assignmentId != null ? "ASSIGNMENT" : "SYSTEM";
                     UUID targetId = invitationId != null ? invitationId : announcementId != null ? announcementId : assignmentId;
-                    String actionUrl = classroomId == null ? null : "/classrooms/" + classroomId
+                    String actionUrl = classroomId == null ? safeInternalActionUrl(rs.getString("link_url")) : "/classrooms/" + classroomId
                             + (announcementId != null ? "/announcements/" + announcementId
                             : assignmentId != null ? "/assignments/" + assignmentId : "");
                     String title = rs.getString("title");
@@ -228,5 +228,12 @@ public class JdbcDashboardRepository implements DashboardRepository {
                 });
         long total = items.isEmpty() ? 0L : totalHolder[0];
         return new Preview<>(items, total, total > items.size());
+    }
+
+    private static String safeInternalActionUrl(String linkUrl) {
+        if (linkUrl == null) return null;
+        String trimmed = linkUrl.trim();
+        if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null;
+        return trimmed;
     }
 }

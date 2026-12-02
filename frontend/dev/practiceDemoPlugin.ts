@@ -284,6 +284,70 @@ if __name__ == "__main__":
     ],
   ]);
 
+  const demoPublicProblems: Array<{
+    id: string;
+    title: string;
+    status: 'PUBLISHED';
+    createdAt: string;
+    difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+    tags: string[];
+    solvedCount: number;
+    solved: boolean;
+  }> = [
+    {
+      id: 'pub-interval-merge',
+      title: 'Disjoint Interval Consolidation',
+      status: 'PUBLISHED',
+      createdAt: '2026-11-21T08:30:00Z',
+      difficulty: 'MEDIUM',
+      tags: ['intervals', 'sorting'],
+      solvedCount: 42,
+      solved: true,
+    },
+    {
+      id: 'pub-shortest-path',
+      title: 'Unweighted Grid Shortest Path',
+      status: 'PUBLISHED',
+      createdAt: '2026-11-20T08:30:00Z',
+      difficulty: 'HARD',
+      tags: ['graphs', 'bfs'],
+      solvedCount: 19,
+      solved: false,
+    },
+  ];
+
+  const demoPublicEditorials: Record<string, string> = {
+    'pub-interval-merge': `### Approach: Sort & Sweep
+
+Sort all intervals by their left endpoint $l_i$ in ascending order. Maintain the current active merged interval $[L, R]$:
+
+1. If the next interval starts at $l_j \\le R$, extend the active interval: $R = \\max(R, r_j)$.
+2. Otherwise, emit $[L, R]$ and start a new active interval $[l_j, r_j]$.
+
+### Complexity
+- **Time complexity:** $O(n \\log n)$ due to sorting.
+- **Space complexity:** $O(n)$ to store the merged result.`,
+    'pub-shortest-path': `### Approach: Breadth-First Search (BFS)
+
+Because every move between adjacent open cells has unit cost $1$, **BFS** from $(0, 0)$ guarantees the shortest path distance the first time $(R-1, C-1)$ is dequeued.
+
+1. Reject immediately if cell $(0, 0)$ or $(R-1, C-1)$ is a wall (\`1\`).
+2. Push $(0, 0, 0)$ into a FIFO queue and mark $(0, 0)$ visited.
+3. Expand 4 cardinal neighbors inside bounds that are open and unvisited.
+
+### Complexity
+- **Time complexity:** $O(R \\cdot C)$.
+- **Space complexity:** $O(R \\cdot C)$ for the visited grid and queue.`,
+  };
+
+  const savedPublicIds = new Set<string>();
+  const openReportPublicIds = new Set<string>();
+  const difficultyRank: Record<'EASY' | 'MEDIUM' | 'HARD', number> = {
+    EASY: 1,
+    MEDIUM: 2,
+    HARD: 3,
+  };
+
   const getClassList = (classroomId: string): DemoClassPractice[] => {
     const found = byClassroom.get(classroomId);
     if (found) return found;
@@ -450,20 +514,81 @@ if __name__ == "__main__":
           return;
         }
 
-        // SRS 4.12 Public Practice read endpoints for offline preview
+        // SRS 4.12 Public Practice endpoints for offline preview & E2E
         if (route === '/api/v1/problems' && method === 'GET') {
-          ok(
-            response,
-            page([
-              { id: 'pub-interval-merge', title: 'Disjoint Interval Consolidation', status: 'PUBLISHED', createdAt: baseTime },
-              { id: 'pub-shortest-path', title: 'Unweighted Grid Shortest Path', status: 'PUBLISHED', createdAt: baseTime },
-            ]),
-          );
+          const parsedUrl = new URL(request.url ?? route, 'http://localhost');
+          const q = (parsedUrl.searchParams.get('q') ?? '').trim().toLowerCase();
+          const difficultyParam = parsedUrl.searchParams.get('difficulty') ?? '';
+          const tagParam = (parsedUrl.searchParams.get('tag') ?? '').trim();
+          const orderParam = parsedUrl.searchParams.get('order') ?? 'NEWEST';
+
+          let items = demoPublicProblems.filter(item => {
+            if (q && !item.title.toLowerCase().includes(q)) return false;
+            if (difficultyParam && item.difficulty !== difficultyParam) return false;
+            if (tagParam && !item.tags.includes(tagParam)) return false;
+            return true;
+          });
+
+          if (orderParam === 'DIFFICULTY') {
+            items = [...items].sort((a, b) => difficultyRank[a.difficulty] - difficultyRank[b.difficulty]);
+          } else if (orderParam === 'POPULARITY') {
+            items = [...items].sort((a, b) => b.solvedCount - a.solvedCount);
+          } else {
+            items = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          }
+
+          ok(response, page(items));
+          return;
+        }
+
+        if (route === '/api/v1/problems/saved/me' && method === 'GET') {
+          const savedItems = demoPublicProblems.filter(item => savedPublicIds.has(item.id));
+          ok(response, page(savedItems));
           return;
         }
 
         if (route === '/api/v1/problems/statistics/me' && method === 'GET') {
           ok(response, { solved: 1, currentStreak: 2, highestStreak: 5 });
+          return;
+        }
+
+        const pubSavedMatch = route.match(/^\/api\/v1\/problems\/([^/]+)\/saved$/);
+        if (pubSavedMatch && (method === 'PUT' || method === 'DELETE')) {
+          const id = decodeURIComponent(pubSavedMatch[1]);
+          if (method === 'PUT') {
+            savedPublicIds.add(id);
+          } else {
+            savedPublicIds.delete(id);
+          }
+          ok(response, null);
+          return;
+        }
+
+        const pubEditorialMatch = route.match(/^\/api\/v1\/problems\/([^/]+)\/editorial$/);
+        if (pubEditorialMatch && method === 'GET') {
+          const id = decodeURIComponent(pubEditorialMatch[1]);
+          const editorial = demoPublicEditorials[id];
+          if (!editorial) {
+            fail(response, 404, 'EDITORIAL_NOT_FOUND', 'Editorial not available for this problem.');
+            return;
+          }
+          ok(response, editorial);
+          return;
+        }
+
+        const pubReportMatch = route.match(/^\/api\/v1\/problems\/([^/]+)\/reports$/);
+        if (pubReportMatch && method === 'POST') {
+          const id = decodeURIComponent(pubReportMatch[1]);
+          // Drain request body (JSON or multipart/form-data) cleanly
+          for await (const _chunk of request) {
+            // consume stream
+          }
+          if (openReportPublicIds.has(id)) {
+            fail(response, 409, 'REPORT_ALREADY_OPEN', 'You already have an open report for this problem.');
+            return;
+          }
+          openReportPublicIds.add(id);
+          ok(response, `rep-${randomUUID().slice(0, 8)}`, 201);
           return;
         }
 

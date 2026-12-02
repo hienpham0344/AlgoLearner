@@ -320,6 +320,74 @@ public class PracticeService {
         return PageResponse.fromPage(page.map(PracticeMapper::submission));
     }
 
+    /** What REJUDGE needs from the database, captured in a short read-only transaction before calling the judge. */
+    private record RejudgePlan(UUID studentId, PracticeLanguage language, String sourceCode, int version,
+                               PracticeProblemType problemType, int timeLimitMs, int memoryLimitMb, List<JudgeCase> cases) { }
+
+    /**
+     * Rejudge one submission against the practice's current testcase version (active owning Teacher only).
+     * Never holds a database transaction while calling the Code Judge.
+     */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public SubmissionView rejudgeSubmission(UUID actorId, UUID classroomId, UUID practiceId, UUID submissionId) {
+        var plan = readTx.execute(tx -> {
+            var ctx = teacher(actorId, classroomId);
+            requireActiveClassroom(ctx.classroom());
+            var practice = practice(classroomId, practiceId);
+            requireNotArchived(practice);
+            var submission = submissions.findByIdAndPracticeId(submissionId, practiceId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Submission", submissionId));
+            int version = practice.getTestcaseVersion();
+            var all = testcases.findByPracticeIdAndVersionOrderByOrderIndexAsc(practiceId, version);
+            if (all.isEmpty()) throw new ApiException(ErrorCode.PRACTICE_NOT_READY);
+            return new RejudgePlan(submission.getStudent().getId(), submission.getLanguage(), submission.getCode(),
+                    version, practice.getProblemType(), practice.getTimeLimitMs(), practice.getMemoryLimitMb(), judgeCases(all));
+        });
+        var result = callJudge(practiceId, plan.studentId(), () -> judge.submit(new PracticeJudgePort.SubmitRequest(
+                practiceId, plan.problemType(), plan.language(), plan.sourceCode(), plan.timeLimitMs(), plan.memoryLimitMb(),
+                plan.version(), plan.cases())));
+        requireUsableSubmit(practiceId, plan.studentId(), result, plan.cases().size());
+        return writeTx.execute(tx -> applyRejudge(actorId, classroomId, practiceId, submissionId, plan, result));
+    }
+
+    private SubmissionView applyRejudge(UUID actorId, UUID classroomId, UUID practiceId, UUID submissionId,
+                                        RejudgePlan plan, PracticeJudgePort.SubmitResult result) {
+        var ctx = teacher(actorId, classroomId);
+        requireActiveClassroom(ctx.classroom());
+        var practice = lockedPractice(classroomId, practiceId);
+        requireNotArchived(practice);
+        if (practice.getTestcaseVersion() != plan.version()
+                || !plan.cases().equals(judgeCases(testcases.findByPracticeIdAndVersionOrderByOrderIndexAsc(practiceId, plan.version())))) {
+            throw new ApiException(ErrorCode.PRACTICE_TESTCASES_CHANGED);
+        }
+        var submission = submissions.findByIdAndPracticeId(submissionId, practiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Submission", submissionId));
+        String before = "submission=" + submission.getId()
+                + ",v" + submission.getTestcaseVersion()
+                + "," + submission.getVerdict()
+                + "," + submission.getTestsPassed() + "/" + submission.getTotalTests();
+        submission.setTestcaseVersion(plan.version());
+        submission.setVerdict(result.verdict());
+        submission.setTestsPassed(result.testsPassed());
+        submission.setTotalTests(plan.cases().size());
+        submission.setRuntimeMs(result.runtimeMs());
+        submission.setMemoryKb(result.memoryKb());
+        submission.setJudgeDetails(result.details());
+        // DB CHECK constraint only allows 'PENDING_REJUDGE' or NULL; clearing to NULL marks rejudge complete.
+        submission.setRejudgeStatus(null);
+        submissions.saveAndFlush(submission);
+
+        if (result.verdict() == PracticeVerdict.ACCEPTED) {
+            completions.insertIfAbsent(submission.getStudent().getId(), practiceId, submission.getId(), clock.instant());
+        }
+        String after = "submission=" + submission.getId()
+                + ",v" + submission.getTestcaseVersion()
+                + "," + submission.getVerdict()
+                + "," + submission.getTestsPassed() + "/" + submission.getTotalTests();
+        audit(actorId, "PRACTICE_SUBMISSION_REJUDGED", practiceId, before, after);
+        return PracticeMapper.submission(submission);
+    }
+
     // ------------------------------------------------------------------ shared reads
 
     public PageResponse<PracticeSummary> list(UUID actorId, UUID classroomId, Pageable pageable) {

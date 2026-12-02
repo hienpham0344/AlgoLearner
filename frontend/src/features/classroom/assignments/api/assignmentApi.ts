@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios';
 import { apiClient } from '@/services/apiClient';
-import type { ApiErrorResponse, ApiResponse } from '@/types/api';
+import type { ApiErrorResponse, ApiResponse, PageResponse, PaginatedData } from '@/types/api';
+import { assignmentKeys } from './assignmentKeys';
 import type {
   AddQuestionRequest,
   AnswerView,
@@ -20,6 +21,30 @@ import type {
   SaveDraftAnswerRequest,
   UpdateAssignmentRequest,
 } from '../types';
+
+export { assignmentKeys };
+
+export interface ReviewQueueItemView {
+  attemptId: string;
+  classroomId: string;
+  classroomName: string;
+  assignmentId: string;
+  assignmentTitle: string;
+  studentId: string;
+  studentName: string;
+  studentUsername: string;
+  attemptNumber: number;
+  submittedAt: string;
+  isLate: boolean;
+  pendingEssayCount: number;
+}
+
+export interface ReviewQueueParams {
+  classroomId?: string;
+  q?: string;
+  page?: number;
+  size?: number;
+}
 
 const base = (classId: string) => `/classrooms/${encodeURIComponent(classId)}/assignments`;
 const assignmentResource = (classId: string, assignmentId: string) =>
@@ -207,6 +232,26 @@ export const assignmentApi = {
     ),
 
   // --- Teacher Submissions & Evaluation Management ---
+
+  reviewQueue: async (
+    params?: ReviewQueueParams,
+    signal?: AbortSignal
+  ): Promise<PaginatedData<ReviewQueueItemView>> => {
+    const queryParams: Record<string, string | number> = {};
+    const classroomId = params?.classroomId?.trim();
+    const q = params?.q?.trim();
+    if (classroomId) queryParams.classroomId = classroomId;
+    if (q) queryParams.q = q;
+    if (typeof params?.page === 'number') queryParams.page = params.page;
+    if (typeof params?.size === 'number') queryParams.size = params.size;
+
+    return unwrap(
+      await apiClient.get<PageResponse<ReviewQueueItemView>>('/assignments/review-queue', {
+        params: queryParams,
+        signal,
+      })
+    );
+  },
 
   getSubmissions: async (classId: string, assignmentId: string, signal?: AbortSignal): Promise<AttemptView[]> =>
     unwrap(

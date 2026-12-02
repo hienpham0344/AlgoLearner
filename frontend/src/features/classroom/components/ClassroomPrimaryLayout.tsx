@@ -45,6 +45,8 @@ const CLASSROOM_CONTENT_QUERY_ROOTS = new Set([
   'assignments',
   'quizzes',
   'announcements',
+  'teacher-practice',
+  'practice',
 ]);
 
 function isClassroomContentQuery(queryKey: readonly unknown[], classId: string): boolean {
@@ -159,16 +161,22 @@ export function ClassroomPrimaryLayout({ role }: ClassroomPrimaryLayoutProps) {
   });
   const isSectionLoading = suspensePending || classroomQueriesFetching > 0;
 
+  const isStudentPracticeSection = activeSection === 'practice' && role === 'STUDENT';
   const stageKey =
     transition.direction === 'none'
       ? `${id}:initial`
       : `${id}:${transition.section}:${transition.revision}`;
-  const stageClassName =
+  const stageClassName = [
+    'classroom-section-stage',
     transition.direction === 'right'
-      ? 'classroom-section-stage classroom-pane-enter-right'
+      ? 'classroom-pane-enter-right'
       : transition.direction === 'left'
-        ? 'classroom-section-stage classroom-pane-enter-left'
-        : 'classroom-section-stage';
+        ? 'classroom-pane-enter-left'
+        : '',
+    isStudentPracticeSection ? 'flex-1 min-h-0 flex flex-col overflow-y-auto' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <ClassroomShell
@@ -176,7 +184,13 @@ export function ClassroomPrimaryLayout({ role }: ClassroomPrimaryLayoutProps) {
       role={role}
       level="primary"
       section={activeSection}
-      className={activeSection === 'lessons' ? 'lesson-shell' : undefined}
+      className={
+        activeSection === 'lessons'
+          ? 'lesson-shell'
+          : isStudentPracticeSection
+            ? 'practice-page practice-class-library-page'
+            : undefined
+      }
       isNavigationLoading={isSectionLoading}
     >
       {(model) => (

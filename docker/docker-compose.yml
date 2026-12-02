@@ -35,5 +35,28 @@ services:
     ports:
       - "6379:6379"
 
+  judge-worker:
+    profiles: ["judge"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.judge-worker
+    container_name: algolearner-judge-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      JUDGE_DB_URL: ${JUDGE_DB_URL:-jdbc:postgresql://postgres:5432/algolearner}
+      JUDGE_DB_USERNAME: ${JUDGE_DB_USERNAME:-algolearner}
+      JUDGE_DB_PASSWORD: ${JUDGE_DB_PASSWORD:-${POSTGRES_PASSWORD:-}}
+      JUDGE_WORK_DIR: ${JUDGE_WORK_DIR:-/tmp/algolearner-judge}
+      # Run ./scripts/prepare-judge-images.sh to populate immutable @sha256:... image digests (enforced by JudgeWorkerMain).
+      JUDGE_JAVA_IMAGE: ${JUDGE_JAVA_IMAGE:-}
+      JUDGE_PYTHON_IMAGE: ${JUDGE_PYTHON_IMAGE:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Identical host and container path so host Docker daemon can bind-mount source dirs created by the worker.
+      - ${JUDGE_WORK_DIR:-/tmp/algolearner-judge}:${JUDGE_WORK_DIR:-/tmp/algolearner-judge}
+
 volumes:
   postgres_data:

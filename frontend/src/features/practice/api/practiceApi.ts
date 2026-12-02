@@ -6,9 +6,11 @@ import type {
   ClassPracticeSummary,
   PracticeLanguage,
   PracticeSubmission,
+  ProblemReportRequest,
   PublicEvaluationResult,
   PublicPracticeStatistics,
   PublicProblemDetail,
+  PublicProblemListParams,
   PublicProblemSummary,
   PublicSubmissionRecord,
   RunResult,
@@ -32,8 +34,24 @@ export const practiceKeys = {
     [...practiceKeys.all, 'class-history', classroomId, practiceId, page] as const,
   classSubmission: (classroomId: string, practiceId: string, submissionId: string) =>
     [...practiceKeys.all, 'class-submission', classroomId, practiceId, submissionId] as const,
-  publicList: (page: number) => [...practiceKeys.all, 'public-list', page] as const,
+  publicList: (paramsOrPage: number | PublicProblemListParams = 0) =>
+    typeof paramsOrPage === 'number'
+      ? ([...practiceKeys.all, 'public-list', paramsOrPage] as const)
+      : ([
+          ...practiceKeys.all,
+          'public-list',
+          {
+            q: paramsOrPage.q?.trim() ?? '',
+            difficulty: paramsOrPage.difficulty ?? '',
+            tag: paramsOrPage.tag?.trim() ?? '',
+            order: paramsOrPage.order ?? 'NEWEST',
+            page: paramsOrPage.page ?? 0,
+            size: paramsOrPage.size ?? 20,
+          },
+        ] as const),
+  publicSaved: (page = 0) => [...practiceKeys.all, 'public-saved', page] as const,
   publicDetail: (problemId: string) => [...practiceKeys.all, 'public-detail', problemId] as const,
+  publicEditorial: (problemId: string) => [...practiceKeys.all, 'public-editorial', problemId] as const,
   publicHistory: (problemId: string, page: number) =>
     [...practiceKeys.all, 'public-history', problemId, page] as const,
   publicJob: (problemId: string, jobId: string) =>
@@ -114,12 +132,39 @@ export const practiceApi = {
 
 /** SRS 4.12 Public Practice API client */
 export const publicPracticeApi = {
-  list: async (page = 0): Promise<PaginatedData<PublicProblemSummary>> =>
-    pageData(
+  list: async (params: PublicProblemListParams | number = 0): Promise<PaginatedData<PublicProblemSummary>> => {
+    const queryParams: Record<string, string | number> =
+      typeof params === 'number'
+        ? { page: params, size: 20 }
+        : {
+            page: params.page ?? 0,
+            size: params.size ?? 20,
+            ...(params.q?.trim() ? { q: params.q.trim() } : {}),
+            ...(params.difficulty ? { difficulty: params.difficulty } : {}),
+            ...(params.tag?.trim() ? { tag: params.tag.trim() } : {}),
+            ...(params.order ? { order: params.order } : {}),
+          };
+    return pageData(
       await apiClient.get<PageResponse<PublicProblemSummary>>(publicBase, {
-        params: { page, size: 20 },
+        params: queryParams,
+      }),
+    );
+  },
+
+  saved: async (page = 0, size = 20): Promise<PaginatedData<PublicProblemSummary>> =>
+    pageData(
+      await apiClient.get<PageResponse<PublicProblemSummary>>(`${publicBase}/saved/me`, {
+        params: { page, size },
       }),
     ),
+
+  save: async (problemId: string): Promise<void> => {
+    await apiClient.put<ApiResponse<null>>(`${publicBase}/${encodeURIComponent(problemId)}/saved`);
+  },
+
+  unsave: async (problemId: string): Promise<void> => {
+    await apiClient.delete<ApiResponse<null>>(`${publicBase}/${encodeURIComponent(problemId)}/saved`);
+  },
 
   detail: async (problemId: string): Promise<PublicProblemDetail> =>
     unwrap(
@@ -127,6 +172,39 @@ export const publicPracticeApi = {
         `${publicBase}/${encodeURIComponent(problemId)}`,
       ),
     ),
+
+  editorial: async (problemId: string): Promise<string> =>
+    unwrap(
+      await apiClient.get<ApiResponse<string>>(
+        `${publicBase}/${encodeURIComponent(problemId)}/editorial`,
+      ),
+    ),
+
+  report: async (
+    problemId: string,
+    payload: ProblemReportRequest,
+    image?: File | null,
+  ): Promise<string> => {
+    const normalizedPayload: ProblemReportRequest = {
+      reason: payload.reason,
+      description: payload.description.trim(),
+    };
+    const url = `${publicBase}/${encodeURIComponent(problemId)}/reports`;
+    if (!image) {
+      return unwrap(await apiClient.post<ApiResponse<string>>(url, normalizedPayload));
+    }
+    const formData = new FormData();
+    formData.append(
+      'report',
+      new Blob([JSON.stringify(normalizedPayload)], { type: 'application/json' }),
+    );
+    formData.append('image', image);
+    return unwrap(
+      await apiClient.post<ApiResponse<string>>(url, formData, {
+        headers: { 'Content-Type': undefined },
+      }),
+    );
+  },
 
   run: async (
     problemId: string,
@@ -184,6 +262,14 @@ export function classifyPracticeError(error: unknown): ClassifiedPracticeError {
     const apiMessage = error.response?.data?.message;
     const errorCode = error.response?.data?.errorCode;
 
+    if (errorCode === 'REPORT_RATE_LIMIT') {
+      return {
+        kind: 'rate_limit',
+        heading: 'Report limit reached',
+        message:
+          'You have submitted too many reports recently or already have the maximum number of open reports. Please try again later.',
+      };
+    }
     if (status === 429) {
       return {
         kind: 'rate_limit',
@@ -198,6 +284,14 @@ export function classifyPracticeError(error: unknown): ClassifiedPracticeError {
         message:
           apiMessage ||
           'The isolated execution worker could not complete this request. Your code was not marked incorrect and no failed submission was recorded.',
+      };
+    }
+    if (errorCode === 'REPORT_ALREADY_OPEN') {
+      return {
+        kind: 'conflict',
+        heading: 'Report already open',
+        message:
+          'You already have an open report for this problem. Wait for moderation review before submitting another.',
       };
     }
     if (errorCode === 'PRACTICE_TESTCASES_CHANGED') {
@@ -244,11 +338,32 @@ export function classifyPracticeError(error: unknown): ClassifiedPracticeError {
         message: apiMessage || 'Your account does not have permission to access or submit to this practice.',
       };
     }
+    if (errorCode === 'EDITORIAL_NOT_FOUND') {
+      return {
+        kind: 'not_found',
+        heading: 'No official editorial yet',
+        message: 'An official editorial has not been published for this problem yet.',
+      };
+    }
     if (status === 404) {
       return {
         kind: 'not_found',
         heading: 'Problem unavailable',
         message: apiMessage || 'This practice problem does not exist or is not published for your account.',
+      };
+    }
+    if (errorCode === 'REPORT_IMAGE_TOO_LARGE' || status === 413) {
+      return {
+        kind: 'validation',
+        heading: 'Screenshot too large',
+        message: 'The attached screenshot exceeds the 5 MB upload limit.',
+      };
+    }
+    if (errorCode === 'IMAGE_REQUIRED' || errorCode === 'IMAGE_NOT_ALLOWED') {
+      return {
+        kind: 'validation',
+        heading: 'Invalid image attachment',
+        message: 'Please attach a valid PNG or JPEG image file (up to 5 MB).',
       };
     }
     if (status && status >= 400 && status < 500) {

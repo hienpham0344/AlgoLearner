@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, Check, CheckCircle2, Copy, FileCode, Plus } from 'lucide-react';
+import { Award, Check, CheckCircle2, Code2, Copy, FileCode, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { Lesson } from '../lessons/types';
 import type { ClassroomAnnouncement, JoinMode } from '../types';
@@ -44,7 +44,7 @@ export function ClassroomTeacherOverview({
       setCopyState('error');
     }
   };
-  const moduleHref = (section: 'lessons' | 'assignments' | 'quizzes', child?: string) => {
+  const moduleHref = (section: 'lessons' | 'assignments' | 'quizzes' | 'practice', child?: string) => {
     const [path, query] = classroomHref({ role: 'TEACHER', classId: classroom.id, section, search }).split('?');
     return `${path}${child ? `/${encodeURIComponent(child)}` : ''}${query ? `?${query}` : ''}`;
   };
@@ -96,7 +96,8 @@ export function ClassroomTeacherOverview({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Link to={moduleHref('assignments')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0"><FileCode size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Assignments &amp; Code Judge</strong><span className="text-[11px] text-slate-600 block truncate">Automated test suite &amp; grading</span></div></div></Link>
               <Link to={moduleHref('quizzes')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center shrink-0"><CheckCircle2 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Quizzes &amp; Review Queue</strong><span className="text-[11px] text-slate-600 block truncate">Timed quizzes &amp; manual feedback</span></div></div></Link>
-              <Link to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/gradebook`} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors sm:col-span-2"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-900 flex items-center justify-center shrink-0"><Award size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Gradebook &amp; Overrides</strong><span className="text-[11px] text-slate-600 block truncate">Class grades, weights, overrides &amp; publishing</span></div></div></Link>
+              <Link to={moduleHref('practice')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-900 flex items-center justify-center shrink-0"><Code2 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Class Practice</strong><span className="text-[11px] text-slate-600 block truncate">Ungraded coding exercises &amp; judge</span></div></div></Link>
+              <Link to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/gradebook`} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-900 flex items-center justify-center shrink-0"><Award size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Gradebook &amp; Overrides</strong><span className="text-[11px] text-slate-600 block truncate">Class grades, weights, overrides &amp; publishing</span></div></div></Link>
             </div>
           </div>
         </div>

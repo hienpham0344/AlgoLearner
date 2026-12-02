@@ -279,5 +279,16 @@ export const teacherPracticeApi = {
         { signal },
       ),
     ),
+
+  rejudgeSubmission: async (
+    classroomId: string,
+    practiceId: string,
+    submissionId: string,
+  ): Promise<SubmissionView> =>
+    unwrap(
+      await apiClient.post<ApiResponse<SubmissionView>>(
+        `${basePath(classroomId)}/${encodeURIComponent(practiceId)}/submissions/${encodeURIComponent(submissionId)}/rejudge`,
+      ),
+    ),
 };
 
