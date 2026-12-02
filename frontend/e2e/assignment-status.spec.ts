@@ -45,7 +45,7 @@ for (const scheduled of [false, true]) {
     expect(requests).toBe(0);
     await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(publish).toBeDisabled();
-    expect(requests).toBe(1);
+    await expect.poll(() => requests).toBe(1);
     release();
     await expect(page.getByRole('link', { name: assignment.title, exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Draft', exact: true })).toBeFocused();
