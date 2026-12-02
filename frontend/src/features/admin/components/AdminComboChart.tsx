@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { formatVnDateOnly } from '../utils/adminFormatters';
 
 export interface ComboChartPoint {
@@ -61,6 +61,7 @@ export function AdminComboChart({
   onActiveIndexChange,
 }: AdminComboChartProps) {
   const headingId = useId();
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   if (points.length === 0) {
     return (
@@ -119,19 +120,22 @@ export function AdminComboChart({
     .map((pt) => `${pt.cx.toFixed(1)},${pt.lineY.toFixed(1)}`)
     .join(' ');
 
-  const highlightedIndex =
-    activeIndex !== null && activeIndex >= 0 && activeIndex < coords.length
-      ? activeIndex
-      : coords.length - 1;
+  const displayIndex =
+    hoveredIndex !== null && hoveredIndex >= 0 && hoveredIndex < coords.length
+      ? hoveredIndex
+      : activeIndex !== null && activeIndex >= 0 && activeIndex < coords.length
+        ? activeIndex
+        : null;
+  const highlightedIndex = displayIndex ?? coords.length - 1;
   const highlighted = coords[highlightedIndex];
-  const isPinnedOrHovered = activeIndex !== null && activeIndex >= 0 && activeIndex < coords.length;
+  const isPinnedOrHovered = displayIndex !== null;
 
   const tickFractions = [0, 1 / 3, 2 / 3, 1];
 
   return (
     <div
       className="role-chart-studio"
-      onMouseLeave={() => onActiveIndexChange(null)}
+      onMouseLeave={() => setHoveredIndex(null)}
     >
       {/* Top Legend + Clear Period Readout */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#e7e7e5] pb-2.5">
@@ -239,7 +243,7 @@ export function AdminComboChart({
 
         {/* Columns Layer */}
         {coords.map((pt, index) => {
-          const isActive = isPinnedOrHovered ? activeIndex === index : false;
+          const isActive = isPinnedOrHovered ? displayIndex === index : false;
           const isDimmed = isPinnedOrHovered && !isActive;
           const labelParts = [
             `${pt.label}: ${barLabel} ${formatMetric(pt.barValue, barSuffix)}`,
@@ -254,10 +258,11 @@ export function AdminComboChart({
               role="button"
               tabIndex={0}
               aria-label={labelParts}
-              aria-pressed={isActive}
+              aria-pressed={activeIndex === index}
               style={{ cursor: 'pointer', outline: 'none' }}
-              onMouseEnter={() => onActiveIndexChange(index)}
-              onFocus={() => onActiveIndexChange(index)}
+              onMouseEnter={() => setHoveredIndex(index)}
+              onFocus={() => setHoveredIndex(index)}
+              onBlur={() => setHoveredIndex((current) => (current === index ? null : current))}
               onClick={() => onActiveIndexChange(activeIndex === index ? null : index)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -325,7 +330,7 @@ export function AdminComboChart({
             />
             {coords.map((pt, index) => {
               if (pt.lineY === null) return null;
-              const isActive = isPinnedOrHovered ? activeIndex === index : index === coords.length - 1;
+              const isActive = isPinnedOrHovered ? displayIndex === index : index === coords.length - 1;
               return (
                 <g key={`dot-${pt.date ?? pt.label}-${index}`}>
                   <circle
