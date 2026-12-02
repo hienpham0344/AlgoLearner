@@ -129,10 +129,19 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
   return JSON.parse(raw) as Record<string, unknown>;
 }
 
+const DEMO_CLASS_TITLES: Record<string, string> = {
+  'demo-class-1': 'Algorithms & Data Structures',
+  'demo-class-2': 'Programming Fundamentals',
+  'cls-algo-2026': 'Algorithms & Data Structures',
+  'cls-cp-lab': 'Competitive Programming Lab',
+  'cls-web-eng': 'Web Engineering',
+  'cls-archived-py': 'Python Fundamentals (Archived)',
+};
+
 function createInitialClassState(classId: string): DemoClassState {
   return {
     classId,
-    name: classId === 'demo-class-2' ? 'Programming Fundamentals' : 'Algorithms & Data Structures',
+    name: DEMO_CLASS_TITLES[classId] ?? 'Algorithms & Data Structures',
     visibility: { showOverall: true, version: 1 },
     schemeVersion: 3,
     schemeRevisionId: 'rev-demo-003',
@@ -407,7 +416,10 @@ export function gradebookOverrideStudentDemoPlugin(): Plugin {
           subpath.includes('/evaluations') ||
           subpath.includes('/grade-overrides');
 
-        if (!classId.startsWith('demo-class') && !isOverrideOrGovEndpoint) {
+        const isMainE2eDemoClass =
+          classId === 'class-1' || classId === 'class-2' || classId === 'class-3';
+
+        if (isMainE2eDemoClass && !isOverrideOrGovEndpoint) {
           next();
           return;
         }

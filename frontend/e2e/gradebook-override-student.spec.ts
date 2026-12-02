@@ -739,10 +739,13 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
       return route.fulfill({ status: 404, headers, json: { success: false, message: 'Not mocked' } });
     });
 
-    // Verify ClassroomTeacherOverview exposes Gradebook & Overrides link cleanly
+    // Verify ClassroomNavigation tab bar & ClassroomTeacherOverview expose Gradebook links cleanly
     await page.goto(`${base}/login`);
     await page.evaluate(() => localStorage.setItem('algolearner_token', 'fixture-teacher'));
     await page.goto(`${base}/teacher/classrooms/demo-class-1`);
+    await expect(
+      page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: 'Gradebook' }),
+    ).toHaveAttribute('href', '/teacher/classrooms/demo-class-1/gradebook');
     await expect(page.getByRole('link', { name: /Gradebook & Overrides/i })).toHaveAttribute(
       'href',
       '/teacher/classrooms/demo-class-1/gradebook',
@@ -771,10 +774,16 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     await drawer.getByRole('button', { name: 'Close', exact: true }).click();
     await assertWcagClean(page);
 
-    // Verify ClassroomStudentOverview exposes My grades link cleanly
+    // Verify ClassroomNavigation tab bar & ClassroomStudentOverview expose My grades links cleanly
     await page.evaluate(() => localStorage.setItem('algolearner_token', 'fixture-student'));
     await page.goto(`${base}/student/classrooms/demo-class-1`);
-    await expect(page.getByRole('link', { name: 'My grades' })).toHaveAttribute(
+    const studentGradesLinks = page.getByRole('link', { name: 'My grades' });
+    await expect(studentGradesLinks).toHaveCount(2);
+    await expect(studentGradesLinks.first()).toHaveAttribute(
+      'href',
+      '/student/classrooms/demo-class-1/gradebook',
+    );
+    await expect(studentGradesLinks.last()).toHaveAttribute(
       'href',
       '/student/classrooms/demo-class-1/gradebook',
     );

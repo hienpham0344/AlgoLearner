@@ -36,6 +36,7 @@ export const GradebookVisibilitySwitch: React.FC<GradebookVisibilitySwitchProps>
       }),
     onSuccess: updated => {
       queryClient.setQueryData(gradebookKeys.visibility(classId), updated);
+      void queryClient.invalidateQueries({ queryKey: gradebookKeys.scheme(classId) });
       void queryClient.invalidateQueries({ queryKey: gradebookKeys.me(classId) });
       void queryClient.invalidateQueries({ queryKey: gradebookKeys.history(classId, 0, 50) });
       onNotice?.(
@@ -47,6 +48,7 @@ export const GradebookVisibilitySwitch: React.FC<GradebookVisibilitySwitchProps>
     onError: error => {
       if (gradebookErrorCode(error) === 'GRADEBOOK_VERSION_CONFLICT') {
         void queryClient.invalidateQueries({ queryKey: gradebookKeys.visibility(classId) });
+        void queryClient.invalidateQueries({ queryKey: gradebookKeys.scheme(classId) });
         onError?.(
           'Visibility settings changed in another session. Reloaded latest version — toggle again to confirm.',
         );
@@ -196,6 +198,7 @@ export const GradebookPublishPopover: React.FC<GradebookPublishPopoverProps> = (
       }
       if (code === 'GRADEBOOK_VERSION_CONFLICT') {
         void queryClient.invalidateQueries({ queryKey: gradebookKeys.scheme(classId) });
+        void queryClient.invalidateQueries({ queryKey: gradebookKeys.visibility(classId) });
         void queryClient.invalidateQueries({ queryKey: gradebookKeys.roster(classId, 0, '') });
       }
       const msg = gradebookError(error);
