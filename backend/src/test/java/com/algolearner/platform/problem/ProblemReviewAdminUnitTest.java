@@ -1,11 +1,12 @@
 package com.algolearner.platform.problem;
 
 import com.algolearner.platform.audit.AuditService;
-import com.algolearner.platform.auth.AccountEntity;
-import com.algolearner.platform.auth.AccountRepository;
 import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.judge.JudgeGateway;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationCommand;
+import com.algolearner.platform.notification.NotificationPublisher;
+import com.algolearner.platform.notification.NotificationTargetType;
+import com.algolearner.platform.notification.NotificationType;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -18,7 +19,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -225,23 +225,19 @@ class ProblemReviewAdminUnitTest {
 
         verify(notifier).notifyAuthor(authorId, problemId, "CHANGES_REQUESTED", "Clarify constraints");
 
-        AccountRepository accounts = mock(AccountRepository.class);
-        NotificationService notifications = mock(NotificationService.class);
-        var author = new AccountEntity();
-        author.setId(authorId);
-        when(accounts.findById(authorId)).thenReturn(Optional.of(author));
+        NotificationPublisher notifications = mock(NotificationPublisher.class);
+        UUID revisionId = UUID.randomUUID();
+        when(jdbc.queryForMap(contains("SELECT p.current_revision_id"), eq(Map.of("id", problemId))))
+                .thenReturn(Map.of("current_revision_id", revisionId, "title", "Grid Path"));
 
-        var realNotifier = new ProblemReviewNotifier(accounts, notifications);
+        var realNotifier = new ProblemReviewNotifier(jdbc, notifications);
         realNotifier.notifyAuthor(authorId, problemId, "CHANGES_REQUESTED", "Clarify constraints");
 
-        verify(notifications).notifyStudent(
-                eq(author),
-                eq("PUBLIC_PROBLEM_REVIEW"),
-                eq("Changes requested for problem contribution"),
-                eq("Clarify constraints"),
-                eq("/teacher/problems/" + problemId),
-                isNull(),
-                isNull());
+        var type = NotificationType.PUBLIC_PROBLEM_REVIEW;
+        verify(notifications).publish(new NotificationCommand(type, NotificationTargetType.PUBLIC_PROBLEM,
+                problemId, null, "Bài toán đóng góp cần chỉnh sửa", "\"Grid Path\": Clarify constraints",
+                "/teacher/problems/" + problemId, NotificationCommand.key(type, problemId, revisionId, "CHANGES_REQUESTED")),
+                authorId);
     }
 
     @Test

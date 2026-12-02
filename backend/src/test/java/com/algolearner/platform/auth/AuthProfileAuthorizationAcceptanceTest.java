@@ -9,7 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationCommand;
+import com.algolearner.platform.notification.NotificationPublisher;
+import com.algolearner.platform.notification.NotificationTargetType;
+import com.algolearner.platform.notification.NotificationType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
@@ -60,7 +63,8 @@ class AuthProfileAuthorizationAcceptanceTest extends com.algolearner.platform.su
     @Autowired AccountRepository accounts;
     @Autowired RegistrationOtpRepository otps;
     @Autowired AuthSessionRepository sessions;
-    @Autowired NotificationService notifications;
+    @Autowired NotificationPublisher notifications;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwords;
     @Autowired TestClock clock;
     @MockBean JavaMailSender sender;
@@ -137,6 +141,14 @@ class AuthProfileAuthorizationAcceptanceTest extends com.algolearner.platform.su
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.isPublic").value(false));
     }
 
+    private String systemNotice(java.util.UUID recipient, String title, String message) {
+        String key = NotificationCommand.key(NotificationType.SYSTEM, title, java.util.UUID.randomUUID());
+        notifications.publish(new NotificationCommand(NotificationType.SYSTEM, NotificationTargetType.SYSTEM, null, null,
+                title, message, null, key), recipient);
+        return jdbc.queryForObject("SELECT id::text FROM tbl_notification WHERE recipient_id=? AND dedup_key=?",
+                String.class, recipient, key);
+    }
+
     @Test
     void studentDashboardNotificationCountAndItemsRemainScopedToTheirRecipient() throws Exception {
         var owner = student();
@@ -144,12 +156,10 @@ class AuthProfileAuthorizationAcceptanceTest extends com.algolearner.platform.su
         Set<String> ownerIds = new LinkedHashSet<>();
         Set<String> peerIds = new LinkedHashSet<>();
         for (int index = 0; index < 3; index++) {
-            ownerIds.add(notifications.notifyStudent(owner, "SYSTEM", "Owner notice " + index,
-                    "Private owner message " + index, null, null, null).getId().toString());
+            ownerIds.add(systemNotice(owner.getId(), "Owner notice " + index, "Private owner message " + index));
         }
         for (int index = 0; index < 2; index++) {
-            peerIds.add(notifications.notifyStudent(peer, "SYSTEM", "Peer notice " + index,
-                    "Private peer message " + index, null, null, null).getId().toString());
+            peerIds.add(systemNotice(peer.getId(), "Peer notice " + index, "Private peer message " + index));
         }
         String ownerToken = login(owner);
         var limited = dashboardNotifications(ownerToken, 1, peer.getId());

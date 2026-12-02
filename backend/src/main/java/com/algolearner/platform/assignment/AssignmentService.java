@@ -14,7 +14,10 @@ import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
 import com.algolearner.platform.common.exception.ResourceNotFoundException;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationCommand;
+import com.algolearner.platform.notification.NotificationPublisher;
+import com.algolearner.platform.notification.NotificationTargetType;
+import com.algolearner.platform.notification.NotificationType;
 import com.algolearner.platform.lesson.LessonLinkedItemRepository;
 import com.algolearner.platform.lesson.LessonStatus;
 import com.algolearner.platform.lesson.LinkedItemType;
@@ -51,7 +54,7 @@ public class AssignmentService {
     private final ClassroomRepository classrooms;
     private final ClassroomMembershipRepository memberships;
     private final AccountRepository accounts;
-    private final NotificationService notifications;
+    private final NotificationPublisher notifications;
     private final LessonLinkedItemRepository linkedItems;
     private final Clock clock;
 
@@ -82,7 +85,7 @@ public class AssignmentService {
     public AssignmentService(AssignmentRepository assignments, AssignmentQuestionRepository questions,
             AssignmentQuestionOptionRepository options, AssignmentAttemptRepository attempts, AssignmentAnswerRepository answers,
             AssignmentRejudgeLogRepository rejudgeLogs, ClassroomRepository classrooms, ClassroomMembershipRepository memberships,
-            AccountRepository accounts, NotificationService notifications, LessonLinkedItemRepository linkedItems, Clock clock) {
+            AccountRepository accounts, NotificationPublisher notifications, LessonLinkedItemRepository linkedItems, Clock clock) {
         this(assignments, questions, options, attempts, answers, rejudgeLogs, classrooms, memberships, accounts,
                 notifications, linkedItems, clock, null, null, null);
     }
@@ -91,7 +94,7 @@ public class AssignmentService {
     public AssignmentService(AssignmentRepository assignments, AssignmentQuestionRepository questions,
             AssignmentQuestionOptionRepository options, AssignmentAttemptRepository attempts, AssignmentAnswerRepository answers,
             AssignmentRejudgeLogRepository rejudgeLogs, ClassroomRepository classrooms, ClassroomMembershipRepository memberships,
-            AccountRepository accounts, NotificationService notifications, LessonLinkedItemRepository linkedItems, Clock clock,
+            AccountRepository accounts, NotificationPublisher notifications, LessonLinkedItemRepository linkedItems, Clock clock,
             AssignmentRevisionRepository revisions, AssignmentGradingAccess gradingAccess,
             com.algolearner.platform.audit.AuditService audit) {
         this.assignments = assignments; this.questions = questions; this.options = options; this.attempts = attempts;
@@ -288,12 +291,18 @@ public class AssignmentService {
     }
 
     private void notifyPublished(AssignmentEntity saved) {
-        UUID classroomId = saved.getClassroom().getId();
-        var activeMembers = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE);
-        notifications.notifyStudents(activeMembers.stream()
-                        .map(ClassroomMembershipEntity::getStudent).toList(),
-                "ASSIGNMENT_PUBLISHED", "New assignment: " + saved.getTitle(), saved.getTitle(),
-                "/classrooms/" + classroomId + "/assignments/" + saved.getId(), null, saved.getId());
+        notifyClassStudents(saved, NotificationType.ASSIGNMENT_PUBLISHED, "Bài tập mới: " + saved.getTitle(),
+                NotificationCommand.key(NotificationType.ASSIGNMENT_PUBLISHED, saved.getId()));
+    }
+
+    /** FR-NOT-002 AC-01/AC-03: Class events go to the Class's active Students only. */
+    private void notifyClassStudents(AssignmentEntity assignment, NotificationType type, String title, String dedupKey) {
+        UUID classroomId = assignment.getClassroom().getId();
+        var recipients = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE).stream()
+                .map(member -> member.getStudent().getId()).toList();
+        notifications.publish(new NotificationCommand(type, NotificationTargetType.ASSIGNMENT, assignment.getId(), classroomId,
+                title, assignment.getClassroom().getName(), "/classrooms/" + classroomId + "/assignments/" + assignment.getId(),
+                dedupKey), recipients);
     }
 
     @Transactional
@@ -321,8 +330,47 @@ public class AssignmentService {
 
         var assignment = lockedAssignment(assignmentId, classroomId);
 
+        boolean wasOpen = assignment.getStatus() == AssignmentStatus.PUBLISHED;
         assignment.setStatus(AssignmentStatus.CLOSED);
-        return toDetailView(assignments.save(assignment), accountId, true);
+        var saved = assignments.save(assignment);
+        if (wasOpen) notifyClassStudents(saved, NotificationType.ASSIGNMENT_LOCKED, "Bài tập đã bị khóa: " + saved.getTitle(),
+                NotificationCommand.key(NotificationType.ASSIGNMENT_LOCKED, saved.getId(), clock.instant().toEpochMilli()));
+        return toDetailView(saved, accountId, true);
+    }
+
+    /** FR-NOT-006: reminder offset before the deadline; null means the 24-hour default. */
+    public AssignmentDtos.ReminderConfigView reminder(UUID accountId, UUID classroomId, UUID assignmentId) {
+        var classroom = requireClassroom(classroomId);
+        requireOwnerForRead(classroom, accountId);
+        var assignment = assignments.findById(assignmentId).filter(value -> value.getClassroom().getId().equals(classroomId))
+                .orElseThrow(() -> new ApiException(ErrorCode.ASSIGNMENT_NOT_FOUND));
+        return reminderView(assignment);
+    }
+
+    @Transactional
+    public AssignmentDtos.ReminderConfigView configureReminder(UUID accountId, UUID classroomId, UUID assignmentId,
+                                                               AssignmentDtos.ReminderConfigRequest request) {
+        var classroom = requireClassroom(classroomId);
+        requireOwner(classroom, accountId);
+        Integer offset = request == null ? null : request.offsetMinutes();
+        if (offset != null && (offset < AssignmentDtos.ReminderConfigRequest.MIN_OFFSET
+                || offset > AssignmentDtos.ReminderConfigRequest.MAX_OFFSET))
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Reminder offset must be between 5 minutes and 7 days.");
+        var assignment = lockedAssignment(assignmentId, classroomId);
+        String before = String.valueOf(assignment.getReminderOffsetMinutes());
+        assignment.setReminderOffsetMinutes(offset);
+        var saved = assignments.save(assignment);
+        if (audit != null) audit.record(accountId, "TEACHER", "ASSIGNMENT", assignmentId.toString(), "UPDATE_DEADLINE_REMINDER",
+                before, String.valueOf(offset), null, null);
+        return reminderView(saved);
+    }
+
+    private AssignmentDtos.ReminderConfigView reminderView(AssignmentEntity assignment) {
+        Integer custom = assignment.getReminderOffsetMinutes();
+        int effective = custom == null ? AssignmentDtos.ReminderConfigRequest.DEFAULT_OFFSET : custom;
+        java.time.Instant remindAt = assignment.getDeadline() == null ? null : assignment.getDeadline().minus(java.time.Duration.ofMinutes(effective));
+        return new AssignmentDtos.ReminderConfigView(assignment.getId(), custom, effective, custom == null,
+                assignment.getDeadline(), remindAt);
     }
 
     @Transactional

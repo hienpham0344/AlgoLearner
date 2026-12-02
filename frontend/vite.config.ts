@@ -9,6 +9,8 @@ import { dashboardDemoPlugin } from './dev/dashboardDemoPlugin';
 import { lessonsDemoPlugin } from './dev/lessonsDemoPlugin';
 import { teacherPracticeDemoPlugin } from './dev/teacherPracticeDemoPlugin';
 import { practiceDemoPlugin } from './dev/practiceDemoPlugin';
+import { gradebookOverrideStudentDemoPlugin } from './dev/gradebookOverrideStudentDemoPlugin';
+import { gradebookDemoPlugin } from './dev/gradebookDemoPlugin';
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
@@ -23,6 +25,8 @@ export default defineConfig(({ mode }) => ({
     dashboardDemoPlugin(),
     teacherPracticeDemoPlugin(),
     practiceDemoPlugin(),
+    gradebookOverrideStudentDemoPlugin(),
+    ...(mode === 'auth-demo' ? [gradebookDemoPlugin()] : []),
     offlineNotFoundPlugin(),
   ],
   resolve: {

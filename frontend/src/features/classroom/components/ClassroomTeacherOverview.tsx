@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, CheckCircle2, Code2, Copy, FileCode, Plus } from 'lucide-react';
+import { Award, Check, CheckCircle2, Code2, Copy, FileCode, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { Lesson } from '../lessons/types';
 import type { ClassroomAnnouncement, JoinMode } from '../types';
@@ -93,10 +93,11 @@ export function ClassroomTeacherOverview({
           </div>
           <div className="classroom-glass-card p-6 space-y-4">
             <div className="flex items-center justify-between"><h3 className="text-sm font-bold text-slate-900">Teaching &amp; Evaluation Hub</h3><span className="text-xs font-medium text-slate-600">Integrated Modules</span></div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Link to={moduleHref('assignments')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0"><FileCode size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Assignments &amp; Code Judge</strong><span className="text-[11px] text-slate-600 block truncate">Automated test suite &amp; grading</span></div></div></Link>
               <Link to={moduleHref('quizzes')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center shrink-0"><CheckCircle2 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Quizzes &amp; Review Queue</strong><span className="text-[11px] text-slate-600 block truncate">Timed quizzes &amp; manual feedback</span></div></div></Link>
               <Link to={moduleHref('practice')} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-900 flex items-center justify-center shrink-0"><Code2 size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Class Practice</strong><span className="text-[11px] text-slate-600 block truncate">Ungraded coding exercises &amp; judge</span></div></div></Link>
+              <Link to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}/gradebook`} className="p-3.5 rounded-xl bg-slate-50 hover:bg-white border border-slate-200 flex items-center justify-between gap-2 transition-colors"><div className="flex items-center gap-3 min-w-0"><div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-900 flex items-center justify-center shrink-0"><Award size={16} aria-hidden="true" /></div><div className="min-w-0"><strong className="text-xs font-bold text-slate-900 block truncate">Gradebook &amp; Overrides</strong><span className="text-[11px] text-slate-600 block truncate">Class grades, weights, overrides &amp; publishing</span></div></div></Link>
             </div>
           </div>
         </div>

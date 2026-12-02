@@ -325,4 +325,3 @@ export interface RevokeViolationResult {
   violation: AccountViolationRecord;
   account: AdminAccountRecord;
 }
-

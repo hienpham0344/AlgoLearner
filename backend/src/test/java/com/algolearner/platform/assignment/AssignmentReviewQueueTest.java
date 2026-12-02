@@ -9,7 +9,6 @@ import com.algolearner.platform.classroom.ClassroomRepository;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ApiExceptionHandler;
 import com.algolearner.platform.lesson.LessonLinkedItemRepository;
-import com.algolearner.platform.notification.NotificationService;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -63,7 +62,7 @@ class AssignmentReviewQueueTest {
                 mock(ClassroomRepository.class),
                 mock(ClassroomMembershipRepository.class),
                 accounts,
-                mock(NotificationService.class),
+                mock(com.algolearner.platform.notification.NotificationPublisher.class),
                 mock(LessonLinkedItemRepository.class),
                 Clock.fixed(Instant.parse("2026-12-01T10:00:00Z"), ZoneOffset.UTC));
         service.setNamedJdbc(namedJdbc);

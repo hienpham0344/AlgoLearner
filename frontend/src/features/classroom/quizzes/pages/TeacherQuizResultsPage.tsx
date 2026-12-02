@@ -1,18 +1,19 @@
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import React, { useState } from 'react';
 import { useParams, Navigate, useSearchParams } from 'react-router-dom';
-import { User, ShieldAlert, History, Edit3 } from 'lucide-react';
+import { User, ShieldAlert, History, Edit3, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
 import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
 import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
+import { GradeOverrideSheet } from '@/features/classroom/gradebook/components/GradeOverrideSheet';
+import '@/features/classroom/gradebook/styles/gradebook-student-override.css';
+import type { UnifiedOverrideTarget } from '@/features/classroom/gradebook/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuizDetail } from '../hooks/useQuizDetail';
-import { useQuizAttemptList, useAccessOverride, useGradeOverride } from '../hooks/useQuizResult';
-import type { AttemptView, AccessOverrideRequest, GradeOverrideRequest } from '../types';
+import { useQuizAttemptList, useAccessOverride } from '../hooks/useQuizResult';
+import type { AttemptView, AccessOverrideRequest } from '../types';
 import { AccessOverrideModal } from '../components/teacher/AccessOverrideModal';
-import { GradeOverrideModal } from '../components/teacher/GradeOverrideModal';
-import { GradeHistoryModal } from '../components/teacher/GradeHistoryModal';
 import { formatVietnamDateTime } from '../utils/timeUtils';
 import { quizError } from '../api/quizApi';
 
@@ -47,13 +48,17 @@ function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
 
   const [page, setPage] = useState(0);
   const [activeModal, setActiveModal] = useState<{
-    type: 'ACCESS_OVERRIDE' | 'GRADE_OVERRIDE' | 'GRADE_HISTORY';
+    type: 'ACCESS_OVERRIDE';
     studentId: string;
     studentName?: string;
-    currentScore?: number | null;
+  } | null>(null);
+  const [overrideDrawer, setOverrideDrawer] = useState<{
+    target: UnifiedOverrideTarget;
+    defaultAuditOpen: boolean;
   } | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const { data: quiz, isLoading: detailLoading } = useQuizDetail(classId, quizId, { enabled });
   const {
@@ -65,25 +70,15 @@ function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
   } = useQuizAttemptList(classId, quizId, page, 50, { enabled });
 
   const accessOverrideMutation = useAccessOverride(classId, quizId, activeModal?.studentId || '');
-  const gradeOverrideMutation = useGradeOverride(classId, quizId, activeModal?.studentId || '');
 
   const attempts = attemptsPage?.items || [];
 
   const handleAccessOverrideSave = async (req: AccessOverrideRequest) => {
     setActionError(null);
+    setActionSuccess(null);
     try {
       await accessOverrideMutation.mutateAsync(req);
-      void refetch();
-    } catch (err) {
-      setActionError(quizError(err));
-      throw err;
-    }
-  };
-
-  const handleGradeOverrideSave = async (req: GradeOverrideRequest) => {
-    setActionError(null);
-    try {
-      await gradeOverrideMutation.mutateAsync(req);
+      setActionSuccess('Student attempt allowance updated.');
       void refetch();
     } catch (err) {
       setActionError(quizError(err));
@@ -111,6 +106,17 @@ function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
             )}
           </div>
         </div>
+
+        {actionSuccess && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900"
+          >
+            <CheckCircle2 size={15} className="shrink-0 text-emerald-700" />
+            <span>{actionSuccess}</span>
+          </div>
+        )}
 
         {actionError && (
           <div
@@ -239,14 +245,27 @@ function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
 
                           <button
                             type="button"
-                            onClick={() =>
-                              setActiveModal({
-                                type: 'GRADE_OVERRIDE',
-                                studentId: att.studentId,
-                                studentName: `Student ${att.studentId.slice(0, 8)}`,
-                                currentScore: att.score,
-                              })
-                            }
+                            onClick={() => {
+                              const submittedForStudent = attempts.some(
+                                (item) =>
+                                  item.studentId === att.studentId && item.status === 'SUBMITTED',
+                              );
+                              setOverrideDrawer({
+                                defaultAuditOpen: false,
+                                target: {
+                                  sourceType: 'QUIZ',
+                                  classId,
+                                  sourceId: quizId,
+                                  title: quiz?.title || 'Quiz',
+                                  studentId: att.studentId,
+                                  studentName: `Student ${att.studentId.slice(0, 8)}`,
+                                  attemptId: att.id,
+                                  hasSubmittedAttempt: submittedForStudent,
+                                  currentEarned: att.score ?? null,
+                                  possiblePoints: 100,
+                                },
+                              });
+                            }}
                             title="Override student final score"
                             className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                           >
@@ -256,13 +275,27 @@ function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
 
                           <button
                             type="button"
-                            onClick={() =>
-                              setActiveModal({
-                                type: 'GRADE_HISTORY',
-                                studentId: att.studentId,
-                                studentName: `Student ${att.studentId.slice(0, 8)}`,
-                              })
-                            }
+                            onClick={() => {
+                              const submittedForStudent = attempts.some(
+                                (item) =>
+                                  item.studentId === att.studentId && item.status === 'SUBMITTED',
+                              );
+                              setOverrideDrawer({
+                                defaultAuditOpen: true,
+                                target: {
+                                  sourceType: 'QUIZ',
+                                  classId,
+                                  sourceId: quizId,
+                                  title: quiz?.title || 'Quiz',
+                                  studentId: att.studentId,
+                                  studentName: `Student ${att.studentId.slice(0, 8)}`,
+                                  attemptId: att.id,
+                                  hasSubmittedAttempt: submittedForStudent,
+                                  currentEarned: att.score ?? null,
+                                  possiblePoints: 100,
+                                },
+                              });
+                            }}
                             title="View grade audit history"
                             className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                           >
@@ -315,27 +348,18 @@ function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
           />
         )}
 
-        {activeModal?.type === 'GRADE_OVERRIDE' && (
-          <GradeOverrideModal
-            isOpen
-            studentId={activeModal.studentId}
-            studentName={activeModal.studentName}
-            currentScore={activeModal.currentScore}
-            onSave={handleGradeOverrideSave}
-            onClose={() => setActiveModal(null)}
+        <div className="gb-workspace">
+          <GradeOverrideSheet
+            target={overrideDrawer?.target ?? null}
+            defaultAuditOpen={overrideDrawer?.defaultAuditOpen ?? false}
+            onClose={() => setOverrideDrawer(null)}
+            onSuccess={(message) => {
+              setActionError(null);
+              setActionSuccess(message);
+              void refetch();
+            }}
           />
-        )}
-
-        {activeModal?.type === 'GRADE_HISTORY' && (
-          <GradeHistoryModal
-            isOpen
-            classroomId={classId}
-            quizId={quizId}
-            studentId={activeModal.studentId}
-            studentName={activeModal.studentName}
-            onClose={() => setActiveModal(null)}
-          />
-        )}
+        </div>
       </div>
     </>
   );

@@ -31,6 +31,20 @@ public class AssignmentController {
         return ApiResponse.success(service.codeCaseWeights(actor(auth),classId,assignmentId,questionId,request));
     }
 
+    @GetMapping("/{assignmentId}/reminder")
+    @Operation(summary = "Get the deadline reminder configuration (Teacher owner only, FR-NOT-006)")
+    public ApiResponse<AssignmentDtos.ReminderConfigView> reminder(Authentication auth, @PathVariable UUID classId,
+            @PathVariable UUID assignmentId) {
+        return ApiResponse.success(service.reminder(actor(auth), classId, assignmentId));
+    }
+
+    @PutMapping("/{assignmentId}/reminder")
+    @Operation(summary = "Set the deadline reminder offset in minutes (5..10080); null restores the 24-hour default (Teacher owner only, FR-NOT-006)")
+    public ApiResponse<AssignmentDtos.ReminderConfigView> configureReminder(Authentication auth, @PathVariable UUID classId,
+            @PathVariable UUID assignmentId, @RequestBody AssignmentDtos.ReminderConfigRequest request) {
+        return ApiResponse.success(service.configureReminder(actor(auth), classId, assignmentId, request));
+    }
+
     @PostMapping("/{assignmentId}/students/{studentId}/attempt-grants")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Grant or reset attempt allowance without deleting submissions (Teacher owner only)")

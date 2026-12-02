@@ -56,6 +56,7 @@ const TeacherQuizCreatePage = lazy(() => import('@/features/classroom/quizzes/pa
 const TeacherQuizDetailPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizDetailPage').then(module => ({ default: module.TeacherQuizDetailPage })));
 const TeacherQuizEditPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizEditPage').then(module => ({ default: module.TeacherQuizEditPage })));
 const TeacherQuizResultsPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizResultsPage').then(module => ({ default: module.TeacherQuizResultsPage })));
+const TeacherGradebookPage = lazy(() => import('@/features/classroom/gradebook/pages/TeacherGradebookPage').then(module => ({ default: module.TeacherGradebookPage })));
 const StudentQuizzesPage = lazy(loadStudentQuizzesPage);
 const StudentQuizDetailPage = lazy(() => import('@/features/classroom/quizzes/pages/StudentQuizDetailPage').then(module => ({ default: module.StudentQuizDetailPage })));
 const StudentQuizAttemptPage = lazy(() => import('@/features/classroom/quizzes/pages/StudentQuizAttemptPage').then(module => ({ default: module.StudentQuizAttemptPage })));
@@ -75,6 +76,7 @@ const AdminAuditLogPage = lazy(() =>
 const AdminSettingsPage = lazy(() =>
   import('@/features/admin/pages/AdminSettingsPage').then(module => ({ default: module.AdminSettingsPage })),
 );
+const StudentGradebookPage = lazy(() => import('@/features/classroom/gradebook').then(m => ({ default: m.StudentGradebookPage })));
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
@@ -147,6 +149,10 @@ export const App: React.FC = () => {
       <Route path="/teacher/classrooms/:id/practice/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
       <Route path="/teacher/classrooms/:id/practice/:practiceId" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeDetailPage /></ProtectedRoute>} />
       <Route path="/teacher/classrooms/:id/practice/:practiceId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
+
+      {/* Classroom Gradebook Routes (FE 4.10) */}
+      <Route path="/teacher/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherGradebookPage /></ProtectedRoute>} />
+      <Route path="/student/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentGradebookPage /></ProtectedRoute>} />
 
       {/* Classroom List Routes */}
       <Route path="/teacher/classrooms" element={<ClassroomSourceRoute role="TEACHER" detail={false} />} />
@@ -221,6 +227,7 @@ export const App: React.FC = () => {
       <Route path="/classrooms" element={<ClassroomRouterPage />} />
       <Route path="/classrooms/:id" element={<ClassroomRouterPage />} />
       <Route path="/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
+      <Route path="/classrooms/:id/gradebook" element={<ClassroomRouterPage section="gradebook" />} />
       <Route path="/teacher/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
       <Route path="/student/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
 

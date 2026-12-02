@@ -7,6 +7,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   RefreshCw,
   AlertTriangle,
+  CheckCircle2,
   Search,
   FileText,
   Paperclip,
@@ -17,10 +18,12 @@ import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
 import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
 import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
 import { classroomHref } from '@/features/classroom/navigation/classroomNavigation';
+import { GradeOverrideSheet } from '@/features/classroom/gradebook/components/GradeOverrideSheet';
+import '@/features/classroom/gradebook/styles/gradebook-student-override.css';
+import type { UnifiedOverrideTarget } from '@/features/classroom/gradebook/types';
 import { useAssignmentDetail } from '../hooks/useAssignments';
 import {
   useGradeEssay,
-  useOverrideGrade,
   useRejudgeAssignment,
   useGrantAttempts,
 } from '../hooks/useTeacherSubmissions';
@@ -28,13 +31,11 @@ import type {
   AttemptGrantRequest,
   AttemptView,
   GradeEssayRequest,
-  OverrideGradeRequest,
   RejudgeRequest,
 } from '../types';
 import { formatVietnamDateTime } from '../utils/timeUtils';
 import { ScoreDisplay } from '../components/shared/ScoreDisplay';
 import { GradeEssayModal } from '../components/teacher/GradeEssayModal';
-import { GradeOverrideModal } from '../components/teacher/GradeOverrideModal';
 import { GrantAttemptsModal } from '../components/teacher/GrantAttemptsModal';
 import { RejudgeModal } from '../components/teacher/RejudgeModal';
 import { assignmentError } from '../api/assignmentApi';
@@ -74,7 +75,6 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
   });
 
   const gradeEssayMutation = useGradeEssay(classId, assignmentId);
-  const overrideGradeMutation = useOverrideGrade(classId, assignmentId);
   const rejudgeMutation = useRejudgeAssignment(classId, assignmentId);
   const grantAttemptsMutation = useGrantAttempts(classId, assignmentId);
 
@@ -95,11 +95,8 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
     currentFeedback?: string | null;
   } | null>(null);
 
-  const [selectedOverrideTarget, setSelectedOverrideTarget] = useState<{
-    attemptId: string;
-    studentName: string;
-    currentScore?: number | null;
-  } | null>(null);
+  const [selectedOverrideTarget, setSelectedOverrideTarget] =
+    useState<UnifiedOverrideTarget | null>(null);
 
   const [selectedGrantTarget, setSelectedGrantTarget] = useState<{
     studentId: string;
@@ -107,6 +104,39 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
   } | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const assignmentMaxPoints =
+    assignment?.questions && assignment.questions.length > 0
+      ? assignment.questions.reduce((sum, question) => sum + (question.points ?? 0), 0)
+      : null;
+
+  const openOverrideForAttempt = (sub: (typeof submissions)[number]) => {
+    const studentAttempts = submissions
+      .filter((item) => item.studentId === sub.studentId)
+      .map((item) => ({
+        attemptId: item.id,
+        attemptNumber: item.attemptNumber,
+        submittedAt: item.submittedAt ?? null,
+        late: item.isLate,
+        status: item.status,
+        finalScore: item.finalScore ?? null,
+        overriddenScore: item.overriddenScore ?? null,
+      }));
+
+    setSelectedOverrideTarget({
+      sourceType: 'ASSIGNMENT',
+      classId,
+      sourceId: assignmentId,
+      title: assignment?.title || 'Assignment',
+      studentId: sub.studentId,
+      studentName: sub.studentName || 'Student',
+      attemptId: sub.id,
+      attempts: studentAttempts,
+      currentEarned: sub.finalScore ?? null,
+      possiblePoints: assignmentMaxPoints,
+    });
+  };
 
   useEffect(() => {
     if (!requestedAttemptId) {
@@ -192,27 +222,13 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
   const handleGradeEssay = async (req: GradeEssayRequest) => {
     if (!selectedEssayTarget) return;
     setActionError(null);
+    setActionSuccess(null);
     try {
       await gradeEssayMutation.mutateAsync({
         attemptId: selectedEssayTarget.attemptId,
         request: req,
       });
-      alert('Essay graded successfully.');
-    } catch (err) {
-      setActionError(assignmentError(err));
-      throw err;
-    }
-  };
-
-  const handleOverrideScore = async (req: OverrideGradeRequest) => {
-    if (!selectedOverrideTarget) return;
-    setActionError(null);
-    try {
-      await overrideGradeMutation.mutateAsync({
-        attemptId: selectedOverrideTarget.attemptId,
-        request: req,
-      });
-      alert('Final score overridden successfully.');
+      setActionSuccess('Essay graded successfully.');
     } catch (err) {
       setActionError(assignmentError(err));
       throw err;
@@ -222,12 +238,13 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
   const handleGrantAttempts = async (req: AttemptGrantRequest) => {
     if (!selectedGrantTarget) return;
     setActionError(null);
+    setActionSuccess(null);
     try {
       await grantAttemptsMutation.mutateAsync({
         studentId: selectedGrantTarget.studentId,
         request: req,
       });
-      alert('Attempt allowance updated.');
+      setActionSuccess('Attempt allowance updated.');
     } catch (err) {
       setActionError(assignmentError(err));
       throw err;
@@ -236,9 +253,10 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
 
   const handleRejudge = async (req: RejudgeRequest) => {
     setActionError(null);
+    setActionSuccess(null);
     try {
       await rejudgeMutation.mutateAsync(req);
-      alert('Rejudge job started in background.');
+      setActionSuccess('Rejudge job started in background.');
     } catch (err) {
       setActionError(assignmentError(err));
       throw err;
@@ -273,6 +291,17 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
             </Button>
           </div>
         </div>
+
+        {actionSuccess && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs rounded-xl flex items-center gap-2"
+          >
+            <CheckCircle2 size={16} className="shrink-0 text-emerald-700" />
+            <span>{actionSuccess}</span>
+          </div>
+        )}
 
         {actionError && (
           <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl flex items-center gap-2">
@@ -331,13 +360,7 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() =>
-                    setSelectedOverrideTarget({
-                      attemptId: selectedAttempt.id,
-                      studentName: selectedAttempt.studentName || 'Student',
-                      currentScore: selectedAttempt.finalScore,
-                    })
-                  }
+                  onClick={() => openOverrideForAttempt(selectedAttempt)}
                   className="h-8 text-xs font-semibold"
                 >
                   Override Score
@@ -549,13 +572,7 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
 
                             <button
                               type="button"
-                              onClick={() =>
-                                setSelectedOverrideTarget({
-                                  attemptId: sub.id,
-                                  studentName: studentDisplay,
-                                  currentScore: sub.finalScore,
-                                })
-                              }
+                              onClick={() => openOverrideForAttempt(sub)}
                               className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold"
                               title="Override Score"
                             >
@@ -600,17 +617,17 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
           />
         )}
 
-        {/* Grade Override Modal */}
-        {selectedOverrideTarget && (
-          <GradeOverrideModal
-            isOpen={Boolean(selectedOverrideTarget)}
+        {/* Unified Grade Override Drawer */}
+        <div className="gb-workspace">
+          <GradeOverrideSheet
+            target={selectedOverrideTarget}
             onClose={() => setSelectedOverrideTarget(null)}
-            onOverride={handleOverrideScore}
-            studentName={selectedOverrideTarget.studentName}
-            currentScore={selectedOverrideTarget.currentScore}
-            isLoading={overrideGradeMutation.isPending}
+            onSuccess={(message) => {
+              setActionError(null);
+              setActionSuccess(message);
+            }}
           />
-        )}
+        </div>
 
         {/* Grant Attempts Modal */}
         {selectedGrantTarget && (

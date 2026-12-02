@@ -36,8 +36,12 @@ public class GradebookQueryService {
     record StudentRead(MyGradebookResponse response, StaleSnapshot staleSnapshot) { }
 
     public PageResponse<TeacherGradebookRow> roster(Authentication principal, UUID classroomId, Pageable page) {
+        return roster(principal, classroomId, null, page);
+    }
+
+    public PageResponse<TeacherGradebookRow> roster(Authentication principal, UUID classroomId, String search, Pageable page) {
         access.requireTeacherRead(principal, classroomId);
-        var roster = reads.roster(classroomId, limited(page));
+        var roster = reads.roster(classroomId, limited(page), search);
         var scheme = schemes.active(schemes.find(classroomId));
         var catalog = reads.items(classroomId);
         var grades = load(classroomId, catalog, roster.stream().map(StudentIdentity::studentId).toList(), GradeSourceResult.Audience.TEACHER)
@@ -90,10 +94,11 @@ public class GradebookQueryService {
     }
 
     public PageResponse<TeacherSubmissionDetail> submissions(Authentication principal, UUID classroomId,
-                                                             SourceType source, UUID itemId, Pageable page) {
+                                                             SourceType source, UUID itemId, UUID studentId, Pageable page) {
         access.requireTeacherRead(principal, classroomId);
         access.requireItemInClass(classroomId, source, itemId);
-        return PageResponse.fromPage(reads.submissions(classroomId, source, itemId, limited(page)));
+        if (studentId != null) access.requireActiveStudentInClass(classroomId, studentId);
+        return PageResponse.fromPage(reads.submissions(classroomId, source, itemId, studentId, limited(page)));
     }
 
     public StudentRead me(Authentication principal, UUID classroomId) {

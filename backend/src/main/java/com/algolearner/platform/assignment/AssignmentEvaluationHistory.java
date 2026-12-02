@@ -26,15 +26,21 @@ public class AssignmentEvaluationHistory {
     private final ObjectMapper json;
     private final Clock clock;
     private final com.algolearner.platform.audit.AuditService audit;
-    private final com.algolearner.platform.notification.NotificationService notifications;
+    private final com.algolearner.platform.notification.NotificationPublisher notifications;
     public AssignmentEvaluationHistory(JdbcTemplate jdbc, ObjectMapper json, Clock clock, com.algolearner.platform.audit.AuditService audit,
-            com.algolearner.platform.notification.NotificationService notifications) {
+            com.algolearner.platform.notification.NotificationPublisher notifications) {
         this.jdbc = jdbc; this.json = json; this.clock = clock; this.audit=audit; this.notifications=notifications;
     }
     record Part(UUID questionId, BigDecimal score, String feedback, UUID judgeJobId, Long judgeGeneration, String judgeVerdict, UUID judgeRevisionId) { }
     private record CodeResult(UUID job, Long generation, String verdict, UUID revision) { }
     public record Evaluation(UUID id, String kind, BigDecimal autoScore, BigDecimal manualScore,
-            BigDecimal overriddenScore, BigDecimal finalScore, boolean complete, String reason, String parts) { }
+            BigDecimal overriddenScore, BigDecimal finalScore, boolean complete, String reason, String parts,
+            UUID actorId, Instant createdAt) {
+        public Evaluation(UUID id, String kind, BigDecimal autoScore, BigDecimal manualScore,
+                BigDecimal overriddenScore, BigDecimal finalScore, boolean complete, String reason, String parts) {
+            this(id, kind, autoScore, manualScore, overriddenScore, finalScore, complete, reason, parts, null, null);
+        }
+    }
     @Transactional
     UUID append(AssignmentAttemptEntity attempt, List<AssignmentAnswerEntity> answers, UUID actor, String kind, String reason) {
         var id = UUID.randomUUID();
@@ -67,10 +73,11 @@ public class AssignmentEvaluationHistory {
     }
     List<Evaluation> history(UUID attemptId) {
         return jdbc.query("""
-                SELECT id,kind,auto_score,manual_score,overridden_score,final_score,complete,reason,parts::text
+                SELECT id,kind,auto_score,manual_score,overridden_score,final_score,complete,reason,parts::text,actor_id,created_at
                 FROM tbl_assignment_evaluation WHERE attempt_id=? ORDER BY generation
                 """, (r,n) -> new Evaluation(r.getObject(1, UUID.class), r.getString(2), r.getBigDecimal(3),
-                r.getBigDecimal(4), r.getBigDecimal(5), r.getBigDecimal(6), r.getBoolean(7), r.getString(8), r.getString(9)), attemptId);
+                r.getBigDecimal(4), r.getBigDecimal(5), r.getBigDecimal(6), r.getBoolean(7), r.getString(8), r.getString(9),
+                r.getObject(10, UUID.class), r.getTimestamp(11) == null ? null : r.getTimestamp(11).toInstant()), attemptId);
     }
     Evaluation published(UUID attemptId, UUID evaluationId) {
         return history(attemptId).stream().filter(e -> e.id().equals(evaluationId)).findFirst().orElse(null);
@@ -131,6 +138,33 @@ public class AssignmentEvaluationHistory {
     private String actorRole(UUID actor) {
         return actor==null?"SYSTEM":jdbc.queryForObject("SELECT role FROM tbl_account WHERE id=?",String.class,actor);
     }
+    /**
+     * FR-NOT-002 AC-04 / FR-NOT-005: first publication -> GRADE_PUBLISHED; a later publication that changes the official
+     * score or verdict -> ASSIGNMENT_REJUDGE when a rejudge produced it, GRADE_CHANGED otherwise. Unchanged results
+     * are silent (FR-NOT-005 AC-03).
+     */
+    private void notifyOfficialResult(AssignmentAttemptEntity attempt, List<Evaluation> history, int previous, int current) {
+        if (current < 0) return;
+        var type = com.algolearner.platform.notification.NotificationType.GRADE_PUBLISHED;
+        String title;
+        var assignment = attempt.getAssignment();
+        var score = history.get(current).finalScore();
+        if (attempt.getPublishedEvaluationId() == null) {
+            title = "Đã công bố điểm: " + assignment.getTitle();
+        } else if (previous >= 0 && current > previous && officialResultChanged(history.get(previous), history.get(current))) {
+            boolean rejudged = history.subList(previous + 1, current + 1).stream().anyMatch(value -> "REJUDGE".equals(value.kind()));
+            type = rejudged ? com.algolearner.platform.notification.NotificationType.ASSIGNMENT_REJUDGE
+                    : com.algolearner.platform.notification.NotificationType.GRADE_CHANGED;
+            title = (rejudged ? "Kết quả chấm lại: " : "Điểm đã thay đổi: ") + assignment.getTitle();
+        } else return;
+        var classroomId = assignment.getClassroom().getId();
+        notifications.publish(new com.algolearner.platform.notification.NotificationCommand(type,
+                com.algolearner.platform.notification.NotificationTargetType.ASSIGNMENT, assignment.getId(), classroomId, title,
+                score == null ? null : "Điểm chính thức: " + score.stripTrailingZeros().toPlainString(),
+                "/classrooms/" + classroomId + "/assignments/" + assignment.getId(),
+                com.algolearner.platform.notification.NotificationCommand.key(type, attempt.getId(), history.get(current).id())),
+                attempt.getStudent().getId());
+    }
     private boolean officialResultChanged(Evaluation previous,Evaluation current) {
         if(previous.finalScore()!=null && current.finalScore()!=null
                 && previous.finalScore().compareTo(current.finalScore())!=0)return true;
@@ -153,13 +187,7 @@ public class AssignmentEvaluationHistory {
                 if(history.get(index).id().equals(attempt.getPublishedEvaluationId()))previous=index;
                 if(history.get(index).id().equals(attempt.getCurrentEvaluationId()))current=index;
             }
-            if(previous>=0 && current>previous && officialResultChanged(history.get(previous),history.get(current))
-                    && history.subList(previous+1,current+1).stream().anyMatch(value->"REJUDGE".equals(value.kind()))) {
-                var assignment=attempt.getAssignment();
-                notifications.notifyStudent(attempt.getStudent(),"ASSIGNMENT_REJUDGE","Assignment grade updated",
-                        "Your assignment '"+assignment.getTitle()+"' score was updated to "+history.get(current).finalScore(),
-                        "/classrooms/"+assignment.getClassroom().getId()+"/assignments/"+assignment.getId(),null,assignment.getId());
-            }
+            notifyOfficialResult(attempt, history, previous, current);
             attempt.setPublishedEvaluationId(attempt.getCurrentEvaluationId());
         }
     }

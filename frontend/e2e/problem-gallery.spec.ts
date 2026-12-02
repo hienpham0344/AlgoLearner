@@ -6,8 +6,9 @@ test('public problem gallery discovery and return navigation', async ({ page }) 
   await page.getByLabel('Username or email').fill('learner@example.test');
   await page.getByLabel('Password', { exact: true }).fill('DemoPass123!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
   await page.goto('http://127.0.0.1:3100/practice?scope=public');
-  await expect(page.getByRole('heading', { name: 'Public catalog.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Public catalog.' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('heading', { name: 'Disjoint Interval Consolidation' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Start solving/ }).first()).toBeInViewport();
   await page.screenshot({ path: '../docs/feature/problem-gallery-after.png' });

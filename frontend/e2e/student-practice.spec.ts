@@ -133,7 +133,7 @@ test('student practice studio, inspector, coding workspace, error states, ledger
       }),
     }),
   );
-  await page.route('**/api/v1/dashboard/**', route =>
+  await page.route('**/api/v1/dashboards/**', route =>
     route.fulfill({
       status: 200,
       headers: backendHeaders,
@@ -197,8 +197,12 @@ test('student practice studio, inspector, coding workspace, error states, ledger
   await page.goto(`${base}/login`);
   await page.getByLabel('Username or email').fill('learner@example.test');
   await page.getByLabel('Password', { exact: true }).fill('DemoPass123!');
+  const signInResponse = page.waitForResponse(
+    response => response.url().endsWith('/api/v1/auth/login') && response.request().method() === 'POST',
+  );
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).toHaveURL(/\/dashboard/);
+  expect((await signInResponse).status()).toBe(200);
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 20_000 });
 
   let runs = 0;
   let submits = 0;

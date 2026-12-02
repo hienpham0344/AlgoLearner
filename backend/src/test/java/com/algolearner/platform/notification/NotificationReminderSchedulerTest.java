@@ -191,7 +191,6 @@ class NotificationReminderSchedulerTest {
         UUID studentId = UUID.randomUUID();
         when(jdbc.query(anyString(), anyMap(), any(RowMapper.class)))
                 .thenThrow(new RuntimeException("transient DB error"))
-                .thenReturn(List.of())
                 .thenReturn(List.of(studentId));
         when(notifications.insertReminderIfAbsent(eq(studentId), eq("STREAK_REMINDER"),
                 anyString(), anyString(), eq("/practice?scope=public"), isNull(), eq("STREAK_REMINDER:2026-12-01")))
@@ -199,7 +198,8 @@ class NotificationReminderSchedulerTest {
 
         scheduler.runScheduledReminders();
 
-        verify(jdbc, times(3)).query(anyString(), anyMap(), any(RowMapper.class));
+        // quiz-deadline + daily-streak; assignment deadlines are owned by DeadlineReminderService.
+        verify(jdbc, times(2)).query(anyString(), anyMap(), any(RowMapper.class));
         verify(notifications).insertReminderIfAbsent(eq(studentId), eq("STREAK_REMINDER"),
                 anyString(), anyString(), eq("/practice?scope=public"), isNull(), eq("STREAK_REMINDER:2026-12-01"));
     }

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { BarChart3, Bell, BookOpen, BookOpenText, ClipboardCheck, Code2, FileCode2, Users } from 'lucide-react';
+import { Award, BarChart3, Bell, BookOpen, BookOpenText, ClipboardCheck, Code2, FileCode2, Users } from 'lucide-react';
 import { useElasticInk } from '@/hooks/useElasticInk';
 import { classroomHref, type ClassroomSearch, type ClassroomSection } from '../navigation/classroomNavigation';
 import { prefetchClassroomSection } from '../navigation/classroomPrefetch';
@@ -99,6 +99,16 @@ export function ClassroomNavigation({
             </Link>
           );
         })}
+        {!admin && !isPreview && (
+          <Link
+            to={`/${displayRole.toLowerCase()}/classrooms/${encodeURIComponent(classId)}/gradebook`}
+            className="classroom-subnav-link"
+            data-active={false}
+          >
+            <Award size={16} aria-hidden="true" />
+            <span>{student ? 'My grades' : 'Gradebook'}</span>
+          </Link>
+        )}
         <span className="classroom-subnav-ink" aria-hidden="true" style={ink.style} />
       </nav>
       <div
