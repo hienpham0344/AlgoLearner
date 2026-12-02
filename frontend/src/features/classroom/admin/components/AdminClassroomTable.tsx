@@ -212,7 +212,18 @@ export function AdminClassroomTable({
                       <td className="admin-cls-action-cell">
                         <div className="admin-cls-actions">
                           <Link to={`${href}?tab=inspect`} className="admin-btn admin-btn-secondary" aria-label={`Inspect ${row.name}`}>Inspect</Link>
-                          <button type="button" className="admin-btn admin-btn-ghost" disabled={actionsDisabled} onClick={() => onTransfer(row)} aria-label={`Transfer owner for ${row.name}`}>Transfer</button>
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn-ghost"
+                            disabled={actionsDisabled || !active}
+                            title={!active ? 'Unarchive this classroom before transferring ownership' : undefined}
+                            onClick={() => onTransfer(row)}
+                            aria-label={!active
+                              ? `Transfer owner for ${row.name} (unarchive classroom first)`
+                              : `Transfer owner for ${row.name}`}
+                          >
+                            Transfer
+                          </button>
                           <button type="button" className={`admin-btn admin-btn-ghost${active ? ' admin-cls-archive' : ''}`} disabled={actionsDisabled} onClick={() => onToggleArchive(row)} aria-label={`${archiveAction} ${row.name}`}>{archiveAction}</button>
                         </div>
                       </td>

@@ -146,6 +146,10 @@ test('shared table searches classroom names, codes, teacher names and email and 
     assert.equal(container.querySelector('[aria-label="Inspect Algorithms Lab"]').getAttribute('href'), `${base}/active%2Falgorithms?tab=inspect`);
     assert.equal(container.querySelector('tbody th a').getAttribute('href'), `${base}/active%2Falgorithms`);
     await click(button(container, 'Transfer owner for Algorithms Lab'));
+    const archivedTransfer = button(container, 'Transfer owner for Data Structures (unarchive classroom first)');
+    assert.equal(archivedTransfer.disabled, true);
+    assert.match(archivedTransfer.getAttribute('title') ?? '', /Unarchive.*before transferring ownership/i);
+    await click(archivedTransfer);
     await click(button(container, 'Archive Algorithms Lab'));
     await click(button(container, 'Unarchive Data Structures'));
     assert.deepEqual(transferred, [rows[0].id]);
