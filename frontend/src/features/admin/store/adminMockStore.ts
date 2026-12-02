@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { CreateAdminAccountRequest } from '../api/adminAccountsApi';
 import type {
   AccountViolationRecord,
   AdminAccountRecord,
@@ -587,6 +588,15 @@ function replaceById<T extends { id: string }>(items: T[], updated: T): T[] {
   return items.map((item) => item.id === updated.id ? updated : item);
 }
 
+function updateAccountViolations(account: AdminAccountRecord, violations: AccountViolationRecord[], updatedAt: string) {
+  return {
+    ...account, updatedAt, violations,
+    ...('activeViolationCount' in account && {
+      activeViolationCount: violations.filter(({ revokedAt }) => revokedAt === null).length,
+    }),
+  };
+}
+
 type Content = AdminCourseItem | AdminProblemItem;
 
 interface ContentCollection<T extends Content> {
@@ -596,6 +606,47 @@ interface ContentCollection<T extends Content> {
 }
 
 const REASON_REQUIRED = 'A reason is required.';
+
+export type AdminAccountField = keyof CreateAdminAccountRequest;
+export type AdminAccountFieldErrors = Partial<Record<AdminAccountField, string>>;
+
+type CreatedDemoAccount = AdminAccountRecord & { lastActiveAt: null; activeViolationCount: number };
+type DemoAccountCreationResult =
+  | { ok: true; account: CreatedDemoAccount }
+  | { ok: false; field?: AdminAccountField; error: string };
+
+export function validateAdminAccountCreation(input: CreateAdminAccountRequest): AdminAccountFieldErrors {
+  const errors: AdminAccountFieldErrors = {};
+  const username = input.username.trim();
+  const email = input.email.trim();
+  const [localPart, domain, extra] = email.split('@');
+  const { password } = input;
+
+  if (input.role !== 'STUDENT' && input.role !== 'TEACHER') {
+    errors.role = 'Select Student or Teacher.';
+  }
+  const trimmedFullName = input.fullName?.trim() ?? '';
+  if (trimmedFullName.length > 150 || /[\u0000-\u001f\u007f-\u009f]/u.test(trimmedFullName)) {
+    errors.fullName = 'Full name must be 150 characters or fewer without control characters.';
+  }
+  if (/[@\u0000-\u001f\u007f-\u009f]/u.test(input.username)) {
+    errors.username = 'Username cannot contain @ or control characters.';
+  } else if (username.length < 3 || username.length > 50) {
+    errors.username = 'Username must be 3–50 characters.';
+  }
+  const emailLocalPart = /^[a-z\d!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z\d!#$%&'*+/=?^_`{|}~-]+)*$/i;
+  const emailDomain = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)+$/i;
+  if (email.length > 254 || !domain || extra !== undefined ||
+      localPart.length > 64 || !emailLocalPart.test(localPart) || !emailDomain.test(domain)) {
+    errors.email = 'Enter a valid email address (up to 254 characters).';
+  }
+  if (password.length < 8 || password.length > 72 || !/[a-z]/i.test(password) || !/[0-9]/.test(password)) {
+    errors.password = 'Use 8–72 characters with at least one ASCII letter and one ASCII digit.';
+  } else if (new TextEncoder().encode(password).length > 72) {
+    errors.password = 'Password must be 72 UTF-8 bytes or fewer.';
+  }
+  return errors;
+}
 
 export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
   const storage = options.storage === undefined ? getBrowserStorage() : options.storage;
@@ -654,6 +705,45 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
 
   function resetAdminMockStore() {
     replaceState(createSeed(now().toISOString()), true);
+  }
+
+  function createDemoAdminAccount(input: CreateAdminAccountRequest): DemoAccountCreationResult {
+    const errors = validateAdminAccountCreation(input);
+    const firstError = Object.entries(errors)[0] as [AdminAccountField, string] | undefined;
+    if (firstError) {
+      const [field, error] = firstError;
+      return { ok: false, field, error };
+    }
+
+    const username = input.username.trim();
+    const email = input.email.trim();
+    const identities = new Set(state.accounts.flatMap((account) => [
+      account.username.trim().toLowerCase(), account.email.trim().toLowerCase(),
+    ]));
+    if (identities.has(username.toLowerCase())) {
+      return { ok: false, field: 'username', error: 'An account already uses this username.' };
+    }
+    if (identities.has(email.toLowerCase())) {
+      return { ok: false, field: 'email', error: 'An account already uses this email address.' };
+    }
+
+    const createdAt = now().toISOString();
+    let id: string;
+    do {
+      id = `demo-account-${nextStamp(createdAt)}`;
+    } while (state.accounts.some((account) => account.id === id));
+
+    const account = {
+      id, username, email, fullName: input.fullName?.trim() ?? '', role: input.role,
+      status: 'ACTIVE', emailVerified: true, loginLockedUntil: null, suspensionReason: null,
+      suspensionEndsAt: null, deactivatedAt: null, lastLoginAt: null, lastActiveAt: null,
+      createdAt, updatedAt: createdAt, activeViolationCount: 0, violations: [],
+    } satisfies CreatedDemoAccount;
+    appendAuditLog({ accounts: [account, ...state.accounts] }, {
+      action: 'CREATE', category: 'ACCOUNT', targetType: 'ACCOUNT', targetId: account.id,
+      beforeState: null, afterState: { ...account }, reason: `Created ${input.role} account`,
+    }, createdAt);
+    return { ok: true, account };
   }
 
   function updateAccount(
@@ -747,7 +837,7 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
     const violation: AccountViolationRecord = {
       id: `violation-${stamp}`, accountId, requestId, reason, confirmedAt, revokedAt: null, revokeReason: null,
     };
-    const updated = { ...account, updatedAt: confirmedAt, violations: [violation, ...account.violations] };
+    const updated = updateAccountViolations(account, [violation, ...account.violations], confirmedAt);
     appendAuditLog({ accounts: replaceById(state.accounts, updated) }, {
       action: 'CONFIRM_VIOLATION', category: 'ACCOUNT', targetType: 'ACCOUNT', targetId: accountId,
       beforeState: { ...account }, afterState: { ...updated }, reason, metadata: { requestId, violationId: violation.id },
@@ -770,7 +860,7 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
 
     const revokedAt = now().toISOString();
     const violation = { ...existing, revokedAt, revokeReason: reason };
-    const updated = { ...account, updatedAt: revokedAt, violations: replaceById(account.violations, violation) };
+    const updated = updateAccountViolations(account, replaceById(account.violations, violation), revokedAt);
     appendAuditLog({ accounts: replaceById(state.accounts, updated) }, {
       action: 'REVOKE_VIOLATION', category: 'ACCOUNT', targetType: 'ACCOUNT', targetId: accountId,
       beforeState: { ...account }, afterState: { ...updated }, reason, metadata: { requestId: existing.requestId, violationId },
@@ -1037,7 +1127,7 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
   }
 
   return {
-    getAdminMockSnapshot, subscribeAdminMockStore, resetAdminMockStore,
+    getAdminMockSnapshot, subscribeAdminMockStore, resetAdminMockStore, createDemoAdminAccount,
     suspendAccount, unsuspendAccount, unlockAccount, deactivateAccount, reactivateAccount,
     confirmViolation, revokeViolation, reviewCourse, reviewProblem,
     updateCoursePublication, updateProblemPublication, updateProblemJudgeConstraints, updateProblemReportStatus,
@@ -1048,7 +1138,7 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
 const defaultAdminMockStore = createAdminMockStore();
 
 export const {
-  getAdminMockSnapshot, subscribeAdminMockStore, resetAdminMockStore,
+  getAdminMockSnapshot, subscribeAdminMockStore, resetAdminMockStore, createDemoAdminAccount,
   suspendAccount, unsuspendAccount, unlockAccount, deactivateAccount, reactivateAccount,
   confirmViolation, revokeViolation, reviewCourse, reviewProblem,
   updateCoursePublication, updateProblemPublication, updateProblemJudgeConstraints, updateProblemReportStatus,

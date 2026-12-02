@@ -1,47 +1,54 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import {
   AlertTriangle,
+  Ban,
   CheckCircle2,
   ChevronRight,
+  Flag,
   LockOpen,
+  MoreHorizontal,
   Search,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
   UserMinus,
-  Users,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
 import { LoadingScreen, LoadingValue } from '@/components/ui/LoadingScreen';
+import { Select } from '@/components/ui/Select';
 import type { ApiErrorResponse, PaginatedData } from '@/types/api';
 import type { UserRole } from '@/features/auth/types';
 import {
   adminAccountKeys,
   adminAccountsApi,
+  createAdminAccount,
   type AdminAccountView,
+  type CreateAdminAccountRequest,
 } from '../api/adminAccountsApi';
+import { adminAuditKeys } from '../api/adminAuditApi';
 import { useAdminMockStore } from '../store/adminMockStore';
 import type { AdminAccountRecord, AdminAccountRole, AdminAccountStatus } from '../types/admin';
 import { formatUtcToVn } from '../utils/adminFormatters';
 import {
-  AdminKpiStrip,
   AdminPageHeader,
   AdminPrototypeBanner,
-  AdminStatusPill,
   ReasonConfirmModal,
-  type AdminKpiItem,
-  type AdminStatusPillProps,
 } from '../components/AdminEditorialPrimitives';
 import {
   AccountViolationsDrawer,
+  type AccountDetailAction,
+  type AccountDetailSection,
   type AccountViolationFeedback,
 } from '../components/AccountViolationsDrawer';
+import { AddAccountDrawer } from '../components/AddAccountDrawer';
 import '@/features/dashboard/styles/role-dashboard.css';
 import '@/features/classroom/styles/classroom.css';
 import '../styles/admin-editorial.css';
@@ -91,16 +98,28 @@ interface PendingDemoAction {
   account: AdminAccountRecord;
 }
 
-const LIVE_STATUS_TABS: ReadonlyArray<{ id: LiveStatusTab; label: string }> = [
+type AccountDrawerSelection = (
+  | { mode: 'demo'; accountId: string }
+  | { mode: 'live'; account: AdminAccountView }
+) & { section: AccountDetailSection; requestKey: number };
+
+const LIVE_STATUS_TABS: ReadonlyArray<{
+  id: LiveStatusTab;
+  label: string;
+  tone?: StatusDotTone;
+  title?: string;
+}> = [
   { id: 'ALL', label: 'All' },
-  { id: 'ACTIVE', label: 'Active' },
-  { id: 'SUSPENDED', label: 'Suspended' },
-  { id: 'TEMPORARILY_LOCKED', label: 'Temp. Locked' },
-  { id: 'DEACTIVATED', label: 'Deactivated' },
-  { id: 'PENDING_VERIFICATION', label: 'Pending' },
+  { id: 'ACTIVE', label: 'Active', tone: 'sage' },
+  { id: 'SUSPENDED', label: 'Suspended', tone: 'crimson' },
+  { id: 'TEMPORARILY_LOCKED', label: 'Locked', tone: 'amber', title: 'Temporarily locked' },
+  { id: 'DEACTIVATED', label: 'Deactivated', tone: 'neutral' },
+  { id: 'PENDING_VERIFICATION', label: 'Pending', tone: 'ink' },
 ];
 
-function statusPillTone(status: string): AdminStatusPillProps['tone'] {
+type StatusDotTone = 'sage' | 'crimson' | 'amber' | 'neutral' | 'ink';
+
+function statusDotTone(status: string): StatusDotTone {
   switch (status) {
     case 'ACTIVE':
       return 'sage';
@@ -128,16 +147,37 @@ function statusDisplayLabel(status: AdminAccountStatus | string): string {
     case 'DEACTIVATED':
       return 'Deactivated';
     case 'PENDING_VERIFICATION':
-      return 'Pending Verification';
+      return 'Pending';
     default:
       return status;
   }
 }
 
-function rolePillTone(role: string): AdminStatusPillProps['tone'] {
-  if (role === 'TEACHER') return 'sage';
-  if (role === 'ADMIN') return 'amber';
-  return 'ink';
+function roleClassName(role: string): string {
+  if (role === 'TEACHER') return 'admin-acct-role admin-acct-role--teacher';
+  if (role === 'ADMIN') return 'admin-acct-role admin-acct-role--admin';
+  return 'admin-acct-role admin-acct-role--student';
+}
+
+function roleLabel(role: string): string {
+  if (role === 'TEACHER') return 'Teacher';
+  if (role === 'ADMIN') return 'Admin';
+  return 'Student';
+}
+
+function avatarClassName(role: string): string {
+  if (role === 'TEACHER') return 'admin-acct-avatar admin-acct-avatar--teacher';
+  if (role === 'ADMIN') return 'admin-acct-avatar admin-acct-avatar--admin';
+  return 'admin-acct-avatar admin-acct-avatar--student';
+}
+
+function getInitials(fullName: string | null | undefined, username: string): string {
+  const source = (fullName?.trim() || username.trim()).replace(/[_.-]+/g, ' ');
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase() || '?';
 }
 
 function countActiveViolations(account: AdminAccountRecord): number {
@@ -204,30 +244,297 @@ function getModalMeta(action: { kind: DemoMutationKind; account: { username: str
   }
 }
 
+interface AccountRowActionItem extends AccountDetailAction {
+  tone?: 'default' | 'sage' | 'amber' | 'crimson';
+  icon: 'details' | 'violations' | DemoMutationKind;
+  dividerBefore?: boolean;
+}
+
+const ACCOUNT_STATUS_ACTIONS: ReadonlyArray<{
+  kind: DemoMutationKind;
+  label: string;
+  tone: AccountRowActionItem['tone'];
+  eligible: (status: string) => boolean;
+}> = [
+  { kind: 'unlock', label: 'Unlock login', tone: 'sage', eligible: (status) => status === 'TEMPORARILY_LOCKED' },
+  { kind: 'unsuspend', label: 'Unsuspend account', tone: 'sage', eligible: (status) => status === 'SUSPENDED' },
+  { kind: 'reactivate', label: 'Reactivate account', tone: 'sage', eligible: (status) => status === 'DEACTIVATED' },
+  { kind: 'suspend', label: 'Suspend account…', tone: 'amber', eligible: (status) => status === 'ACTIVE' || status === 'TEMPORARILY_LOCKED' },
+  { kind: 'deactivate', label: 'Deactivate account…', tone: 'crimson', eligible: (status) => status !== 'DEACTIVATED' },
+];
+
+function isProtectedAccount(account: { id: string; role: string }, currentUserId?: string) {
+  return account.role === 'ADMIN' || account.id === currentUserId;
+}
+
+function isLiveAction(kind: DemoMutationKind): kind is LiveActionKind {
+  return kind !== 'unlock' && kind !== 'deactivate';
+}
+
+function accountMenuItems(
+  activeViolations: number,
+  openDetails: (section: AccountDetailSection) => void,
+  actions: readonly AccountRowActionItem[],
+): AccountRowActionItem[] {
+  return [
+    { id: 'details', label: 'View details', icon: 'details', onSelect: () => openDetails('overview') },
+    {
+      id: 'violations',
+      label: activeViolations ? `Manage violations (${activeViolations})` : 'Manage violations',
+      icon: 'violations',
+      onSelect: () => openDetails('violations'),
+    },
+    ...actions,
+  ];
+}
+
+function handleAccountRowClick(event: ReactMouseEvent<HTMLLIElement>, onOpen: () => void) {
+  if (
+    (event.target instanceof Element &&
+      event.target.closest('button, a, [role="menu"], [role="menuitem"], input')) ||
+    window.getSelection()?.toString().trim()
+  ) return;
+
+  event.currentTarget.querySelector<HTMLButtonElement>('.admin-acct-name')?.focus();
+  onOpen();
+}
+
+function AccountNameButton({ name, username, selected, onOpen }: {
+  name: string;
+  username: string;
+  selected: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="admin-acct-name"
+      aria-label={`View details for ${name} (@${username})`}
+      aria-expanded={selected}
+      onClick={(event) => {
+        event.stopPropagation();
+        event.currentTarget.focus();
+        onOpen();
+      }}
+    >
+      {name}
+    </button>
+  );
+}
+
+interface AccountRowActionsProps {
+  username: string;
+  isOpen: boolean;
+  flipUp: boolean;
+  onToggleMenu: () => void;
+  onCloseMenu: () => void;
+  menuItems: readonly AccountRowActionItem[];
+}
+
+const enabledMenuItemSelector = 'button[role="menuitem"]:not(:disabled)';
+
+function renderActionIcon(icon: AccountRowActionItem['icon']) {
+  switch (icon) {
+    case 'details':
+      return <ChevronRight size={13} aria-hidden="true" />;
+    case 'violations':
+      return <ShieldAlert size={13} aria-hidden="true" />;
+    case 'unlock':
+      return <LockOpen size={13} aria-hidden="true" />;
+    case 'unsuspend':
+      return <ShieldCheck size={13} aria-hidden="true" />;
+    case 'reactivate':
+      return <UserCheck size={13} aria-hidden="true" />;
+    case 'suspend':
+      return <Ban size={13} aria-hidden="true" />;
+    case 'deactivate':
+      return <UserMinus size={13} aria-hidden="true" />;
+  }
+}
+
+function AccountRowActions({
+  username,
+  isOpen,
+  flipUp,
+  onToggleMenu,
+  onCloseMenu,
+  menuItems,
+}: AccountRowActionsProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (isOpen) {
+      menuRef.current?.querySelector<HTMLButtonElement>(enabledMenuItemSelector)?.focus();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (containerRef.current && target && !containerRef.current.contains(target)) {
+        onCloseMenu();
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+  }, [isOpen, onCloseMenu]);
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!isOpen) return;
+
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      // Let native Tab navigation continue from the trigger after closing the menu.
+      triggerRef.current?.focus();
+      onCloseMenu();
+      return;
+    }
+
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>(enabledMenuItemSelector) ?? [],
+    );
+    if (items.length === 0) return;
+
+    const currentIndex = items.findIndex((item) => item === event.target);
+    let nextIndex: number;
+    switch (event.key) {
+      case 'ArrowDown':
+        nextIndex = (currentIndex + 1) % items.length;
+        break;
+      case 'ArrowUp':
+        nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = items.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    items[nextIndex]?.focus();
+  }
+
+  if (menuItems.length === 0) {
+    return <div className="admin-acct-actions" />;
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className="admin-acct-actions"
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={handleKeyDown}
+      onBlur={(event) => {
+        if (isOpen && !containerRef.current?.contains(event.relatedTarget)) {
+          onCloseMenu();
+        }
+      }}
+    >
+      <button
+        ref={triggerRef}
+        type="button"
+        className="admin-acct-menu-trigger"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? menuId : undefined}
+        aria-label={`Actions for ${username}`}
+        onClick={onToggleMenu}
+      >
+        <MoreHorizontal size={16} aria-hidden="true" />
+      </button>
+
+      {isOpen && (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={`Account actions for ${username}`}
+          className={`admin-acct-menu${flipUp ? ' admin-acct-menu--up' : ''}`}
+        >
+          {menuItems.map((item) => (
+            <div key={item.id}>
+              {item.dividerBefore && <div className="admin-acct-menu-divider" role="separator" />}
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                disabled={item.disabled}
+                className={`admin-acct-menu-item${
+                  item.tone && item.tone !== 'default'
+                    ? ` admin-acct-menu-item--${item.tone}`
+                    : ''
+                }`}
+                onClick={() => {
+                  triggerRef.current?.focus();
+                  onCloseMenu();
+                  item.onSelect();
+                }}
+              >
+                {renderActionIcon(item.icon)}
+                <span>{item.label}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AccountLedgerHeader({ timeLabel }: { timeLabel: string }) {
+  return (
+    <div className="admin-acct-head-bar" aria-hidden="true">
+      <span>User</span>
+      <span>Role</span>
+      <span>Status</span>
+      <span className="admin-acct-head-right admin-acct-head-time">{timeLabel}</span>
+      <span />
+    </div>
+  );
+}
+
 function LiveAccountSkeletonRow() {
   return (
-    <li className="role-ledger-row" style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
-      <div className="role-ledger-main" style={{ display: 'grid', gap: 6 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 15, fontWeight: 720 }}>
-            <LoadingValue width="15ch" />
-          </span>
-          <span className="admin-pill admin-pill--neutral">
-            <LoadingValue width="8ch" />
-          </span>
-          <span className="admin-pill admin-pill--neutral">
-            <LoadingValue width="9ch" />
-          </span>
-        </div>
-        <div className="role-ledger-meta" style={{ marginTop: 0 }}>
-          <LoadingValue width="26ch" />
+    <li className="admin-acct-row">
+      <div className="admin-acct-user">
+        <span className="admin-acct-avatar admin-acct-avatar--student" aria-hidden="true" />
+        <div className="admin-acct-main">
+          <div className="admin-acct-identity">
+            <span className="admin-acct-name">
+              <LoadingValue width="13ch" />
+            </span>
+          </div>
+          <div className="admin-acct-email">
+            <LoadingValue width="24ch" />
+          </div>
         </div>
       </div>
-      <div style={{ display: 'flex', gap: 6 }}>
-        <span className="admin-pill admin-pill--neutral">
-          <LoadingValue width="11ch" />
-        </span>
+      <div className="admin-acct-role">
+        <LoadingValue width="7ch" />
       </div>
+      <div className="admin-acct-status-cell">
+        <LoadingValue width="10ch" />
+      </div>
+      <div className="admin-acct-time">
+        <LoadingValue width="13ch" />
+      </div>
+      <div className="admin-acct-actions" />
     </li>
   );
 }
@@ -237,6 +544,8 @@ export function AdminAccountsPage() {
   const isDemoMode = useIsDemoMode();
   const queryClient = useQueryClient();
   const controlId = useId();
+  const directoryRef = useRef<HTMLDivElement>(null);
+  const [createDrawerMode, setCreateDrawerMode] = useState<'demo' | 'live' | null>(null);
 
   // Live backend state (!isDemoMode)
   const [page, setPage] = useState(0);
@@ -244,11 +553,20 @@ export function AdminAccountsPage() {
   const [liveRoleFilter, setLiveRoleFilter] = useState<LiveRoleFilter>('ALL');
   const [liveSearchInput, setLiveSearchInput] = useState('');
   const [debouncedLiveSearch, setDebouncedLiveSearch] = useState('');
-  const [activeLiveDrawerAccount, setActiveLiveDrawerAccount] = useState<AdminAccountView | null>(null);
+  const [drawerSelection, setDrawerSelection] = useState<AccountDrawerSelection | null>(null);
+  const drawerRequestKey = useRef(0);
   const [pendingLiveAction, setPendingLiveAction] = useState<PendingLiveAction | null>(null);
   const [liveSuspendEndsAtLocal, setLiveSuspendEndsAtLocal] = useState('');
   const [liveModalError, setLiveModalError] = useState<string | null>(null);
   const [liveFeedback, setLiveFeedback] = useState<AccountViolationFeedback | null>(null);
+  const [openMenuAccountId, setOpenMenuAccountId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCreateDrawerMode(null);
+    setDrawerSelection(null);
+    setPendingAction(null);
+    setPendingLiveAction(null);
+  }, [isDemoMode]);
 
   useEffect(() => {
     const trimmed = liveSearchInput.trim();
@@ -278,6 +596,21 @@ export function AdminAccountsPage() {
     retry: false,
   });
 
+  const liveCreateMutation = useMutation({
+    mutationFn: createAdminAccount,
+    retry: false,
+    gcTime: 0,
+    onSuccess: (account) => {
+      resetLiveFilters();
+      void queryClient.invalidateQueries({ queryKey: adminAccountKeys.all });
+      void queryClient.invalidateQueries({ queryKey: adminAuditKeys.all });
+      setLiveFeedback({
+        tone: 'success',
+        message: `Account @${account.username} created as ${roleLabel(account.role)}.`,
+      });
+    },
+  });
+
   const liveMutation = useMutation({
     mutationFn: (action: LiveMutationAction) => {
       if (action.kind === 'suspend') {
@@ -291,7 +624,8 @@ export function AdminAccountsPage() {
       }
       return adminAccountsApi.reactivate(action.account.id, action.reason);
     },
-    onSuccess: async (_updated, action) => {
+    onSuccess: async (updated, action) => {
+      applyLiveAccountPatch(updated.id, updated);
       await queryClient.invalidateQueries({ queryKey: adminAccountKeys.all });
       const message =
         action.kind === 'suspend'
@@ -314,6 +648,7 @@ export function AdminAccountsPage() {
   // Demo mode local store state (isDemoMode)
   const {
     accounts: demoAccounts,
+    createDemoAdminAccount,
     suspendAccount,
     unsuspendAccount,
     unlockAccount,
@@ -325,201 +660,102 @@ export function AdminAccountsPage() {
   const [statusTab, setStatusTab] = useState<DemoStatusTab>('ALL');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeDrawerAccountId, setActiveDrawerAccountId] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingDemoAction | null>(null);
   const [suspendEndsAtLocal, setSuspendEndsAtLocal] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
   const [demoFeedback, setDemoFeedback] = useState<AccountViolationFeedback | null>(null);
+
+  useEffect(() => {
+    setOpenMenuAccountId(null);
+  }, [
+    statusTab,
+    roleFilter,
+    searchQuery,
+    liveStatusTab,
+    liveRoleFilter,
+    debouncedLiveSearch,
+    page,
+    isDemoMode,
+  ]);
 
   const liveItems = useMemo(() => accountsQuery.data?.items ?? [], [accountsQuery.data]);
   const livePagination = accountsQuery.data?.pagination as DefensivePagination | undefined;
   const liveHasActiveFilters =
     liveStatusTab !== 'ALL' || liveRoleFilter !== 'ALL' || liveSearchInput.trim().length > 0;
 
-  const liveMetrics = useMemo(() => {
-    let studentCount = 0;
-    let teacherCount = 0;
-    let adminCount = 0;
-    let activeCount = 0;
-    let pendingCount = 0;
-    let suspendedCount = 0;
-    let lockedCount = 0;
-    let flaggedCount = 0;
-    let totalActiveViolations = 0;
-
-    for (const account of liveItems) {
-      if (account.role === 'STUDENT') studentCount += 1;
-      else if (account.role === 'TEACHER') teacherCount += 1;
-      else adminCount += 1;
-
-      if (account.status === 'ACTIVE') activeCount += 1;
-      else if (account.status === 'PENDING_VERIFICATION') pendingCount += 1;
-      else if (account.status === 'SUSPENDED') suspendedCount += 1;
-      else if (account.status === 'TEMPORARILY_LOCKED') lockedCount += 1;
-
-      const violationCount = account.activeViolationCount ?? 0;
-      if (violationCount > 0) flaggedCount += 1;
-      totalActiveViolations += violationCount;
-    }
-
-    return {
+  const liveMetrics = useMemo(
+    () => ({
       totalElements: livePagination?.totalElements ?? liveItems.length,
       totalPages: Math.max(1, livePagination?.totalPages ?? 1),
-      loadedCount: liveItems.length,
-      studentCount,
-      teacherCount,
-      adminCount,
-      activeCount,
-      pendingCount,
-      suspendedCount,
-      lockedCount,
-      flaggedCount,
-      totalActiveViolations,
-    };
-  }, [liveItems, livePagination]);
+    }),
+    [liveItems.length, livePagination],
+  );
 
-  const liveKpiItems: readonly AdminKpiItem[] = useMemo(() => {
-    const isPending = accountsQuery.isPending;
-    return [
-      {
-        id: 'live-total',
-        label: liveHasActiveFilters ? 'Matching Accounts' : 'Total Accounts',
-        value: isPending ? '—' : liveMetrics.totalElements,
-        detail: isPending
-          ? 'Loading directory…'
-          : `${liveMetrics.studentCount} students · ${liveMetrics.teacherCount} teachers${
-              liveMetrics.adminCount > 0 ? ` · ${liveMetrics.adminCount} admin` : ''
-            } on page`,
-        icon: <Users size={15} />,
-      },
-      {
-        id: 'live-active',
-        label: 'Active on Page',
-        value: isPending ? '—' : liveMetrics.activeCount,
-        detail: isPending
-          ? 'Checking verification states…'
-          : liveMetrics.pendingCount > 0
-            ? `${liveMetrics.pendingCount} pending email verification`
-            : `Of ${liveMetrics.loadedCount} loaded on page ${page + 1}`,
-        icon: <UserCheck size={15} />,
-      },
-      {
-        id: 'live-restricted',
-        label: 'Suspended / Locked',
-        value: isPending ? '—' : liveMetrics.suspendedCount + liveMetrics.lockedCount,
-        detail: isPending
-          ? 'Checking moderation status…'
-          : `${liveMetrics.suspendedCount} suspended · ${liveMetrics.lockedCount} temp. locked`,
-        icon: <ShieldAlert size={15} />,
-      },
-      {
-        id: 'live-flagged',
-        label: 'Flagged with Violations',
-        value: isPending ? '—' : liveMetrics.flaggedCount,
-        detail: isPending
-          ? 'Checking violation ledger…'
-          : `${liveMetrics.totalActiveViolations} active violations on page`,
-        icon: <AlertTriangle size={15} />,
-      },
-    ];
-  }, [accountsQuery.isPending, liveHasActiveFilters, liveMetrics, page]);
+  const demoDrawerAccount =
+    isDemoMode && drawerSelection?.mode === 'demo'
+      ? demoAccounts.find((account) => account.id === drawerSelection.accountId)
+      : undefined;
+  const liveDrawerSnapshot = !isDemoMode && drawerSelection?.mode === 'live' ? drawerSelection.account : null;
+  const listedLiveDrawerAccount = liveDrawerSnapshot
+    ? liveItems.find((item) => item.id === liveDrawerSnapshot.id)
+    : undefined;
+  const resolvedLiveDrawerAccount = listedLiveDrawerAccount ?? liveDrawerSnapshot;
 
-  const resolvedLiveDrawerAccount = useMemo(() => {
-    if (!activeLiveDrawerAccount) return null;
-    return (
-      liveItems.find((item) => item.id === activeLiveDrawerAccount.id) ?? activeLiveDrawerAccount
-    );
-  }, [activeLiveDrawerAccount, liveItems]);
+  useEffect(() => {
+    if (!listedLiveDrawerAccount) return;
+    setDrawerSelection((current) => (
+      current?.mode === 'live' && current.account.id === listedLiveDrawerAccount.id &&
+        current.account !== listedLiveDrawerAccount
+        ? { ...current, account: listedLiveDrawerAccount }
+        : current
+    ));
+  }, [listedLiveDrawerAccount]);
 
   const metrics = useMemo(() => {
-    let studentCount = 0;
-    let teacherCount = 0;
     let activeCount = 0;
-    let pendingCount = 0;
     let suspendedCount = 0;
     let lockedCount = 0;
     let deactivatedCount = 0;
     let flaggedCount = 0;
-    let totalActiveViolations = 0;
-    let totalRevokedViolations = 0;
 
     for (const account of demoAccounts) {
-      if (account.role === 'STUDENT') studentCount += 1;
-      else teacherCount += 1;
-
       if (account.status === 'ACTIVE') activeCount += 1;
-      else if (account.status === 'PENDING_VERIFICATION') pendingCount += 1;
       else if (account.status === 'SUSPENDED') suspendedCount += 1;
       else if (account.status === 'TEMPORARILY_LOCKED') lockedCount += 1;
       else if (account.status === 'DEACTIVATED') deactivatedCount += 1;
 
-      const activeViolations = countActiveViolations(account);
-      const revokedViolations = account.violations.length - activeViolations;
-      if (activeViolations > 0) flaggedCount += 1;
-      totalActiveViolations += activeViolations;
-      totalRevokedViolations += revokedViolations;
+      if (countActiveViolations(account) > 0) flaggedCount += 1;
     }
 
     return {
       total: demoAccounts.length,
-      studentCount,
-      teacherCount,
       activeCount,
-      pendingCount,
       suspendedCount,
       lockedCount,
       deactivatedCount,
       flaggedCount,
-      totalActiveViolations,
-      totalRevokedViolations,
     };
   }, [demoAccounts]);
 
-  const kpiItems: readonly AdminKpiItem[] = useMemo(
-    () => [
-      {
-        id: 'total',
-        label: 'Total Accounts',
-        value: metrics.total,
-        detail: `${metrics.studentCount} students · ${metrics.teacherCount} teachers`,
-        icon: <Users size={15} />,
-      },
-      {
-        id: 'active',
-        label: 'Active',
-        value: metrics.activeCount,
-        detail:
-          metrics.pendingCount > 0
-            ? `${metrics.pendingCount} pending email verification`
-            : 'Verified & active accounts',
-        icon: <UserCheck size={15} />,
-      },
-      {
-        id: 'restricted',
-        label: 'Suspended / Locked',
-        value: metrics.suspendedCount + metrics.lockedCount,
-        detail: `${metrics.suspendedCount} suspended · ${metrics.lockedCount} temp. locked`,
-        icon: <ShieldAlert size={15} />,
-      },
-      {
-        id: 'flagged',
-        label: 'Flagged with Violations',
-        value: metrics.flaggedCount,
-        detail: `${metrics.totalActiveViolations} active · ${metrics.totalRevokedViolations} revoked`,
-        icon: <AlertTriangle size={15} />,
-      },
-    ],
-    [metrics],
-  );
-
-  const statusTabs: ReadonlyArray<{ id: DemoStatusTab; label: string; count: number }> = useMemo(
+  const statusTabs: ReadonlyArray<{
+    id: DemoStatusTab;
+    label: string;
+    count: number;
+    tone?: StatusDotTone;
+    title?: string;
+  }> = useMemo(
     () => [
       { id: 'ALL', label: 'All', count: metrics.total },
-      { id: 'ACTIVE', label: 'Active', count: metrics.activeCount },
-      { id: 'SUSPENDED', label: 'Suspended', count: metrics.suspendedCount },
-      { id: 'TEMPORARILY_LOCKED', label: 'Temp. Locked', count: metrics.lockedCount },
-      { id: 'DEACTIVATED', label: 'Deactivated', count: metrics.deactivatedCount },
-      { id: 'FLAGGED', label: 'Flagged', count: metrics.flaggedCount },
+      { id: 'ACTIVE', label: 'Active', count: metrics.activeCount, tone: 'sage' },
+      { id: 'SUSPENDED', label: 'Suspended', count: metrics.suspendedCount, tone: 'crimson' },
+      {
+        id: 'TEMPORARILY_LOCKED',
+        label: 'Locked',
+        count: metrics.lockedCount,
+        tone: 'amber',
+        title: 'Temporarily locked',
+      },
+      { id: 'DEACTIVATED', label: 'Deactivated', count: metrics.deactivatedCount, tone: 'neutral' },
     ],
     [metrics],
   );
@@ -549,8 +785,67 @@ export function AdminAccountsPage() {
 
   const hasActiveFilters = statusTab !== 'ALL' || roleFilter !== 'ALL' || searchQuery.trim().length > 0;
 
+  function openAccountDetails(account: AdminAccountRecord | AdminAccountView, section: AccountDetailSection) {
+    const request = { section, requestKey: ++drawerRequestKey.current };
+    setOpenMenuAccountId(null);
+    setDrawerSelection('violations' in account
+      ? { ...request, mode: 'demo', accountId: account.id }
+      : { ...request, mode: 'live', account });
+  }
+
+  function closeAccountDetails() {
+    setDrawerSelection(null);
+    if (drawerSelection) {
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === document.body) {
+          directoryRef.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+        }
+      });
+    }
+  }
+
+  function applyLiveAccountPatch(accountId: string, patch: Partial<AdminAccountView>) {
+    setDrawerSelection((current) => (
+      current?.mode === 'live' && current.account.id === accountId
+        ? { ...current, account: { ...current.account, ...patch } }
+        : current
+    ));
+    queryClient.setQueriesData<PaginatedData<AdminAccountView>>(
+      { queryKey: [...adminAccountKeys.all, 'list'] },
+      (data) => data?.items.some((item) => item.id === accountId)
+        ? { ...data, items: data.items.map((item) => item.id === accountId ? { ...item, ...patch } : item) }
+        : data,
+    );
+  }
+
+  function getAccountActions(account: AdminAccountRecord | AdminAccountView): AccountRowActionItem[] {
+    if (isProtectedAccount(account, user?.id)) return [];
+    const actionItems: AccountRowActionItem[] = [];
+    for (const { kind, label, tone, eligible } of ACCOUNT_STATUS_ACTIONS) {
+      if (!eligible(account.status)) continue;
+      let onSelect: () => void;
+      if ('violations' in account) {
+        onSelect = () => openDemoActionModal(kind, account);
+      } else if (isLiveAction(kind)) {
+        onSelect = () => openLiveActionModal(kind, account);
+      } else {
+        continue;
+      }
+      actionItems.push({
+        id: kind,
+        label,
+        tone,
+        icon: kind,
+        dividerBefore: kind === 'suspend' || (kind === 'deactivate' && !actionItems.some((item) => item.id === 'suspend')),
+        disabled: !isDemoMode && liveMutation.isPending,
+        onSelect,
+      });
+    }
+    return actionItems;
+  }
+
   function openLiveActionModal(kind: LiveActionKind, account: AdminAccountView) {
-    if (account.role === 'ADMIN' || account.id === user?.id) return;
+    if (isProtectedAccount(account, user?.id)) return;
     setLiveModalError(null);
     setLiveSuspendEndsAtLocal('');
     setPendingLiveAction({ kind, account });
@@ -566,6 +861,7 @@ export function AdminAccountsPage() {
   function handleConfirmLiveAction(reason: string) {
     if (!pendingLiveAction || liveMutation.isPending) return;
     const { kind, account } = pendingLiveAction;
+    if (isProtectedAccount(account, user?.id)) return;
     const trimmedReason = reason.trim();
 
     if (trimmedReason.length > MAX_ACTION_REASON_LENGTH) {
@@ -612,7 +908,38 @@ export function AdminAccountsPage() {
     setPage(0);
   }
 
+  function handleOpenCreateDrawer() {
+    setOpenMenuAccountId(null);
+    setCreateDrawerMode(isDemoMode ? 'demo' : 'live');
+  }
+
+  function closeCreateDrawer() {
+    setCreateDrawerMode(null);
+  }
+
+  function handleCreateDemoAccount(input: CreateAdminAccountRequest) {
+    const result = createDemoAdminAccount(input);
+    if (!result.ok) return result;
+
+    setStatusTab('ALL');
+    setRoleFilter('ALL');
+    setSearchQuery('');
+    setDemoFeedback({
+      tone: 'success',
+      message: `Account @${result.account.username} created as ${roleLabel(result.account.role)}.`,
+    });
+  }
+
+  async function handleCreateLiveAccount(input: CreateAdminAccountRequest) {
+    try {
+      await liveCreateMutation.mutateAsync(input);
+    } finally {
+      liveCreateMutation.reset();
+    }
+  }
+
   function openDemoActionModal(kind: DemoMutationKind, account: AdminAccountRecord) {
+    if (isProtectedAccount(account, user?.id)) return;
     setModalError(null);
     setSuspendEndsAtLocal('');
     setPendingAction({ kind, account });
@@ -627,6 +954,7 @@ export function AdminAccountsPage() {
   function handleConfirmDemoAction(reason: string) {
     if (!pendingAction) return;
     const { kind, account } = pendingAction;
+    if (isProtectedAccount(account, user?.id)) return;
 
     if (kind === 'suspend') {
       let endsAtUtc: string | null = null;
@@ -684,7 +1012,7 @@ export function AdminAccountsPage() {
     setStatusTab('ALL');
     setRoleFilter('ALL');
     setSearchQuery('');
-    setActiveDrawerAccountId(null);
+    closeAccountDetails();
     closeDemoActionModal();
     setDemoFeedback({
       tone: 'success',
@@ -723,37 +1051,33 @@ export function AdminAccountsPage() {
     ? (livePagination.isLast ?? livePagination.last ?? page + 1 >= Math.max(1, livePagination.totalPages))
     : true;
 
+  const addAccountAction = (
+    <button
+      type="button"
+      className="admin-btn admin-btn--primary"
+      aria-haspopup="dialog"
+      disabled={!isDemoMode && liveCreateMutation.isPending}
+      onClick={handleOpenCreateDrawer}
+    >
+      <UserPlus size={15} aria-hidden="true" /> Add account
+    </button>
+  );
+
   return (
     <WorkspaceLayout role="ADMIN" breadcrumb={breadcrumb}>
-      <div className="admin-page">
+      <div className="admin-page" ref={directoryRef}>
         {isDemoMode ? (
           <>
             <AdminPrototypeBanner onReset={handleResetDemoData} />
 
-            <p
-              role="status"
-              style={{
-                margin: 0,
-                padding: '9px 12px',
-                borderRadius: 8,
-                border: '1px solid var(--dash-line)',
-                background: 'var(--admin-surface)',
-                color: 'var(--admin-secondary-ink)',
-                fontSize: 12,
-                lineHeight: 1.5,
-              }}
-            >
-              Backend connection is required to manage accounts on the live server — running interactive local prototype store.
-            </p>
-
             <AdminPageHeader
-              eyebrow="SRS 4.14 · FR-ADM-002"
-              title="Account Management"
-              subtitle="Review student and teacher account statuses, manage confirmed violations, and enforce suspension, unlock, or deactivation controls. Role switching between Student and Teacher is strictly prohibited."
-              meta="Displayed in UTC+7 (Asia/Ho_Chi_Minh) · Stored as ISO-8601 UTC"
+              title="Accounts"
+              subtitle="Manage student and teacher access, violations, and account lifecycle."
+              actions={addAccountAction}
             />
-
-            <AdminKpiStrip items={kpiItems} columns={4} />
+            {createDrawerMode === 'demo' && (
+              <AddAccountDrawer onClose={closeCreateDrawer} onCreate={handleCreateDemoAccount} />
+            )}
 
             {demoFeedback && (
               <div
@@ -795,74 +1119,77 @@ export function AdminAccountsPage() {
               </div>
             )}
 
-            <section className="admin-card" aria-label="Account directory and moderation controls">
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  marginBottom: 14,
-                }}
-              >
+            <section
+              className="admin-card admin-acct-card"
+              aria-label="Account directory and moderation controls"
+            >
+              <div className="admin-acct-tabbar">
                 <div
-                  className="classroom-tabs"
+                  className="admin-acct-tabs"
                   role="tablist"
                   aria-label="Filter accounts by status"
-                  style={{ flexWrap: 'wrap' }}
                 >
-                  {statusTabs.map((tab) => {
-                    const active = statusTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        data-active={active ? 'true' : undefined}
-                        className="classroom-tab-btn"
-                        onClick={() => setStatusTab(tab.id)}
-                      >
-                        {tab.label}{' '}
-                        <span
-                          style={{
-                            marginLeft: 4,
-                            fontFamily: 'var(--admin-mono)',
-                            fontSize: 11,
-                            opacity: active ? 0.9 : 0.7,
-                          }}
+                  <div className="admin-acct-tab-rail" role="none">
+                    {statusTabs.map((tab) => {
+                      const active = statusTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          title={tab.title}
+                          data-tone={tab.tone}
+                          className="admin-acct-tab"
+                          onClick={() => setStatusTab(tab.id)}
                         >
-                          {tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <span>{tab.label}</span>
+                          <span
+                            className={`admin-acct-tab-count${
+                              tab.count === 0 ? ' admin-acct-tab-count--zero' : ''
+                            }`}
+                          >
+                            {tab.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <span className="admin-acct-tab-divider" aria-hidden="true" />
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={statusTab === 'FLAGGED'}
+                    className="admin-acct-tab admin-acct-tab--flagged"
+                    onClick={() => setStatusTab('FLAGGED')}
+                  >
+                    <Flag size={12} aria-hidden="true" className="admin-acct-tab-flag-icon" />
+                    <span>Flagged</span>
+                    <span
+                      className={`admin-acct-tab-count${
+                        metrics.flaggedCount === 0 ? ' admin-acct-tab-count--zero' : ''
+                      }`}
+                    >
+                      {metrics.flaggedCount}
+                    </span>
+                  </button>
                 </div>
 
-                <span
-                  style={{
-                    color: 'var(--admin-secondary-ink)',
-                    font: '500 11px / 1.4 var(--admin-mono)',
-                  }}
-                >
-                  Showing {filteredDemoAccounts.length} of {demoAccounts.length}
+                <span className="admin-acct-summary">
+                  {filteredDemoAccounts.length === demoAccounts.length
+                    ? `${demoAccounts.length} accounts`
+                    : `${filteredDemoAccounts.length} of ${demoAccounts.length}`}
                 </span>
               </div>
 
-              <div className="admin-toolbar">
-                <div className="admin-toolbar-search" style={{ position: 'relative' }}>
+              <div className="admin-acct-controls">
+                <div className="admin-acct-search">
                   <Search
-                    size={15}
+                    size={14}
                     aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: 10,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--admin-secondary-ink)',
-                      pointerEvents: 'none',
-                    }}
+                    className="admin-acct-search-icon"
                   />
                   <label htmlFor={`${controlId}-search`} className="sr-only">
                     Search accounts by username or email
@@ -870,30 +1197,25 @@ export function AdminAccountsPage() {
                   <input
                     id={`${controlId}-search`}
                     type="search"
-                    className="admin-input"
-                    style={{ paddingLeft: 32 }}
-                    placeholder="Search username, full name, or email…"
+                    className="admin-acct-search-input"
+                    placeholder="Search name, username, or email…"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
                   />
                 </div>
 
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <label htmlFor={`${controlId}-role`} className="admin-field-label" style={{ fontSize: 12 }}>
-                    Role
-                  </label>
-                  <select
-                    id={`${controlId}-role`}
-                    className="admin-select"
-                    aria-label="Filter by role"
-                    value={roleFilter}
-                    onChange={(event) => setRoleFilter(event.target.value as RoleFilter)}
-                  >
-                    <option value="ALL">All Roles</option>
-                    <option value="STUDENT">Student</option>
-                    <option value="TEACHER">Teacher</option>
-                  </select>
-                </div>
+                <Select
+                  id={`${controlId}-role`}
+                  size="sm"
+                  className="form-select-trigger--inline"
+                  aria-label="Filter by role"
+                  value={roleFilter}
+                  onValueChange={(value) => setRoleFilter(value as RoleFilter)}
+                >
+                  <option value="ALL">All Roles</option>
+                  <option value="STUDENT">Student</option>
+                  <option value="TEACHER">Teacher</option>
+                </Select>
 
                 {hasActiveFilters && (
                   <button
@@ -905,7 +1227,7 @@ export function AdminAccountsPage() {
                       setSearchQuery('');
                     }}
                   >
-                    Clear Filters
+                    Clear
                   </button>
                 )}
               </div>
@@ -929,228 +1251,163 @@ export function AdminAccountsPage() {
                   )}
                 </div>
               ) : (
-                <ul
-                  className="role-ledger-list"
-                  style={{ listStyle: 'none', margin: 0, padding: 0 }}
-                  aria-label="Managed user accounts"
-                >
-                  {filteredDemoAccounts.map((account) => {
-                    const activeViolations = countActiveViolations(account);
-                    const revokedViolations = account.violations.length - activeViolations;
-                    const canSuspend =
-                      account.status === 'ACTIVE' || account.status === 'TEMPORARILY_LOCKED';
-                    const canUnsuspend = account.status === 'SUSPENDED';
-                    const canUnlock = account.status === 'TEMPORARILY_LOCKED';
-                    const canDeactivate = account.status !== 'DEACTIVATED';
-                    const canReactivate = account.status === 'DEACTIVATED';
+                <div className="admin-acct-ledger">
+                  <AccountLedgerHeader timeLabel="Last active" />
+                  <ul
+                    style={{ listStyle: 'none', margin: 0, padding: 0 }}
+                    aria-label="Managed user accounts"
+                  >
+                    {filteredDemoAccounts.map((account, index) => {
+                      const activeViolations = countActiveViolations(account);
+                      const revokedViolations = account.violations.length - activeViolations;
+                      const isSelected = demoDrawerAccount?.id === account.id;
+                      const isMenuOpen = openMenuAccountId === account.id;
+                      const flipUp =
+                        filteredDemoAccounts.length > 2 &&
+                        index >= filteredDemoAccounts.length - 2;
+                      const openDetails = (section: AccountDetailSection) => openAccountDetails(account, section);
+                      const isProtected = isProtectedAccount(account, user.id);
+                      const menuItems = isProtected ? [] : accountMenuItems(activeViolations, openDetails, getAccountActions(account));
 
-                    return (
-                      <li
-                        key={account.id}
-                        className="role-ledger-row"
-                        style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}
-                      >
-                        <div className="role-ledger-main" style={{ display: 'grid', gap: 6 }}>
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              alignItems: 'center',
-                              gap: 8,
-                            }}
-                          >
-                            <h2
-                              style={{
-                                margin: 0,
-                                fontSize: 15,
-                                fontWeight: 720,
-                                lineHeight: 1.3,
-                                color: 'var(--dash-ink)',
-                              }}
-                            >
-                              {account.username}
-                            </h2>
-                            {account.fullName && account.fullName !== account.username && (
-                              <span style={{ fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
-                                {account.fullName}
+                      const lastLoginDisplay = account.lastLoginAt
+                        ? formatUtcToVn(account.lastLoginAt)
+                        : 'Never';
+                      const updatedDisplay = formatUtcToVn(account.updatedAt);
+                      const primaryName =
+                        account.fullName && account.fullName.trim().length > 0
+                          ? account.fullName
+                          : account.username;
+                      const showHandle = primaryName !== account.username;
+
+                      const statusDetail = account.suspensionReason
+                        ? `Until ${
+                            account.suspensionEndsAt
+                              ? formatUtcToVn(account.suspensionEndsAt)
+                              : 'indefinite'
+                          } — ${account.suspensionReason}`
+                        : account.loginLockedUntil
+                          ? `Locked until ${formatUtcToVn(account.loginLockedUntil)}`
+                          : account.deactivatedAt
+                            ? `On ${formatUtcToVn(account.deactivatedAt)}`
+                            : !account.emailVerified
+                              ? 'Email unverified'
+                              : null;
+
+                      return (
+                        <li
+                          key={account.id}
+                          className={`admin-acct-row admin-acct-row--interactive${
+                            isMenuOpen ? ' admin-acct-row--menu-open' : ''
+                          }${isSelected ? ' admin-acct-row--selected' : ''}`}
+                          onClick={(event) => handleAccountRowClick(event, () => openDetails('overview'))}
+                        >
+                          <div className="admin-acct-user">
+                            <span className={avatarClassName(account.role)} aria-hidden="true">
+                              {getInitials(account.fullName, account.username)}
+                            </span>
+                            <div className="admin-acct-main">
+                              <div className="admin-acct-identity">
+                                <AccountNameButton
+                                  name={primaryName}
+                                  username={account.username}
+                                  selected={isSelected}
+                                  onOpen={() => openDetails('overview')}
+                                />
+                                {showHandle && (
+                                  <span className="admin-acct-handle">@{account.username}</span>
+                                )}
+                              </div>
+                              <span className="admin-acct-email" title={account.email}>
+                                {account.email}
                               </span>
-                            )}
-                            <AdminStatusPill tone={account.role === 'TEACHER' ? 'sage' : 'ink'} mono>
-                              {account.role}
-                            </AdminStatusPill>
-                            <AdminStatusPill tone={statusPillTone(account.status)} dot>
-                              {statusDisplayLabel(account.status)}
-                            </AdminStatusPill>
-                            <AdminStatusPill
-                              tone={activeViolations > 0 ? 'crimson' : 'neutral'}
-                              mono
-                            >
-                              {activeViolations}{' '}
-                              {activeViolations === 1 ? 'violation' : 'violations'}
-                              {revokedViolations > 0 ? ` (${revokedViolations} revoked)` : ''}
-                            </AdminStatusPill>
+                            </div>
                           </div>
 
-                          <div className="role-ledger-meta" style={{ marginTop: 0 }}>
-                            <span>{account.email}</span>
-                            {!account.emailVerified && <span>Unverified email</span>}
-                            <span>
-                              Last login:{' '}
-                              <span className="role-mono-code">
-                                {account.lastLoginAt ? formatUtcToVn(account.lastLoginAt) : 'Never'}
-                              </span>
-                            </span>
-                            <span>
-                              Updated:{' '}
-                              <span className="role-mono-code">{formatUtcToVn(account.updatedAt)}</span>
-                            </span>
-                          </div>
+                          <span className={roleClassName(account.role)}>
+                            {roleLabel(account.role)}
+                          </span>
 
-                          {(account.suspensionReason ||
-                            account.loginLockedUntil ||
-                            account.deactivatedAt) && (
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                gap: '4px 14px',
-                                padding: '7px 10px',
-                                borderRadius: 7,
-                                border: '1px solid var(--dash-line)',
-                                background: 'var(--admin-paper)',
-                                fontSize: 12,
-                                lineHeight: 1.45,
-                                color: 'var(--dash-ink)',
-                              }}
-                            >
-                              {account.suspensionReason && (
-                                <span>
-                                  <strong>Suspension:</strong> {account.suspensionReason}{' '}
-                                  <span className="role-mono-code">
-                                    (Until:{' '}
-                                    {account.suspensionEndsAt
-                                      ? formatUtcToVn(account.suspensionEndsAt)
-                                      : 'Indefinite'}
-                                    )
-                                  </span>
-                                </span>
-                              )}
-                              {account.loginLockedUntil && (
-                                <span>
-                                  <strong>Login locked until:</strong>{' '}
-                                  <span className="role-mono-code">
-                                    {formatUtcToVn(account.loginLockedUntil)}
-                                  </span>
-                                </span>
-                              )}
-                              {account.deactivatedAt && (
-                                <span>
-                                  <strong>Deactivated:</strong>{' '}
-                                  <span className="role-mono-code">
-                                    {formatUtcToVn(account.deactivatedAt)}
-                                  </span>
-                                </span>
+                          <div className="admin-acct-status-cell">
+                            <div className="admin-acct-status-top">
+                              <span className="admin-acct-status">
+                                <span
+                                  className={`admin-mod-dot admin-mod-dot--${statusDotTone(
+                                    account.status,
+                                  )}`}
+                                  aria-hidden="true"
+                                />
+                                <span>{statusDisplayLabel(account.status)}</span>
+                              </span>
+
+                              {activeViolations > 0 && (
+                                <button
+                                  type="button"
+                                  className="admin-acct-viol-link admin-acct-viol-link--flagged"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    event.currentTarget.focus();
+                                    openDetails('violations');
+                                  }}
+                                  title={
+                                    revokedViolations > 0
+                                      ? `${activeViolations} active, ${revokedViolations} revoked`
+                                      : `${activeViolations} active violation${
+                                          activeViolations === 1 ? '' : 's'
+                                        }`
+                                  }
+                                >
+                                  · {activeViolations}{' '}
+                                  {activeViolations === 1 ? 'violation' : 'violations'}
+                                </button>
                               )}
                             </div>
-                          )}
-                        </div>
 
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            alignItems: 'center',
-                            justifyContent: 'flex-end',
-                            gap: 6,
-                          }}
-                          aria-label={`Actions for ${account.username}`}
-                        >
-                          <button
-                            type="button"
-                            className="admin-btn admin-btn-secondary"
-                            onClick={() => setActiveDrawerAccountId(account.id)}
-                          >
-                            <ShieldAlert size={13} aria-hidden="true" />
-                            Manage Violations
-                            {activeViolations > 0 && (
-                              <span
-                                style={{
-                                  fontFamily: 'var(--admin-mono)',
-                                  fontSize: 11,
-                                  color: 'var(--admin-crimson)',
-                                }}
-                              >
-                                ({activeViolations})
+                            {statusDetail && (
+                              <span className="admin-acct-status-detail" title={statusDetail}>
+                                {statusDetail}
                               </span>
                             )}
-                          </button>
+                          </div>
 
-                          {canUnlock && (
-                            <button
-                              type="button"
-                              className="admin-btn admin-btn-sage"
-                              onClick={() => openDemoActionModal('unlock', account)}
-                            >
-                              <LockOpen size={13} aria-hidden="true" />
-                              Unlock
-                            </button>
-                          )}
+                          <span
+                            className="admin-acct-time"
+                            title={`Last login (UTC+7): ${lastLoginDisplay} · Updated: ${updatedDisplay}`}
+                          >
+                            <span className="sr-only">Last active: </span>
+                            {lastLoginDisplay}
+                          </span>
 
-                          {canSuspend && (
-                            <button
-                              type="button"
-                              className="admin-btn admin-btn-amber"
-                              onClick={() => openDemoActionModal('suspend', account)}
-                            >
-                              Suspend
-                            </button>
-                          )}
-
-                          {canUnsuspend && (
-                            <button
-                              type="button"
-                              className="admin-btn admin-btn-sage"
-                              onClick={() => openDemoActionModal('unsuspend', account)}
-                            >
-                              <ShieldCheck size={13} aria-hidden="true" />
-                              Unsuspend
-                            </button>
-                          )}
-
-                          {canDeactivate && (
-                            <button
-                              type="button"
-                              className="admin-btn admin-btn-danger"
-                              onClick={() => openDemoActionModal('deactivate', account)}
-                            >
-                              <UserMinus size={13} aria-hidden="true" />
-                              Deactivate
-                            </button>
-                          )}
-
-                          {canReactivate && (
-                            <button
-                              type="button"
-                              className="admin-btn admin-btn-sage"
-                              onClick={() => openDemoActionModal('reactivate', account)}
-                            >
-                              <UserCheck size={13} aria-hidden="true" />
-                              Reactivate
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                          <AccountRowActions
+                            username={account.username}
+                            isOpen={isMenuOpen}
+                            flipUp={flipUp}
+                            onToggleMenu={() =>
+                              setOpenMenuAccountId((current) =>
+                                current === account.id ? null : account.id,
+                              )
+                            }
+                            onCloseMenu={() => setOpenMenuAccountId(null)}
+                            menuItems={menuItems}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               )}
             </section>
 
             <AccountViolationsDrawer
-              accountId={activeDrawerAccountId}
+              key="demo-account-details"
+              accountId={demoDrawerAccount?.id ?? null}
               isLiveMode={false}
-              open={Boolean(activeDrawerAccountId)}
-              onClose={() => setActiveDrawerAccountId(null)}
+              open={Boolean(demoDrawerAccount)}
+              onClose={closeAccountDetails}
+              initialSection={drawerSelection?.section}
+              sectionRequestKey={drawerSelection?.requestKey}
+              isProtected={demoDrawerAccount && isProtectedAccount(demoDrawerAccount, user.id)}
+              isCurrentUser={demoDrawerAccount?.id === user.id}
+              quickActions={demoDrawerAccount && getAccountActions(demoDrawerAccount)}
               onFeedback={setDemoFeedback}
             />
 
@@ -1199,13 +1456,13 @@ export function AdminAccountsPage() {
         ) : (
           <>
             <AdminPageHeader
-              eyebrow="SRS 4.14 · FR-ADM-002"
-              title="Account Management"
-              subtitle="Review student and teacher account statuses, manage confirmed violations, and enforce suspension or reactivation controls. Role switching between Student and Teacher is strictly prohibited."
-              meta="Displayed in UTC+7 (Asia/Ho_Chi_Minh) · Stored as ISO-8601 UTC"
+              title="Accounts"
+              subtitle="Manage student and teacher access, violations, and account lifecycle."
+              actions={addAccountAction}
             />
-
-            <AdminKpiStrip items={liveKpiItems} columns={4} />
+            {createDrawerMode === 'live' && (
+              <AddAccountDrawer onClose={closeCreateDrawer} onCreate={handleCreateLiveAccount} />
+            )}
 
             {liveFeedback && (
               <div
@@ -1247,69 +1504,52 @@ export function AdminAccountsPage() {
               </div>
             )}
 
-            <section className="admin-card" aria-label="Live accounts directory">
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  marginBottom: 14,
-                }}
-              >
+            <section className="admin-card admin-acct-card" aria-label="Live accounts directory">
+              <div className="admin-acct-tabbar">
                 <div
-                  className="classroom-tabs"
+                  className="admin-acct-tabs"
                   role="tablist"
                   aria-label="Filter accounts by status"
-                  style={{ flexWrap: 'wrap' }}
                 >
-                  {LIVE_STATUS_TABS.map((tab) => {
-                    const active = liveStatusTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        data-active={active ? 'true' : undefined}
-                        className="classroom-tab-btn"
-                        onClick={() => {
-                          setLiveStatusTab(tab.id);
-                          setPage(0);
-                        }}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
+                  <div className="admin-acct-tab-rail" role="none">
+                    {LIVE_STATUS_TABS.map((tab) => {
+                      const active = liveStatusTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          title={tab.title}
+                          data-tone={tab.tone}
+                          className="admin-acct-tab"
+                          onClick={() => {
+                            setLiveStatusTab(tab.id);
+                            setPage(0);
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <span
-                  style={{
-                    color: 'var(--admin-secondary-ink)',
-                    font: '500 11px / 1.4 var(--admin-mono)',
-                  }}
-                >
+                <span className="admin-acct-summary">
                   {accountsQuery.isPending
-                    ? 'Loading accounts…'
-                    : `Showing ${liveItems.length} of ${liveMetrics.totalElements}`}
+                    ? 'Loading…'
+                    : `${liveMetrics.totalElements} ${
+                        liveMetrics.totalElements === 1 ? 'account' : 'accounts'
+                      }`}
                 </span>
               </div>
 
-              <div className="admin-toolbar">
-                <div className="admin-toolbar-search" style={{ position: 'relative' }}>
+              <div className="admin-acct-controls">
+                <div className="admin-acct-search">
                   <Search
-                    size={15}
+                    size={14}
                     aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: 10,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--admin-secondary-ink)',
-                      pointerEvents: 'none',
-                    }}
+                    className="admin-acct-search-icon"
                   />
                   <label htmlFor={`${controlId}-live-search`} className="sr-only">
                     Search accounts by username, full name, or email
@@ -1318,38 +1558,29 @@ export function AdminAccountsPage() {
                     id={`${controlId}-live-search`}
                     type="search"
                     maxLength={255}
-                    className="admin-input"
-                    style={{ paddingLeft: 32 }}
-                    placeholder="Search username, full name, or email…"
+                    className="admin-acct-search-input"
+                    placeholder="Search name, username, or email…"
                     value={liveSearchInput}
                     onChange={(event) => setLiveSearchInput(event.target.value)}
                   />
                 </div>
 
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <label
-                    htmlFor={`${controlId}-live-role`}
-                    className="admin-field-label"
-                    style={{ fontSize: 12 }}
-                  >
-                    Role
-                  </label>
-                  <select
-                    id={`${controlId}-live-role`}
-                    className="admin-select"
-                    aria-label="Filter by role"
-                    value={liveRoleFilter}
-                    onChange={(event) => {
-                      setLiveRoleFilter(event.target.value as LiveRoleFilter);
-                      setPage(0);
-                    }}
-                  >
-                    <option value="ALL">All Roles</option>
-                    <option value="STUDENT">Student</option>
-                    <option value="TEACHER">Teacher</option>
-                    <option value="ADMIN">Admin</option>
-                  </select>
-                </div>
+                <Select
+                  id={`${controlId}-live-role`}
+                  size="sm"
+                  className="form-select-trigger--inline"
+                  aria-label="Filter by role"
+                  value={liveRoleFilter}
+                  onValueChange={(value) => {
+                    setLiveRoleFilter(value as LiveRoleFilter);
+                    setPage(0);
+                  }}
+                >
+                  <option value="ALL">All Roles</option>
+                  <option value="STUDENT">Student</option>
+                  <option value="TEACHER">Teacher</option>
+                  <option value="ADMIN">Admin</option>
+                </Select>
 
                 {liveHasActiveFilters && (
                   <button
@@ -1357,16 +1588,16 @@ export function AdminAccountsPage() {
                     className="admin-btn admin-btn-ghost"
                     onClick={resetLiveFilters}
                   >
-                    Clear Filters
+                    Clear
                   </button>
                 )}
               </div>
 
               {accountsQuery.isPending ? (
-                <div role="status">
+                <div role="status" className="admin-acct-ledger">
                   <span className="sr-only">Loading accounts…</span>
+                  <AccountLedgerHeader timeLabel="Created" />
                   <ul
-                    className="role-ledger-list"
                     aria-busy="true"
                     style={{ listStyle: 'none', margin: 0, padding: 0 }}
                   >
@@ -1403,212 +1634,152 @@ export function AdminAccountsPage() {
                 </div>
               ) : (
                 <>
-                  <ul
-                    className="role-ledger-list"
-                    style={{ listStyle: 'none', margin: 0, padding: 0 }}
-                    aria-label="Managed user accounts"
-                  >
-                    {liveItems.map((account) => {
-                      const isOwnAccount = account.id === user.id;
-                      const isProtectedAdmin = account.role === 'ADMIN' || isOwnAccount;
-                      const activeViolations = account.activeViolationCount ?? 0;
-                      const canSuspend =
-                        !isProtectedAdmin &&
-                        (account.status === 'ACTIVE' || account.status === 'TEMPORARILY_LOCKED');
-                      const canUnsuspend = !isProtectedAdmin && account.status === 'SUSPENDED';
-                      const canReactivate = !isProtectedAdmin && account.status === 'DEACTIVATED';
+                  <div className="admin-acct-ledger">
+                    <AccountLedgerHeader timeLabel="Created" />
+                    <ul
+                      style={{ listStyle: 'none', margin: 0, padding: 0 }}
+                      aria-label="Managed user accounts"
+                    >
+                      {liveItems.map((account, index) => {
+                        const isOwnAccount = account.id === user.id;
+                        const isProtectedAdmin = isProtectedAccount(account, user.id);
+                        const isSelected = resolvedLiveDrawerAccount?.id === account.id;
+                        const activeViolations = account.activeViolationCount ?? 0;
+                        const isMenuOpen = openMenuAccountId === account.id;
+                        const flipUp = liveItems.length > 2 && index >= liveItems.length - 2;
+                        const openDetails = (section: AccountDetailSection) => openAccountDetails(account, section);
+                        const menuItems = isProtectedAdmin ? [] : accountMenuItems(activeViolations, openDetails, getAccountActions(account));
 
-                      return (
-                        <li
-                          key={account.id}
-                          className="role-ledger-row"
-                          style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}
-                        >
-                          <div className="role-ledger-main" style={{ display: 'grid', gap: 6 }}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                alignItems: 'center',
-                                gap: 8,
-                              }}
-                            >
-                              <h2
-                                style={{
-                                  margin: 0,
-                                  fontSize: 15,
-                                  fontWeight: 720,
-                                  lineHeight: 1.3,
-                                  color: 'var(--dash-ink)',
-                                }}
-                              >
-                                {account.username}
-                              </h2>
-                              {account.fullName && account.fullName !== account.username && (
-                                <span style={{ fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
-                                  {account.fullName}
-                                </span>
-                              )}
-                              <AdminStatusPill tone={rolePillTone(account.role)} mono>
-                                {account.role}
-                              </AdminStatusPill>
-                              <AdminStatusPill tone={statusPillTone(account.status)} dot>
-                                {statusDisplayLabel(account.status)}
-                              </AdminStatusPill>
-                              {account.role !== 'ADMIN' && (
-                                <AdminStatusPill
-                                  tone={activeViolations > 0 ? 'crimson' : 'neutral'}
-                                  mono
-                                >
-                                  {activeViolations}{' '}
-                                  {activeViolations === 1 ? 'violation' : 'violations'}
-                                </AdminStatusPill>
-                              )}
-                            </div>
+                        const primaryName =
+                          account.fullName && account.fullName.trim().length > 0
+                            ? account.fullName
+                            : account.username;
+                        const showHandle = primaryName !== account.username;
 
-                            <div className="role-ledger-meta" style={{ marginTop: 0 }}>
-                              <span>{account.email}</span>
-                              <span>
-                                Created:{' '}
-                                <span className="role-mono-code">
-                                  {formatUtcToVn(account.createdAt)}
-                                </span>
+                        const statusDetail =
+                          account.suspensionReason || account.suspensionEndsAt
+                            ? `Until ${
+                                account.suspensionEndsAt
+                                  ? formatUtcToVn(account.suspensionEndsAt)
+                                  : 'indefinite'
+                              }${account.suspensionReason ? ` — ${account.suspensionReason}` : ''}`
+                            : account.loginLockedUntil
+                              ? `Locked until ${formatUtcToVn(account.loginLockedUntil)}`
+                              : account.status === 'PENDING_VERIFICATION'
+                                ? 'Email unverified'
+                                : null;
+
+                        return (
+                          <li
+                            key={account.id}
+                            className={`admin-acct-row admin-acct-row--interactive${
+                              isMenuOpen ? ' admin-acct-row--menu-open' : ''
+                            }${isSelected ? ' admin-acct-row--selected' : ''}`}
+                            onClick={(event) => handleAccountRowClick(event, () => openDetails('overview'))}
+                          >
+                            <div className="admin-acct-user">
+                              <span className={avatarClassName(account.role)} aria-hidden="true">
+                                {getInitials(account.fullName, account.username)}
                               </span>
+                              <div className="admin-acct-main">
+                                <div className="admin-acct-identity">
+                                  <AccountNameButton
+                                    name={primaryName}
+                                    username={account.username}
+                                    selected={isSelected}
+                                    onOpen={() => openDetails('overview')}
+                                  />
+                                  {showHandle && (
+                                    <span className="admin-acct-handle">@{account.username}</span>
+                                  )}
+                                </div>
+                                <span className="admin-acct-email" title={account.email}>
+                                  {account.email}
+                                </span>
+                              </div>
                             </div>
 
-                            {(account.suspensionReason ||
-                              account.suspensionEndsAt ||
-                              account.loginLockedUntil) && (
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  flexWrap: 'wrap',
-                                  gap: '4px 14px',
-                                  padding: '7px 10px',
-                                  borderRadius: 7,
-                                  border: '1px solid var(--dash-line)',
-                                  background: 'var(--admin-paper)',
-                                  fontSize: 12,
-                                  lineHeight: 1.45,
-                                  color: 'var(--dash-ink)',
-                                }}
-                              >
-                                {(account.suspensionReason || account.suspensionEndsAt) && (
-                                  <span>
-                                    <strong>Suspension:</strong>{' '}
-                                    {account.suspensionReason || 'Active suspension'}{' '}
-                                    <span className="role-mono-code">
-                                      (Until:{' '}
-                                      {account.suspensionEndsAt
-                                        ? formatUtcToVn(account.suspensionEndsAt)
-                                        : 'Indefinite'}
-                                      )
-                                    </span>
-                                  </span>
-                                )}
-                                {account.loginLockedUntil && (
-                                  <span>
-                                    <strong>Login locked until:</strong>{' '}
-                                    <span className="role-mono-code">
-                                      {formatUtcToVn(account.loginLockedUntil)}
-                                    </span>
-                                  </span>
+                            <span className={roleClassName(account.role)}>
+                              {roleLabel(account.role)}
+                            </span>
+
+                            <div className="admin-acct-status-cell">
+                              <div className="admin-acct-status-top">
+                                <span className="admin-acct-status">
+                                  <span
+                                    className={`admin-mod-dot admin-mod-dot--${statusDotTone(
+                                      account.status,
+                                    )}`}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{statusDisplayLabel(account.status)}</span>
+                                </span>
+
+                                {activeViolations > 0 && (
+                                  <button
+                                    type="button"
+                                    className="admin-acct-viol-link admin-acct-viol-link--flagged"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      event.currentTarget.focus();
+                                      openDetails('violations');
+                                    }}
+                                  >
+                                    · {activeViolations}{' '}
+                                    {activeViolations === 1 ? 'violation' : 'violations'}
+                                  </button>
                                 )}
                               </div>
-                            )}
-                          </div>
 
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              alignItems: 'center',
-                              justifyContent: 'flex-end',
-                              gap: 6,
-                            }}
-                            aria-label={`Actions for ${account.username}`}
-                          >
+                              {statusDetail && (
+                                <span className="admin-acct-status-detail" title={statusDetail}>
+                                  {statusDetail}
+                                </span>
+                              )}
+                            </div>
+
+                            <time
+                              className="admin-acct-time"
+                              dateTime={account.createdAt}
+                              title={`Created (UTC+7): ${formatUtcToVn(account.createdAt)}`}
+                            >
+                              <span className="sr-only">Created: </span>
+                              {formatUtcToVn(account.createdAt)}
+                            </time>
+
                             {isProtectedAdmin ? (
-                              <AdminStatusPill tone="neutral" mono>
-                                {isOwnAccount ? 'Current admin session' : 'Protected Admin account'}
-                              </AdminStatusPill>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  className="admin-btn admin-btn-secondary"
-                                  onClick={() => setActiveLiveDrawerAccount(account)}
+                              <div className="admin-acct-actions">
+                                <span
+                                  className="admin-acct-protected"
+                                  role="note"
+                                  aria-label={
+                                    isOwnAccount ? 'Current admin session' : 'Protected admin account'
+                                  }
                                 >
-                                  <ShieldAlert size={13} aria-hidden="true" />
-                                  Manage Violations
-                                  {activeViolations > 0 && (
-                                    <span
-                                      style={{
-                                        fontFamily: 'var(--admin-mono)',
-                                        fontSize: 11,
-                                        color: 'var(--admin-crimson)',
-                                      }}
-                                    >
-                                      ({activeViolations})
-                                    </span>
-                                  )}
-                                </button>
-
-                                {canSuspend && (
-                                  <button
-                                    type="button"
-                                    className="admin-btn admin-btn-amber"
-                                    disabled={liveMutation.isPending}
-                                    onClick={() => openLiveActionModal('suspend', account)}
-                                  >
-                                    Suspend
-                                  </button>
-                                )}
-
-                                {canUnsuspend && (
-                                  <button
-                                    type="button"
-                                    className="admin-btn admin-btn-sage"
-                                    disabled={liveMutation.isPending}
-                                    onClick={() => openLiveActionModal('unsuspend', account)}
-                                  >
-                                    <ShieldCheck size={13} aria-hidden="true" />
-                                    Unsuspend
-                                  </button>
-                                )}
-
-                                {canReactivate && (
-                                  <button
-                                    type="button"
-                                    className="admin-btn admin-btn-sage"
-                                    disabled={liveMutation.isPending}
-                                    onClick={() => openLiveActionModal('reactivate', account)}
-                                  >
-                                    <UserCheck size={13} aria-hidden="true" />
-                                    Reactivate
-                                  </button>
-                                )}
-                              </>
+                                  {isOwnAccount ? 'You' : 'Protected'}
+                                </span>
+                              </div>
+                            ) : (
+                              <AccountRowActions
+                                username={account.username}
+                                isOpen={isMenuOpen}
+                                flipUp={flipUp}
+                                onToggleMenu={() =>
+                                  setOpenMenuAccountId((current) =>
+                                    current === account.id ? null : account.id,
+                                  )
+                                }
+                                onCloseMenu={() => setOpenMenuAccountId(null)}
+                                menuItems={menuItems}
+                              />
                             )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
 
-                  <div
-                    style={{
-                      marginTop: 16,
-                      paddingTop: 14,
-                      borderTop: '1px solid var(--dash-line)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 12,
-                      fontSize: 13,
-                    }}
-                  >
+                  <div className="admin-acct-pagination">
                     <span
                       style={{
                         color: 'var(--admin-secondary-ink)',
@@ -1644,11 +1815,18 @@ export function AdminAccountsPage() {
             </section>
 
             <AccountViolationsDrawer
+              key="live-account-details"
               accountId={resolvedLiveDrawerAccount?.id ?? null}
               liveAccount={resolvedLiveDrawerAccount}
               isLiveMode={true}
               open={Boolean(resolvedLiveDrawerAccount)}
-              onClose={() => setActiveLiveDrawerAccount(null)}
+              onClose={closeAccountDetails}
+              initialSection={drawerSelection?.section}
+              sectionRequestKey={drawerSelection?.requestKey}
+              isProtected={resolvedLiveDrawerAccount ? isProtectedAccount(resolvedLiveDrawerAccount, user.id) : false}
+              isCurrentUser={resolvedLiveDrawerAccount?.id === user.id}
+              quickActions={resolvedLiveDrawerAccount ? getAccountActions(resolvedLiveDrawerAccount) : undefined}
+              onLiveViolationCount={(accountId, activeViolationCount) => applyLiveAccountPatch(accountId, { activeViolationCount })}
               onFeedback={setLiveFeedback}
             />
 

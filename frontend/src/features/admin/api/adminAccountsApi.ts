@@ -16,6 +16,21 @@ export interface AdminAccountView {
   createdAt: string;
 }
 
+export type CreatableAdminAccountRole = 'STUDENT' | 'TEACHER';
+
+export interface CreateAdminAccountRequest {
+  fullName?: string | null;
+  username: string;
+  email: string;
+  role: CreatableAdminAccountRole;
+  password: string;
+}
+
+export async function createAdminAccount(payload: CreateAdminAccountRequest): Promise<AdminAccountView> {
+  const response = await apiClient.post<ApiResponse<AdminAccountView>>('/admin/accounts', payload);
+  return response.data.data;
+}
+
 export interface AccountViolationView {
   violationId: string;
   accountId: string;

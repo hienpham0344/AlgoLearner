@@ -27,28 +27,33 @@ export interface AccountViolationFeedback {
   message: string;
 }
 
+export type AccountDetailSection = 'overview' | 'violations';
+
+export interface AccountDetailAction {
+  id: string;
+  label: string;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
 export interface AccountViolationsDrawerProps {
   accountId: string | null;
   liveAccount?: AdminAccountView | null;
   isLiveMode?: boolean;
   open: boolean;
   onClose: () => void;
+  initialSection?: AccountDetailSection;
+  sectionRequestKey?: number;
+  isProtected?: boolean;
+  isCurrentUser?: boolean;
+  quickActions?: readonly AccountDetailAction[];
+  onLiveViolationCount?: (accountId: string, count: number) => void;
   onFeedback?: (feedback: AccountViolationFeedback) => void;
 }
 
-interface DrawerAccountSummary {
-  id: string;
-  username: string;
-  fullName: string | null;
-  email: string;
-  role: string;
-  status: string;
-  createdAt: string;
-  lastLoginAt: string | null;
-  suspensionEndsAt: string | null;
-  loginLockedUntil: string | null;
-  activeViolationCount?: number;
-}
+type DrawerAccountSummary = (AdminAccountRecord | AdminAccountView) &
+  Partial<Pick<AdminAccountRecord, 'emailVerified' | 'lastLoginAt' | 'updatedAt' | 'deactivatedAt'>> &
+  Pick<AdminAccountView, 'activeViolationCount'>;
 
 interface DrawerViolationItem {
   id: string;
@@ -125,10 +130,16 @@ function statusLabel(status: string): string {
   }
 }
 
-function rolePillTone(role: string): AdminStatusPillProps['tone'] {
-  if (role === 'TEACHER') return 'sage';
-  if (role === 'ADMIN') return 'amber';
-  return 'ink';
+const accountRoleLabels = { STUDENT: 'Student', TEACHER: 'Teacher', ADMIN: 'Admin' };
+
+function AccountDetailDate({ label, value }: { label: string; value?: string | null }) {
+  if (!value) return null;
+  return (
+    <div className="admin-detail-item">
+      <dt>{label}</dt>
+      <dd><time dateTime={value}>{formatUtcToVn(value)}</time></dd>
+    </div>
+  );
 }
 
 function mapDemoViolation(item: AccountViolationRecord): DrawerViolationItem {
@@ -165,6 +176,12 @@ export function AccountViolationsDrawer({
   isLiveMode,
   open,
   onClose,
+  initialSection = 'overview',
+  sectionRequestKey,
+  isProtected,
+  isCurrentUser,
+  quickActions = [],
+  onLiveViolationCount,
   onFeedback,
 }: AccountViolationsDrawerProps) {
   const isDemoMode = useIsDemoMode();
@@ -176,62 +193,23 @@ export function AccountViolationsDrawer({
   const demoAccount: AdminAccountRecord | null =
     !liveMode && accountId ? demoAccounts.find((item) => item.id === accountId) ?? null : null;
 
-  const account: DrawerAccountSummary | null = useMemo(() => {
-    if (!accountId) return null;
-    if (liveMode) {
-      if (liveAccount && liveAccount.id === accountId) {
-        return {
-          id: liveAccount.id,
-          username: liveAccount.username,
-          fullName: liveAccount.fullName ?? null,
-          email: liveAccount.email,
-          role: liveAccount.role,
-          status: liveAccount.status,
-          createdAt: liveAccount.createdAt,
-          lastLoginAt: null,
-          suspensionEndsAt: liveAccount.suspensionEndsAt ?? null,
-          loginLockedUntil: liveAccount.loginLockedUntil ?? null,
-          activeViolationCount: liveAccount.activeViolationCount,
-        };
-      }
-      return {
-        id: accountId,
-        username: accountId,
-        fullName: null,
-        email: '',
-        role: 'STUDENT',
-        status: 'ACTIVE',
-        createdAt: '',
-        lastLoginAt: null,
-        suspensionEndsAt: null,
-        loginLockedUntil: null,
-      };
-    }
-
-    if (!demoAccount) return null;
-    return {
-      id: demoAccount.id,
-      username: demoAccount.username,
-      fullName: demoAccount.fullName,
-      email: demoAccount.email,
-      role: demoAccount.role,
-      status: demoAccount.status,
-      createdAt: demoAccount.createdAt,
-      lastLoginAt: demoAccount.lastLoginAt,
-      suspensionEndsAt: demoAccount.suspensionEndsAt,
-      loginLockedUntil: demoAccount.loginLockedUntil,
-    };
-  }, [accountId, demoAccount, liveAccount, liveMode]);
+  const account: DrawerAccountSummary | null = liveMode
+    ? liveAccount && liveAccount.id === accountId ? liveAccount : null
+    : demoAccount;
+  const readOnly = isProtected || isCurrentUser || account?.role === 'ADMIN';
 
   const liveViolationsQuery = useQuery({
     queryKey: adminAccountKeys.violations(accountId ?? ''),
     queryFn: () => adminAccountsApi.listViolations(accountId as string),
-    enabled: open && liveMode && Boolean(accountId),
+    enabled: open && liveMode && Boolean(account),
     retry: false,
   });
 
   const formId = useId();
   const reasonInputRef = useRef<HTMLTextAreaElement>(null);
+  const violationsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const activeAccountIdRef = useRef<string | null>(accountId);
+  activeAccountIdRef.current = accountId;
 
   const [reason, setReason] = useState('');
   const [requestId, setRequestId] = useState<string>(() => createViolationRequestId());
@@ -250,33 +228,65 @@ export function AccountViolationsDrawer({
     setRequestId(createViolationRequestId());
   }, [accountId, liveMode]);
 
+  useEffect(() => {
+    if (!open || !account?.id || initialSection !== 'violations') return;
+    // Run after the drawer shell applies its initial focus.
+    const frame = window.requestAnimationFrame(() => {
+      const heading = violationsHeadingRef.current;
+      if (!heading) return;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({
+        block: 'start',
+        behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, account?.id, initialSection, sectionRequestKey]);
+
+  async function refreshLiveViolations(updated: AccountViolationView) {
+    const key = adminAccountKeys.violations(updated.accountId);
+    await queryClient.cancelQueries({ queryKey: key });
+    const cached = queryClient.setQueryData<AccountViolationView[]>(key, (records) =>
+      records && [...records.filter((record) => record.violationId !== updated.violationId), updated],
+    );
+    if (cached) {
+      onLiveViolationCount?.(updated.accountId, cached.filter((record) => !record.revokedAt).length);
+    }
+    await queryClient.invalidateQueries({ queryKey: adminAccountKeys.all });
+    const refreshed = queryClient.getQueryData<AccountViolationView[]>(key);
+    if (refreshed && refreshed !== cached) {
+      onLiveViolationCount?.(updated.accountId, refreshed.filter((record) => !record.revokedAt).length);
+    }
+  }
+
   const confirmMutation = useMutation({
     mutationFn: (vars: { targetId: string; targetUsername: string; requestId: string; reason: string }) =>
       adminAccountsApi.confirmViolation(vars.targetId, {
         requestId: vars.requestId,
         reason: vars.reason,
       }),
-    onSuccess: async (_data, vars) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminAccountKeys.violations(vars.targetId) }),
-        queryClient.invalidateQueries({ queryKey: adminAccountKeys.all }),
-      ]);
+    onSuccess: async (updated, vars) => {
+      await refreshLiveViolations(updated);
       const nextFeedback: AccountViolationFeedback = {
         tone: 'success',
         message: `Confirmed violation for @${vars.targetUsername} and logged to Security Audit Log.`,
       };
-      setReason('');
-      setFormError(null);
-      setRequestId(createViolationRequestId());
-      setFeedback(nextFeedback);
+      if (activeAccountIdRef.current === vars.targetId) {
+        setReason('');
+        setFormError(null);
+        setRequestId(createViolationRequestId());
+        setFeedback(nextFeedback);
+      }
       onFeedback?.(nextFeedback);
     },
-    onError: (error) => {
+    onError: (error, vars) => {
       // Preserve requestId across failed attempts so retries stay idempotent.
       const message = extractApiError(error, 'Unable to confirm account violation.');
-      setFormError(message);
       const nextFeedback: AccountViolationFeedback = { tone: 'error', message };
-      setFeedback(nextFeedback);
+      if (activeAccountIdRef.current === vars.targetId) {
+        setFormError(message);
+        setFeedback(nextFeedback);
+      }
       onFeedback?.(nextFeedback);
     },
   });
@@ -286,25 +296,26 @@ export function AccountViolationsDrawer({
       adminAccountsApi.revokeViolation(vars.targetId, vars.violationId, {
         reason: vars.reason,
       }),
-    onSuccess: async (_data, vars) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: adminAccountKeys.violations(vars.targetId) }),
-        queryClient.invalidateQueries({ queryKey: adminAccountKeys.all }),
-      ]);
+    onSuccess: async (updated, vars) => {
+      await refreshLiveViolations(updated);
       const nextFeedback: AccountViolationFeedback = {
         tone: 'success',
         message: `Revoked violation for @${vars.targetUsername} and logged to Security Audit Log.`,
       };
-      setRevokingViolation(null);
-      setRevokeModalError(null);
-      setFeedback(nextFeedback);
+      if (activeAccountIdRef.current === vars.targetId) {
+        setRevokingViolation(null);
+        setRevokeModalError(null);
+        setFeedback(nextFeedback);
+      }
       onFeedback?.(nextFeedback);
     },
-    onError: (error) => {
+    onError: (error, vars) => {
       const message = extractApiError(error, 'Unable to revoke account violation.');
-      setRevokeModalError(message);
       const nextFeedback: AccountViolationFeedback = { tone: 'error', message };
-      setFeedback(nextFeedback);
+      if (activeAccountIdRef.current === vars.targetId) {
+        setRevokeModalError(message);
+        setFeedback(nextFeedback);
+      }
       onFeedback?.(nextFeedback);
     },
   });
@@ -316,25 +327,16 @@ export function AccountViolationsDrawer({
     return demoAccount ? sortViolationsNewestFirst(demoAccount.violations.map(mapDemoViolation)) : [];
   }, [demoAccount, liveMode, liveViolationsQuery.data]);
 
-  const activeViolations = useMemo(
-    () => sortedViolations.filter((item) => !item.revokedAt),
-    [sortedViolations],
-  );
-  const revokedViolations = useMemo(
-    () => sortedViolations.filter((item) => Boolean(item.revokedAt)),
-    [sortedViolations],
-  );
-
-  const isAdminTarget = account?.role === 'ADMIN';
-  const displayedActiveCount =
-    liveMode && liveViolationsQuery.isPending && typeof account?.activeViolationCount === 'number'
-      ? account.activeViolationCount
-      : activeViolations.length;
+  const hasViolationHistory = !liveMode || liveViolationsQuery.data !== undefined;
+  const revokedCount = sortedViolations.filter((item) => item.revokedAt).length;
+  const activeCount = hasViolationHistory
+    ? sortedViolations.length - revokedCount
+    : account?.activeViolationCount;
+  const violationWritePending = liveMode && (confirmMutation.isPending || revokeMutation.isPending);
 
   function handleRecordViolation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!account || isAdminTarget) return;
-    if (liveMode && confirmMutation.isPending) return;
+    if (!open || !account || readOnly || violationWritePending) return;
 
     const trimmedReason = reason.trim();
     if (!trimmedReason) {
@@ -388,8 +390,8 @@ export function AccountViolationsDrawer({
   }
 
   function handleConfirmRevoke(revokeReason: string) {
-    if (!account || !revokingViolation) return;
-    if (liveMode && revokeMutation.isPending) return;
+    if (!open || !account || readOnly || violationWritePending ||
+      !revokingViolation || revokingViolation.accountId !== account.id || revokingViolation.revokedAt) return;
 
     const trimmedReason = revokeReason.trim();
     if (trimmedReason.length > MAX_VIOLATION_REASON_LENGTH) {
@@ -427,9 +429,10 @@ export function AccountViolationsDrawer({
     onFeedback?.(nextFeedback);
   }
 
-  const subtitleText = account
-    ? [account.fullName, account.email, 'Timestamps in UTC+7'].filter(Boolean).join(' · ')
-    : undefined;
+  const roleLabel = account && accountRoleLabels[account.role];
+  const hasLoginLock = account?.status === 'TEMPORARILY_LOCKED' && account.loginLockedUntil;
+  const hasSuspension = account?.status === 'SUSPENDED';
+  const hasDeactivation = account?.status === 'DEACTIVATED' && account.deactivatedAt;
 
   return (
     <>
@@ -437,225 +440,151 @@ export function AccountViolationsDrawer({
         open={open && Boolean(account)}
         onClose={onClose}
         width="lg"
-        eyebrow="FR-ADM-002 · Account Violations"
-        title={account ? `@${account.username}` : 'Account Violations'}
-        subtitle={subtitleText}
-        headerBadge={
-          account ? (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <AdminStatusPill tone={rolePillTone(account.role)} mono>
-                {account.role}
-              </AdminStatusPill>
-              <AdminStatusPill tone={statusPillTone(account.status)} dot>
-                {statusLabel(account.status)}
-              </AdminStatusPill>
-            </div>
-          ) : undefined
-        }
-        footer={
-          <button type="button" className="admin-btn admin-btn-secondary" onClick={onClose}>
-            Close Drawer
-          </button>
-        }
+        title={account?.fullName?.trim() || account?.username || 'Account details'}
+        subtitle={account ? `@${account.username} · ${roleLabel}` : undefined}
       >
         {account && (
-          <div style={{ display: 'grid', gap: 20 }}>
-            <dl className="admin-detail-grid" aria-label="Account violation summary">
-              <div className="admin-detail-item">
-                <dt>Active Violations</dt>
-                <dd>
-                  <AdminStatusPill tone={displayedActiveCount > 0 ? 'crimson' : 'sage'} mono>
-                    {displayedActiveCount} confirmed
-                  </AdminStatusPill>
-                </dd>
-              </div>
-              <div className="admin-detail-item">
-                <dt>Revoked History</dt>
-                <dd>
-                  <AdminStatusPill tone="neutral" mono>
-                    {liveMode && liveViolationsQuery.isPending ? '—' : `${revokedViolations.length} revoked`}
-                  </AdminStatusPill>
-                </dd>
-              </div>
-              <div className="admin-detail-item">
-                <dt>Account Created (UTC+7)</dt>
-                <dd style={{ fontFamily: 'var(--admin-mono)', fontSize: 12 }}>
-                  {formatUtcToVn(account.createdAt)}
-                </dd>
-              </div>
-              {liveMode ? (
+          <div className="admin-account-detail">
+            <section className="admin-account-detail-section" aria-labelledby={`${formId}-overview`}>
+              <h3 id={`${formId}-overview`} className="admin-card-title">Account Overview</h3>
+              <dl className="admin-detail-grid admin-account-detail-grid">
                 <div className="admin-detail-item">
-                  <dt>Active Restriction</dt>
-                  <dd style={{ fontFamily: 'var(--admin-mono)', fontSize: 12 }}>
-                    {account.suspensionEndsAt
-                      ? `Suspended until ${formatUtcToVn(account.suspensionEndsAt)}`
-                      : account.status === 'SUSPENDED'
-                        ? 'Suspended (Indefinite)'
-                        : account.loginLockedUntil
-                          ? `Login locked until ${formatUtcToVn(account.loginLockedUntil)}`
-                          : 'None'}
-                  </dd>
-                </div>
-              ) : (
-                <div className="admin-detail-item">
-                  <dt>Last Login (UTC+7)</dt>
-                  <dd style={{ fontFamily: 'var(--admin-mono)', fontSize: 12 }}>
-                    {account.lastLoginAt ? formatUtcToVn(account.lastLoginAt) : 'Never signed in'}
-                  </dd>
-                </div>
-              )}
-            </dl>
-
-            {feedback && (
-              <div
-                role={feedback.tone === 'error' ? 'alert' : 'status'}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '10px 12px',
-                  borderRadius: 9,
-                  border: `1px solid ${feedback.tone === 'error' ? '#eed2d8' : '#d6e2d1'}`,
-                  background:
-                    feedback.tone === 'error'
-                      ? 'var(--admin-crimson-surface)'
-                      : 'var(--admin-sage-surface)',
-                  color: feedback.tone === 'error' ? 'var(--admin-crimson)' : 'var(--admin-sage)',
-                  fontSize: 12.5,
-                  lineHeight: 1.5,
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
-                  {feedback.tone === 'error' ? (
-                    <AlertTriangle size={15} aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 size={15} aria-hidden="true" />
-                  )}
-                  {feedback.message}
-                </span>
-                <button
-                  type="button"
-                  className="admin-icon-btn"
-                  aria-label="Dismiss violation status message"
-                  onClick={() => setFeedback(null)}
-                  style={{ width: 26, minHeight: 26 }}
-                >
-                  <X size={13} aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
-            <section className="admin-card" aria-labelledby={`${formId}-heading`}>
-              <div className="admin-card-header" style={{ marginBottom: 10 }}>
-                <div>
-                  <h3 id={`${formId}-heading`} className="admin-card-title">
-                    Record New Violation
-                  </h3>
-                  <p className="admin-page-subtitle" style={{ marginTop: 4 }}>
-                    Confirmed violations are immutable until explicitly revoked and carry a stable idempotency request ID.
-                  </p>
-                </div>
-              </div>
-
-              {isAdminTarget ? (
-                <p
-                  role="note"
-                  style={{
-                    margin: 0,
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    border: '1px solid #ead4a3',
-                    background: 'var(--admin-amber-surface)',
-                    color: 'var(--admin-amber)',
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                  }}
-                >
-                  Violations cannot be confirmed against Admin accounts.
-                </p>
-              ) : (
-                <form onSubmit={handleRecordViolation} style={{ display: 'grid', gap: 10 }} noValidate>
-                  <div style={{ display: 'grid', gap: 6 }}>
-                    <label htmlFor={`${formId}-reason`} className="admin-field-label">
-                      Violation Reason <span aria-hidden="true">*</span>
-                    </label>
-                    <textarea
-                      ref={reasonInputRef}
-                      id={`${formId}-reason`}
-                      className="admin-input admin-reason-input"
-                      rows={3}
-                      maxLength={MAX_VIOLATION_REASON_LENGTH}
-                      required
-                      disabled={liveMode && confirmMutation.isPending}
-                      aria-required="true"
-                      aria-invalid={Boolean(formError) || undefined}
-                      aria-describedby={formError ? `${formId}-error ${formId}-req` : `${formId}-req`}
-                      placeholder="Describe the verified policy or academic integrity violation..."
-                      value={reason}
-                      onChange={(event) => {
-                        setReason(event.target.value);
-                        if (formError && event.target.value.trim()) {
-                          setFormError(null);
-                        }
-                      }}
-                    />
-                    {formError && (
-                      <p id={`${formId}-error`} className="admin-field-error" role="alert">
-                        {formError}
-                      </p>
+                  <dt>Email</dt>
+                  <dd>
+                    {account.email}
+                    {!liveMode && account.emailVerified === false && (
+                      <span className="admin-account-unverified">Unverified</span>
                     )}
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 10,
-                      paddingTop: 4,
-                    }}
-                  >
-                    <span
-                      id={`${formId}-req`}
-                      style={{
-                        color: 'var(--admin-secondary-ink)',
-                        font: '500 11px / 1.4 var(--admin-mono)',
-                        overflowWrap: 'anywhere',
-                      }}
-                    >
-                      Idempotency key: <strong style={{ color: 'var(--dash-ink)' }}>{requestId}</strong>
+                  </dd>
+                </div>
+                <div className="admin-detail-item">
+                  <dt>Role</dt>
+                  <dd>{roleLabel}</dd>
+                </div>
+                <div className="admin-detail-item">
+                  <dt>Status</dt>
+                  <dd>
+                    <span className="admin-acct-status">
+                      <span className={`admin-mod-dot admin-mod-dot--${statusPillTone(account.status)}`} aria-hidden="true" />
+                      {statusLabel(account.status)}
                     </span>
-                    <button
-                      type="submit"
-                      className="admin-btn admin-btn-danger"
-                      disabled={liveMode && confirmMutation.isPending}
-                    >
-                      <ShieldAlert size={14} aria-hidden="true" />
-                      {liveMode && confirmMutation.isPending ? 'Confirming…' : 'Confirm Violation'}
-                    </button>
-                  </div>
-                </form>
+                  </dd>
+                </div>
+                <div className="admin-detail-item">
+                  <dt>Account ID</dt>
+                  <dd><code className="admin-account-id">{account.id}</code></dd>
+                </div>
+                <AccountDetailDate label="Created" value={account.createdAt} />
+                <AccountDetailDate label="Last active" value={account.lastLoginAt} />
+                <AccountDetailDate label="Updated" value={account.updatedAt} />
+                <AccountDetailDate label="Deactivated" value={account.deactivatedAt} />
+              </dl>
+              {(readOnly || hasLoginLock || hasSuspension || hasDeactivation) && (
+                <div className="admin-account-notice" role="note">
+                  {readOnly && (
+                    <p>
+                      {isCurrentUser
+                        ? 'Your current admin session. Self-modification is disabled.'
+                        : 'Protected admin account. Status and violation controls are read-only.'}
+                    </p>
+                  )}
+                  {hasLoginLock && <p>Login locked until {formatUtcToVn(hasLoginLock)}</p>}
+                  {hasSuspension && (
+                    <>
+                      {account.suspensionReason && <p><strong>Suspension reason</strong><br />{account.suspensionReason}</p>}
+                      <p>{account.suspensionEndsAt ? `Until ${formatUtcToVn(account.suspensionEndsAt)}` : 'Indefinite suspension'}</p>
+                    </>
+                  )}
+                  {hasDeactivation && <p>Deactivated on {formatUtcToVn(hasDeactivation)}</p>}
+                </div>
               )}
             </section>
 
-            <section aria-labelledby={`${formId}-list-heading`} style={{ display: 'grid', gap: 10 }}>
-              <div className="admin-card-header" style={{ marginBottom: 0 }}>
-                <h3 id={`${formId}-list-heading`} className="admin-card-title">
-                  Violation Ledger ({liveMode && liveViolationsQuery.isPending ? '…' : sortedViolations.length})
+            {!readOnly && quickActions.length > 0 && (
+              <section className="admin-account-detail-section" aria-labelledby={`${formId}-actions`}>
+                <h3 id={`${formId}-actions`} className="admin-card-title">Quick Actions</h3>
+                <div className="admin-account-quick-actions">
+                  {quickActions.map((action) => (
+                    <button
+                      key={action.id}
+                      type="button"
+                      className="admin-btn admin-btn-secondary"
+                      disabled={action.disabled}
+                      onClick={(event) => {
+                        if (!open || readOnly) return;
+                        event.currentTarget.focus();
+                        action.onSelect();
+                      }}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className="admin-account-detail-section" aria-labelledby={`${formId}-list-heading`}>
+              <div className="admin-account-history-header">
+                <h3
+                  id={`${formId}-list-heading`}
+                  ref={violationsHeadingRef}
+                  tabIndex={-1}
+                  className="admin-card-title admin-account-history-heading"
+                >
+                  Violation History
                 </h3>
-                <span style={{ color: 'var(--admin-secondary-ink)', fontSize: 12 }}>
-                  Ordered newest first · UTC+7
-                </span>
+                <p className="admin-account-history-count" aria-live="polite">
+                  {activeCount !== undefined && `${activeCount} active`}
+                  {hasViolationHistory && ` · ${revokedCount} revoked`}
+                </p>
               </div>
+
+              {feedback && (
+                <div
+                  role={feedback.tone === 'error' ? 'alert' : 'status'}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '10px 12px',
+                    borderRadius: 9,
+                    border: `1px solid ${feedback.tone === 'error' ? '#eed2d8' : '#d6e2d1'}`,
+                    background:
+                      feedback.tone === 'error'
+                        ? 'var(--admin-crimson-surface)'
+                        : 'var(--admin-sage-surface)',
+                    color: feedback.tone === 'error' ? 'var(--admin-crimson)' : 'var(--admin-sage)',
+                    fontSize: 12.5,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
+                    {feedback.tone === 'error' ? (
+                      <AlertTriangle size={15} aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 size={15} aria-hidden="true" />
+                    )}
+                    {feedback.message}
+                  </span>
+                  <button
+                    type="button"
+                    className="admin-icon-btn"
+                    aria-label="Dismiss violation status message"
+                    onClick={() => setFeedback(null)}
+                    style={{ width: 26, minHeight: 26 }}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
 
               {liveMode && liveViolationsQuery.isPending ? (
                 <div className="admin-card admin-empty-state" role="status">
                   <h3>Loading violation history…</h3>
                   <p>Fetching confirmed and revoked records from the backend ledger.</p>
                 </div>
-              ) : liveMode && liveViolationsQuery.isError ? (
+              ) : liveMode && liveViolationsQuery.isError && !hasViolationHistory ? (
                 <div className="admin-card admin-empty-state" role="alert">
                   <h3>Unable to load violation history</h3>
                   <p>{extractApiError(liveViolationsQuery.error, 'Could not fetch account violations.')}</p>
@@ -752,13 +681,15 @@ export function AccountViolationsDrawer({
                           )}
                         </div>
 
-                        {!isRevoked && (
+                        {!readOnly && !isRevoked && (
                           <div style={{ flexShrink: 0 }}>
                             <button
                               type="button"
                               className="admin-btn admin-btn-secondary"
-                              disabled={liveMode && revokeMutation.isPending}
-                              onClick={() => {
+                              disabled={violationWritePending}
+                              onClick={(event) => {
+                                if (!open || readOnly || violationWritePending) return;
+                                event.currentTarget.focus();
                                 setRevokeModalError(null);
                                 setRevokingViolation(violation);
                               }}
@@ -773,13 +704,48 @@ export function AccountViolationsDrawer({
                   })}
                 </ul>
               )}
+
+              {!readOnly && (
+                <form
+                  className="admin-account-violation-form"
+                  aria-labelledby={`${formId}-record-heading`}
+                  onSubmit={handleRecordViolation}
+                  noValidate
+                >
+                  <h4 id={`${formId}-record-heading`} className="admin-card-title">Record New Violation</h4>
+                  <label htmlFor={`${formId}-reason`} className="admin-field-label">Violation reason</label>
+                  <textarea
+                    ref={reasonInputRef}
+                    id={`${formId}-reason`}
+                    className="admin-input admin-reason-input"
+                    rows={3}
+                    maxLength={MAX_VIOLATION_REASON_LENGTH}
+                    required
+                    disabled={violationWritePending}
+                    aria-invalid={Boolean(formError) || undefined}
+                    aria-describedby={formError ? `${formId}-error` : undefined}
+                    value={reason}
+                    onChange={(event) => {
+                      setReason(event.target.value);
+                      if (formError && event.target.value.trim()) setFormError(null);
+                    }}
+                  />
+                  {formError && (
+                    <p id={`${formId}-error`} className="admin-field-error" role="alert">{formError}</p>
+                  )}
+                  <button type="submit" className="admin-btn admin-btn-danger" disabled={violationWritePending}>
+                    <ShieldAlert size={14} aria-hidden="true" />
+                    {liveMode && confirmMutation.isPending ? 'Confirming…' : 'Confirm Violation'}
+                  </button>
+                </form>
+              )}
             </section>
           </div>
         )}
       </AdminSlideDrawer>
 
       <ReasonConfirmModal
-        open={Boolean(revokingViolation && account)}
+        open={Boolean(open && revokingViolation && account?.id === revokingViolation.accountId && !readOnly)}
         onClose={() => {
           if (liveMode && revokeMutation.isPending) return;
           setRevokingViolation(null);
