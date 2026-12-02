@@ -6,12 +6,14 @@ import com.algolearner.platform.auth.*;
 import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.*;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -60,6 +62,50 @@ public class AccountAdministrationService {
     }
 
     @Transactional
+    public AccountView createAccount(UUID actorId, CreateAccountRequest input) {
+        var actor = requireActiveAdmin(actorId);
+        var role = input.role();
+        if (role != AccountRole.STUDENT && role != AccountRole.TEACHER) {
+            throw new ApiException(ErrorCode.FORBIDDEN_OPERATION,
+                    "Admin accounts cannot be created through account administration.");
+        }
+
+        try {
+            AccountIdentityRegistration.validateUsername(input.username());
+        } catch (ApiException ex) {
+            throw new InvalidAccountFieldException("username", ex.getMessage());
+        }
+        String username = input.username().trim();
+        String email = normalizeEmail(input.email());
+        String fullName = normalizeFullName(input.fullName());
+        validatePassword(input.password());
+
+        AccountIdentityRegistration.lock(accounts, email, username);
+        if (AccountIdentityRegistration.conflicts(accounts, email, username)) {
+            throw new ApiException(ErrorCode.ACCOUNT_ALREADY_EXISTS);
+        }
+
+        var account = new AccountEntity();
+        account.setId(UUID.randomUUID());
+        account.setUsername(username);
+        account.setEmail(email);
+        account.setFullName(fullName);
+        account.setRole(role);
+        account.setStatus(AccountStatus.ACTIVE);
+        account.setPasswordHash(passwords.encode(input.password()));
+        account.setFailedLoginAttempts(0);
+
+        AccountEntity saved;
+        try {
+            saved = accounts.saveAndFlush(account);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ApiException(ErrorCode.ACCOUNT_ALREADY_EXISTS);
+        }
+        audit(actor, saved, "CREATE", "Created " + role.name() + " account");
+        return view(saved, 0L);
+    }
+
+    @Transactional
     public PageResponse<AccountView> list(UUID actorId, Pageable pageable) {
         return list(actorId, null, null, null, pageable);
     }
@@ -67,7 +113,7 @@ public class AccountAdministrationService {
     @Transactional
     public PageResponse<AccountView> list(UUID actorId, String q, AccountRole role, String status,
             Pageable pageable) {
-        admin(actorId);
+        requireActiveAdmin(actorId);
         releaseExpiredSuspensions();
         String query = normalizeQuery(q);
         String normalizedStatus = normalizeStatusFilter(status);
@@ -85,7 +131,7 @@ public class AccountAdministrationService {
 
     @Transactional
     public AccountView suspend(UUID actorId, UUID targetId, SuspendRequest input) {
-        var actor = admin(actorId);
+        var actor = requireActiveAdmin(actorId);
         var target = target(targetId);
         if (target.getRole() == AccountRole.ADMIN || target.getStatus() != AccountStatus.ACTIVE)
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Only active Student or Teacher accounts can be suspended.");
@@ -107,7 +153,7 @@ public class AccountAdministrationService {
 
     @Transactional
     public AccountView unsuspend(UUID actorId, UUID targetId, String reason) {
-        var actor = admin(actorId);
+        var actor = requireActiveAdmin(actorId);
         var target = target(targetId);
         if (target.getStatus() != AccountStatus.SUSPENDED)
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Account is not suspended.");
@@ -126,7 +172,7 @@ public class AccountAdministrationService {
 
     @Transactional
     public AccountView reactivate(UUID actorId, UUID targetId, String reason) {
-        var actor = admin(actorId);
+        var actor = requireActiveAdmin(actorId);
         var target = target(targetId);
         if (target.getStatus() != AccountStatus.DEACTIVATED)
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Account is not deactivated.");
@@ -312,12 +358,42 @@ public class AccountAdministrationService {
         return clean;
     }
 
+    private static String normalizeFullName(String fullName) {
+        if (fullName == null) return null;
+        String trimmed = fullName.trim();
+        if (trimmed.isBlank()) return null;
+        if (trimmed.length() > 150 || trimmed.codePoints().anyMatch(Character::isISOControl)) {
+            throw new InvalidAccountFieldException("fullName", "Use at most 150 characters and no control characters.");
+        }
+        return trimmed;
+    }
+
+    private static String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) {
+            throw new InvalidAccountFieldException("email", "Email is required.");
+        }
+        String normalized = email.toLowerCase(Locale.ROOT);
+        if (normalized.length() > 254 || normalized.codePoints().anyMatch(Character::isISOControl)) {
+            throw new InvalidAccountFieldException("email", "Use at most 254 characters and no control characters.");
+        }
+        return normalized;
+    }
+
+    private static void validatePassword(String password) {
+        if (password == null || password.length() < 8 || !password.matches("(?s)(?=.*[A-Za-z])(?=.*[0-9]).*")) {
+            throw new InvalidAccountFieldException("password", "Use at least 8 characters, including a letter and a number.");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new InvalidAccountFieldException("password", "Password is too long. Use at most 72 UTF-8 bytes.");
+        }
+    }
+
     private static String computeEffectiveStatus(String dbStatus, Instant loginLockedUntil, Instant now) {
         return loginLockedUntil != null && loginLockedUntil.isAfter(now) && "ACTIVE".equals(dbStatus)
                 ? "TEMPORARILY_LOCKED" : dbStatus;
     }
 
-    private AccountEntity admin(UUID actorId) {
+    private AccountEntity requireActiveAdmin(UUID actorId) {
         var actor = accounts.findById(actorId)
                 .orElseThrow(() -> new ApiException(ErrorCode.FORBIDDEN_OPERATION));
         if (actor.getStatus() != AccountStatus.ACTIVE || actor.getRole() != AccountRole.ADMIN)
@@ -350,5 +426,18 @@ public class AccountAdministrationService {
         return new AccountView(account.getId(), account.getUsername(), account.getFullName(), account.getEmail(),
                 account.getRole(), status, account.getSuspensionReason(), account.getSuspensionEndsAt(),
                 account.getLoginLockedUntil(), activeViolationCount, account.getCreatedAt());
+    }
+
+    static final class InvalidAccountFieldException extends ApiException {
+        private final String field;
+
+        InvalidAccountFieldException(String field, String message) {
+            super(ErrorCode.VALIDATION_FAILED, message);
+            this.field = field;
+        }
+
+        String field() {
+            return field;
+        }
     }
 }

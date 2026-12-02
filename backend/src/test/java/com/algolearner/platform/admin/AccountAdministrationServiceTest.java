@@ -1,5 +1,7 @@
 package com.algolearner.platform.admin;
 
+import com.algolearner.platform.admin.AccountAdminDtos.CreateAccountRequest;
+import com.algolearner.platform.audit.AccountAuditEntity;
 import com.algolearner.platform.audit.AccountAuditRepository;
 import com.algolearner.platform.auth.*;
 import com.algolearner.platform.common.exception.ApiException;
@@ -9,19 +11,25 @@ import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AccountAdministrationServiceTest {
+    private static final String VALID_PASSWORD = "Example123!";
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-12T00:00:00Z"), ZoneOffset.UTC);
     private final AccountRepository accounts = mock(AccountRepository.class);
     private final AuthSessionService sessions = mock(AuthSessionService.class);
@@ -29,6 +37,145 @@ class AccountAdministrationServiceTest {
     private final PasswordEncoder passwords = mock(PasswordEncoder.class);
     private final AccountAdministrationService service =
             new AccountAdministrationService(accounts, sessions, audits, passwords, clock);
+
+    @Test
+    void createsActiveStudentWithNormalizedIdentityBcryptAndAudit() {
+        var admin = activeAdmin();
+        var bcrypt = new BCryptPasswordEncoder(12);
+        var serviceWithBcrypt = new AccountAdministrationService(accounts, sessions, audits, bcrypt, clock);
+        when(accounts.saveAndFlush(any(AccountEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = serviceWithBcrypt.createAccount(admin.getId(), new CreateAccountRequest(
+                "  Alice Nguyen  ", "  Alice01  ", "  ALICE@EXAMPLE.EDU  ", AccountRole.STUDENT, VALID_PASSWORD));
+
+        var saved = ArgumentCaptor.forClass(AccountEntity.class);
+        var audit = ArgumentCaptor.forClass(AccountAuditEntity.class);
+        var order = inOrder(accounts, audits);
+        order.verify(accounts).lockIdentity("alice01");
+        order.verify(accounts).lockIdentity("alice@example.edu");
+        order.verify(accounts).existsConflictingIdentity("alice@example.edu", "alice01");
+        order.verify(accounts).saveAndFlush(saved.capture());
+        order.verify(audits).save(audit.capture());
+
+        var account = saved.getValue();
+        assertThat(result.id()).isNotNull().isEqualTo(account.getId());
+        assertThat(result.role()).isEqualTo(AccountRole.STUDENT);
+        assertThat(result.status()).isEqualTo("ACTIVE");
+        assertThat(result.fullName()).isEqualTo("Alice Nguyen");
+        assertThat(result.username()).isEqualTo("Alice01");
+        assertThat(result.email()).isEqualTo("alice@example.edu");
+        assertThat(account.getFailedLoginAttempts()).isZero();
+        assertThat(account.getPasswordHash()).isNotEqualTo(VALID_PASSWORD).startsWith("$2a$12$");
+        assertThat(bcrypt.matches(VALID_PASSWORD, account.getPasswordHash())).isTrue();
+        assertThat(audit.getValue().getActor()).isSameAs(admin);
+        assertThat(audit.getValue().getTarget()).isSameAs(account);
+        assertThat(audit.getValue().getAction()).isEqualTo("CREATE");
+        assertThat(audit.getValue().getReason()).isEqualTo("Created STUDENT account");
+        verifyNoInteractions(sessions);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "  "})
+    void createsActiveTeacherWithoutFullName(String fullName) {
+        var admin = activeAdmin();
+        when(accounts.saveAndFlush(any(AccountEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.createAccount(admin.getId(), new CreateAccountRequest(
+                fullName, "teacher01", "teacher@example.edu", AccountRole.TEACHER, VALID_PASSWORD));
+
+        assertThat(result.role()).isEqualTo(AccountRole.TEACHER);
+        assertThat(result.status()).isEqualTo("ACTIVE");
+        assertThat(result.fullName()).isNull();
+    }
+
+    @Test
+    void rejectsAdminAndNullTargetRolesBeforeIdentityChecks() {
+        var admin = activeAdmin();
+
+        assertCreateError(admin.getId(), new CreateAccountRequest(null, "ab", "new@example.edu", AccountRole.ADMIN,
+                VALID_PASSWORD), ErrorCode.FORBIDDEN_OPERATION);
+        assertCreateError(admin.getId(), new CreateAccountRequest(null, "ab", "new@example.edu", null,
+                VALID_PASSWORD), ErrorCode.FORBIDDEN_OPERATION);
+
+        verify(accounts, times(2)).findById(admin.getId());
+        verifyNoMoreInteractions(accounts);
+        verifyNoInteractions(passwords, audits);
+    }
+
+    @Test
+    void requiresAnExistingActiveAdmin() {
+        var student = account(AccountRole.STUDENT);
+        var inactiveAdmin = account(AccountRole.ADMIN);
+        inactiveAdmin.setStatus(AccountStatus.DEACTIVATED);
+        when(accounts.findById(student.getId())).thenReturn(Optional.of(student));
+        when(accounts.findById(inactiveAdmin.getId())).thenReturn(Optional.of(inactiveAdmin));
+        var request = new CreateAccountRequest(null, "student01", "new@example.edu", AccountRole.STUDENT, VALID_PASSWORD);
+
+        assertCreateError(student.getId(), request, ErrorCode.FORBIDDEN_OPERATION);
+        assertCreateError(inactiveAdmin.getId(), request, ErrorCode.FORBIDDEN_OPERATION);
+        assertCreateError(UUID.randomUUID(), request, ErrorCode.FORBIDDEN_OPERATION);
+
+        verify(accounts, never()).lockIdentity(anyString());
+        verifyNoInteractions(passwords, audits);
+    }
+
+    @Test
+    void rejectsConflictingIdentityBeforeHashingOrSaving() {
+        var admin = activeAdmin();
+        when(accounts.existsConflictingIdentity("new@example.edu", "student01")).thenReturn(true);
+
+        assertCreateError(admin.getId(), new CreateAccountRequest(null, "Student01", "NEW@EXAMPLE.EDU",
+                AccountRole.STUDENT, VALID_PASSWORD), ErrorCode.ACCOUNT_ALREADY_EXISTS);
+
+        verify(accounts, never()).saveAndFlush(any());
+        verifyNoInteractions(passwords, audits);
+    }
+
+    @Test
+    void mapsAccountInsertIntegrityViolationToConflictWithoutAuditing() {
+        var admin = activeAdmin();
+        when(accounts.saveAndFlush(any(AccountEntity.class)))
+                .thenThrow(new DataIntegrityViolationException("Unique identity constraint"));
+
+        assertCreateError(admin.getId(), new CreateAccountRequest(null, "student01", "new@example.edu",
+                AccountRole.STUDENT, VALID_PASSWORD), ErrorCode.ACCOUNT_ALREADY_EXISTS);
+
+        verifyNoInteractions(audits);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ab", " a ", "student@school", "ab\0c"})
+    void rejectsInvalidUsernamesBeforeLocking(String username) {
+        var admin = activeAdmin();
+
+        assertCreateError(admin.getId(), new CreateAccountRequest(null, username, "new@example.edu",
+                AccountRole.STUDENT, VALID_PASSWORD), ErrorCode.VALIDATION_FAILED);
+
+        verify(accounts, never()).lockIdentity(anyString());
+        verifyNoInteractions(passwords, audits);
+    }
+
+    @Test
+    void rejectsOversizeUtf8PasswordBeforeLockingAndAcceptsThe72ByteBoundary() {
+        var admin = activeAdmin();
+        String boundary = "A1" + "é".repeat(35);
+        var request = new CreateAccountRequest(null, "student01", "new@example.edu", AccountRole.STUDENT, boundary);
+        var oversize = new CreateAccountRequest(null, "student01", "new@example.edu", AccountRole.STUDENT, boundary + "a");
+        when(accounts.saveAndFlush(any(AccountEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThatThrownBy(() -> service.createAccount(admin.getId(), oversize))
+                .isInstanceOfSatisfying(AccountAdministrationService.InvalidAccountFieldException.class, ex -> {
+                    assertThat(ex.field()).isEqualTo("password");
+                    assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED.getCode());
+                    assertThat(ex.getMessage()).doesNotContain(oversize.password());
+                });
+        verify(accounts, never()).lockIdentity(anyString());
+        verifyNoInteractions(passwords, audits);
+
+        assertThat(service.createAccount(admin.getId(), request).status()).isEqualTo("ACTIVE");
+        verify(passwords).encode(boundary);
+    }
 
     @Test
     void suspensionRequiresAdminAndRevokesTargetSessions() {
@@ -186,6 +333,17 @@ class AccountAdministrationServiceTest {
                 .isInstanceOf(ApiException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.VALIDATION_FAILED.name());
+    }
+
+    private AccountEntity activeAdmin() {
+        var admin = account(AccountRole.ADMIN);
+        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
+        return admin;
+    }
+
+    private void assertCreateError(UUID actorId, CreateAccountRequest request, ErrorCode error) {
+        assertThatThrownBy(() -> service.createAccount(actorId, request))
+                .isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.getErrorCode()).isEqualTo(error.getCode()));
     }
 
     private AccountEntity account(AccountRole role) {
