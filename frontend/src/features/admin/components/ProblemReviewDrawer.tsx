@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Cpu,
   Info,
@@ -43,17 +45,6 @@ export interface ProblemReviewDrawerProps {
 }
 
 type PillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
-
-function getDifficultyTone(difficulty: AdminProblemDifficulty): PillTone {
-  switch (difficulty) {
-    case 'EASY':
-      return 'sage';
-    case 'MEDIUM':
-      return 'amber';
-    case 'HARD':
-      return 'crimson';
-  }
-}
 
 function getReviewTone(status: BackendProblemReviewStatus): PillTone {
   switch (status) {
@@ -178,6 +169,10 @@ export function ProblemReviewDrawer({
     displayReviewStatus !== 'PENDING_REVIEW' &&
     displayPubStatus !== 'ARCHIVED';
   const isLivePendingReview = !isDemoMode && displayReviewStatus === 'PENDING_REVIEW';
+  const isReviewLoading = !isDemoMode && detailQuery.isLoading;
+  const isPendingReview = isDemoMode
+    ? displayReviewStatus === 'PENDING_REVIEW'
+    : isLivePendingReview;
 
   const latestConstraintAudit =
     isDemoMode && problem
@@ -219,6 +214,7 @@ export function ProblemReviewDrawer({
   const [pubReason, setPubReason] = useState('');
   const [pubError, setPubError] = useState<string | null>(null);
   const [pubFeedback, setPubFeedback] = useState<string | null>(null);
+  const [lifecycleExpandedOverride, setLifecycleExpandedOverride] = useState<boolean | null>(null);
 
   const constraintReasonRef = useRef<HTMLInputElement>(null);
   const reviewReasonRef = useRef<HTMLTextAreaElement>(null);
@@ -234,7 +230,16 @@ export function ProblemReviewDrawer({
     setPubReason('');
     setPubError(null);
     setPubFeedback(null);
+    setLifecycleExpandedOverride(null);
   }, [problem?.id, open]);
+
+  const canShowPublish = displayPubStatus === 'DRAFT' || displayPubStatus === 'UNPUBLISHED';
+  const canShowUnpublish = displayPubStatus === 'PUBLISHED';
+  const canShowArchive = displayPubStatus !== 'ARCHIVED';
+  const isLifecycleExpanded =
+    !isPendingReview ||
+    Boolean(pubError || pubFeedback) ||
+    (lifecycleExpandedOverride ?? false);
 
   useEffect(() => {
     setTimeLimitInput(String(effectiveTimeLimitMs));
@@ -568,30 +573,41 @@ export function ProblemReviewDrawer({
       open={open && problem !== null}
       onClose={onClose}
       width="lg"
-      eyebrow="PROBLEM MODERATION · FR-ADM-004"
+      eyebrow="Problem Review"
       title={displayTitle}
       subtitle={
-        problem
-          ? isDemoMode
-            ? `/${problem.slug} · Authored by @${problem.authorUsername}`
-            : `ID: ${problem.id} · Authored by @${problem.authorUsername}`
-          : undefined
+        problem && (
+          <span className="admin-mod-drawer-meta">
+            {[
+              `@${problem.authorUsername}`,
+              displayDifficulty.charAt(0) + displayDifficulty.slice(1).toLowerCase(),
+              displayTags.join(', '),
+              problem.submissionCount > 0 && `${problem.submissionCount.toLocaleString('en-US')} submissions`,
+            ].filter(Boolean).join(' · ')}
+            {' · '}
+            <time dateTime={problem.updatedAt || undefined} title="UTC+7 (Asia/Ho_Chi_Minh)">
+              Updated {formatUtcToVn(problem.updatedAt)}
+            </time>
+          </span>
+        )
       }
       headerBadge={
-        problem ? (
-          <AdminStatusPill tone={getDifficultyTone(displayDifficulty)} mono>
-            {displayDifficulty}
-          </AdminStatusPill>
-        ) : undefined
-      }
-      footer={
-        <button type="button" className="admin-btn admin-btn-secondary" onClick={onClose}>
-          Close Drawer
-        </button>
+        problem && (
+          <span className="admin-mod-drawer-statuses">
+            <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>
+              {getReviewLabel(displayReviewStatus)}
+            </AdminStatusPill>
+            {(displayReviewStatus !== 'DRAFT' || displayPubStatus !== 'DRAFT') && (
+              <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>
+                {getPublicationLabel(displayPubStatus)}
+              </AdminStatusPill>
+            )}
+          </span>
+        )
       }
     >
       {problem && (
-        <div style={{ display: 'grid', gap: 22 }}>
+        <div className="admin-mod-drawer-body">
           {!isDemoMode && detailQuery.isError && (
             <div
               role="alert"
@@ -627,88 +643,42 @@ export function ProblemReviewDrawer({
             </div>
           )}
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>
-              Review: {getReviewLabel(displayReviewStatus)}
-            </AdminStatusPill>
-            <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>
-              Publication: {getPublicationLabel(displayPubStatus)}
-            </AdminStatusPill>
-            {displayLanguages.map((language) => (
-              <AdminStatusPill key={language} tone="ink" mono>
-                {language}
-              </AdminStatusPill>
-            ))}
-            {!isDemoMode && detailQuery.isLoading && (
-              <AdminStatusPill tone="neutral" mono>
-                Loading live content...
-              </AdminStatusPill>
+          <section aria-labelledby={`${baseId}-preview-heading`} className="admin-mod-drawer-inspection">
+            <h3 id={`${baseId}-preview-heading`} className="admin-mod-drawer-title">
+              <Code2 size={16} aria-hidden="true" />
+              Problem Statement
+            </h3>
+
+            <pre className="admin-mod-drawer-copy admin-mod-drawer-statement">
+              {!isDemoMode && detailQuery.isLoading
+                ? 'Loading statement…'
+                : displayStatement || '(No problem statement)'}
+            </pre>
+
+            <div className="admin-json-diff">
+              <div className="admin-json-panel">
+                <p className="admin-json-panel-title">Sample Input</p>
+                <pre>{!isDemoMode && detailQuery.isLoading ? 'Loading...' : displaySampleInput}</pre>
+              </div>
+              <div className="admin-json-panel">
+                <p className="admin-json-panel-title">Sample Output</p>
+                <pre>{!isDemoMode && detailQuery.isLoading ? 'Loading...' : displaySampleOutput}</pre>
+              </div>
+            </div>
+
+            {!isDemoMode && liveContent?.editorial && (
+              <div className="admin-json-panel">
+                <p className="admin-json-panel-title">Editorial Notes</p>
+                <pre style={{ whiteSpace: 'pre-wrap' }}>{liveContent.editorial}</pre>
+              </div>
             )}
-          </div>
 
-          <aside
-            role="note"
-            aria-label="SRS FR-ADM-004 review and publication rule"
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 10,
-              padding: '12px 14px',
-              borderRadius: 9,
-              border: '1px solid #d6e2d1',
-              background: 'var(--admin-sage-surface)',
-              color: 'var(--admin-sage)',
-              fontSize: 12.5,
-              lineHeight: 1.5,
-            }}
-          >
-            <Info size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <strong>SRS FR-ADM-004 · Approval and Publication are separated.</strong>{' '}
-              Verify testcase coverage and sandbox resource limits before approving. Hard deletion is blocked
-              once submissions or dependent learning data exist.
-            </div>
-          </aside>
-
-          <dl className="admin-detail-grid">
-            <div className="admin-detail-item">
-              <dt>Difficulty &amp; Tags</dt>
-              <dd style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                <AdminStatusPill tone={getDifficultyTone(displayDifficulty)} mono>
-                  {displayDifficulty}
-                </AdminStatusPill>
-                {displayTags.length > 0 ? (
-                  displayTags.map((tag) => (
-                    <AdminStatusPill key={tag} tone="neutral">
-                      {tag}
-                    </AdminStatusPill>
-                  ))
-                ) : (
-                  <span style={{ fontSize: 12, color: 'var(--admin-secondary-ink)' }}>No tags</span>
-                )}
-              </dd>
-            </div>
-            <div className="admin-detail-item">
-              <dt>Testcase Suite</dt>
-              <dd style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {!isDemoMode && detailQuery.isLoading
-                  ? 'Loading...'
-                  : `${displaySampleCount} sample · ${displayHiddenCount} hidden`}
-              </dd>
-            </div>
-            <div className="admin-detail-item">
-              <dt>Total Submissions</dt>
-              <dd style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {problem.submissionCount.toLocaleString('en-US')}
-              </dd>
-            </div>
-            <div className="admin-detail-item">
-              <dt>Last Updated (UTC+7)</dt>
-              <dd title={problem.updatedAt} style={{ fontFamily: 'var(--admin-mono)', fontSize: 12 }}>
-                {formatUtcToVn(problem.updatedAt)}
-              </dd>
-            </div>
-          </dl>
+            {displayReviewReason && (
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
+                <strong>Latest recorded review note:</strong> {displayReviewReason}
+              </p>
+            )}
+          </section>
 
           <section
             aria-labelledby={`${baseId}-judge-heading`}
@@ -729,6 +699,13 @@ export function ProblemReviewDrawer({
               </AdminStatusPill>
             </div>
 
+            <p className="admin-mod-drawer-meta">
+              {!isDemoMode && detailQuery.isLoading
+                ? 'Loading testcases…'
+                : `${displaySampleCount} sample · ${displayHiddenCount} hidden testcases`}
+              {displayLanguages.length > 0 && ` · ${displayLanguages.join(', ')}`}
+            </p>
+
             {!isDemoMode && !detailQuery.isLoading && !isLiveEditable && (
               <div
                 role="note"
@@ -748,8 +725,8 @@ export function ProblemReviewDrawer({
                 <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
                 <span>
                   {displayPubStatus === 'ARCHIVED'
-                    ? 'Editing disabled: Archived problems are immutable on the backend (ProblemService rule).'
-                    : 'Editing disabled: Limits cannot be modified while this problem is Pending Review. Complete the editorial review first.'}
+                    ? 'Archived problems are read-only.'
+                    : 'Complete the review before editing judge limits.'}
                 </span>
               </div>
             )}
@@ -952,58 +929,34 @@ export function ProblemReviewDrawer({
             )}
           </section>
 
-          <section aria-labelledby={`${baseId}-preview-heading`} style={{ display: 'grid', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Code2 size={16} aria-hidden="true" style={{ color: 'var(--dash-ink)' }} />
-              <h3 id={`${baseId}-preview-heading`} className="admin-card-title" style={{ fontSize: 15 }}>
-                Problem Statement &amp; Sample I/O Preview
-              </h3>
-            </div>
-
-            <div className="admin-json-panel">
-              <p className="admin-json-panel-title">Statement Preview</p>
-              <pre style={{ whiteSpace: 'pre-wrap' }}>
-                {!isDemoMode && detailQuery.isLoading
-                  ? 'Loading statement from backend...'
-                  : displayStatement || '(No problem statement)'}
-              </pre>
-            </div>
-
-            <div className="admin-json-diff">
-              <div className="admin-json-panel">
-                <p className="admin-json-panel-title">Sample Input</p>
-                <pre>{!isDemoMode && detailQuery.isLoading ? 'Loading...' : displaySampleInput}</pre>
-              </div>
-              <div className="admin-json-panel">
-                <p className="admin-json-panel-title">Sample Output</p>
-                <pre>{!isDemoMode && detailQuery.isLoading ? 'Loading...' : displaySampleOutput}</pre>
-              </div>
-            </div>
-
-            {!isDemoMode && liveContent?.editorial && (
-              <div className="admin-json-panel">
-                <p className="admin-json-panel-title">Editorial Notes</p>
-                <pre style={{ whiteSpace: 'pre-wrap' }}>{liveContent.editorial}</pre>
-              </div>
-            )}
-
-            {displayReviewReason && (
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
-                <strong>Latest recorded review note:</strong> {displayReviewReason}
-              </p>
-            )}
-          </section>
-
           <section
             aria-labelledby={`${baseId}-review-heading`}
             className="admin-card"
             style={{ display: 'grid', gap: 12, padding: 16 }}
           >
-            <h3 id={`${baseId}-review-heading`} className="admin-card-title" style={{ fontSize: 15 }}>
-              Editorial Review Decision
+            <h3 id={`${baseId}-review-heading`} className="admin-mod-drawer-title">
+              Review Decision
             </h3>
 
-            {!isDemoMode && !detailQuery.isLoading && !isLivePendingReview && (
+            {isReviewLoading ? (
+              <div
+                role="status"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--dash-line)',
+                  background: 'var(--admin-paper)',
+                  color: 'var(--admin-secondary-ink)',
+                  fontSize: 12.5,
+                }}
+              >
+                <Info size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span>Checking pending review status…</span>
+              </div>
+            ) : !isPendingReview ? (
               <div
                 role="note"
                 style={{
@@ -1021,82 +974,86 @@ export function ProblemReviewDrawer({
               >
                 <Info size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
                 <span>
-                  Current review status is <strong>{getReviewLabel(displayReviewStatus)}</strong>.
-                  Editorial review decisions are only active for contributions in{' '}
-                  <code>PENDING_REVIEW</code> status.
+                  Review actions are available after a contribution is submitted for review.
                 </span>
               </div>
+            ) : (
+              <>
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <label htmlFor={`${baseId}-review-reason`} className="admin-field-label">
+                    Review Reason {isDemoMode && <span aria-hidden="true">*</span>}
+                  </label>
+                  {!isDemoMode && (
+                    <p id={`${baseId}-review-help`} className="admin-mod-drawer-meta">
+                      Required when requesting changes or rejecting.
+                    </p>
+                  )}
+                  <textarea
+                    ref={reviewReasonRef}
+                    id={`${baseId}-review-reason`}
+                    className="admin-input admin-reason-input"
+                    rows={3}
+                    disabled={!isDemoMode && isLiveMutating}
+                    aria-required={isDemoMode ? 'true' : undefined}
+                    aria-invalid={reviewError ? true : undefined}
+                    aria-describedby={
+                      [
+                        !isDemoMode && `${baseId}-review-help`,
+                        reviewError && `${baseId}-review-error`,
+                      ].filter(Boolean).join(' ') || undefined
+                    }
+                    placeholder="Add review notes, requested edits, or a reason…"
+                    value={reviewReason}
+                    onChange={(event) => {
+                      setReviewReason(event.target.value);
+                      if (reviewError && event.target.value.trim()) setReviewError(null);
+                    }}
+                  />
+                  {reviewError && (
+                    <p id={`${baseId}-review-error`} className="admin-field-error" role="alert">
+                      {reviewError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="admin-mod-drawer-actions">
+                  <button
+                    type="button"
+                    className="admin-btn admin-mod-drawer-danger"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handleReviewDecision('REJECTED', false)}
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handleReviewDecision('CHANGES_REQUESTED', false)}
+                  >
+                    Request Changes
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handleReviewDecision('APPROVED', false)}
+                  >
+                    {displayPubStatus === 'PUBLISHED'
+                      ? 'Approve (Keep Published)'
+                      : 'Approve (Keep Draft)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-sage"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handleReviewDecision('APPROVED', true)}
+                  >
+                    Approve &amp; Publish
+                  </button>
+                </div>
+              </>
             )}
-
-            <div style={{ display: 'grid', gap: 6 }}>
-              <label htmlFor={`${baseId}-review-reason`} className="admin-field-label">
-                {isDemoMode ? (
-                  <>
-                    Review Reason (Audit Log) <span aria-hidden="true">*</span>
-                  </>
-                ) : (
-                  'Review Reason (Required for Request Changes / Reject; optional for Approve)'
-                )}
-              </label>
-              <textarea
-                ref={reviewReasonRef}
-                id={`${baseId}-review-reason`}
-                className="admin-input admin-reason-input"
-                rows={3}
-                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
-                aria-required={isDemoMode ? 'true' : undefined}
-                aria-invalid={reviewError ? true : undefined}
-                aria-describedby={reviewError ? `${baseId}-review-error` : undefined}
-                placeholder="Document statement clarity, edge-case coverage, or judge verification notes..."
-                value={reviewReason}
-                onChange={(event) => {
-                  setReviewReason(event.target.value);
-                  if (reviewError && event.target.value.trim()) setReviewError(null);
-                }}
-              />
-              {reviewError && (
-                <p id={`${baseId}-review-error`} className="admin-field-error" role="alert">
-                  {reviewError}
-                </p>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              <button
-                type="button"
-                className="admin-btn admin-btn-danger"
-                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
-                onClick={() => handleReviewDecision('REJECTED', false)}
-              >
-                Reject
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-amber"
-                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
-                onClick={() => handleReviewDecision('CHANGES_REQUESTED', false)}
-              >
-                Request Changes
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-secondary"
-                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
-                onClick={() => handleReviewDecision('APPROVED', false)}
-              >
-                {displayPubStatus === 'PUBLISHED'
-                  ? 'Approve (Keep Published)'
-                  : 'Approve (Keep Draft)'}
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-sage"
-                disabled={!isDemoMode && (!isLivePendingReview || isLiveMutating)}
-                onClick={() => handleReviewDecision('APPROVED', true)}
-              >
-                Approve &amp; Publish
-              </button>
-            </div>
 
             {reviewFeedback && (
               <div
@@ -1131,147 +1088,190 @@ export function ProblemReviewDrawer({
                   Publication Lifecycle
                 </h3>
               </div>
-              <AdminStatusPill tone={getPublicationTone(displayPubStatus)}>
-                Current: {getPublicationLabel(displayPubStatus)}
-              </AdminStatusPill>
+              {isPendingReview && (
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary"
+                  style={{ padding: '4px 10px', fontSize: 12, gap: 4 }}
+                  aria-expanded={isLifecycleExpanded}
+                  aria-controls={`${baseId}-pub-body`}
+                  onClick={() => setLifecycleExpandedOverride(!isLifecycleExpanded)}
+                >
+                  {isLifecycleExpanded ? (
+                    <>
+                      Hide <ChevronUp size={14} aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      More actions <ChevronDown size={14} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
-            {problem.submissionCount > 0 && (
-              <div
-                role="note"
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #eed2d8',
-                  background: 'var(--admin-crimson-surface)',
-                  color: 'var(--admin-crimson)',
-                  fontSize: 12.5,
-                  lineHeight: 1.45,
-                }}
-              >
-                <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>
-                  <strong>Hard delete blocked:</strong>{' '}
-                  <strong>{problem.submissionCount.toLocaleString('en-US')}</strong> submissions reference
-                  this problem. Use <strong>Unpublish</strong> or <strong>Archive</strong> to preserve
-                  submission and judge history.
-                </span>
-              </div>
-            )}
+            {isLifecycleExpanded && (
+              <div id={`${baseId}-pub-body`} style={{ display: 'grid', gap: 12 }}>
+                {problem.submissionCount > 0 && (
+                  <div
+                    role="note"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #eed2d8',
+                      background: 'var(--admin-crimson-surface)',
+                      color: 'var(--admin-crimson)',
+                      fontSize: 12.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>
+                      <strong>Hard delete blocked:</strong>{' '}
+                      <strong>{problem.submissionCount.toLocaleString('en-US')}</strong> submissions reference
+                      this problem. Use <strong>Unpublish</strong> or <strong>Archive</strong> to preserve
+                      submission and judge history.
+                    </span>
+                  </div>
+                )}
 
-            {isDemoMode ? (
-              <div style={{ display: 'grid', gap: 6 }}>
-                <label htmlFor={`${baseId}-pub-reason`} className="admin-field-label">
-                  Publication Action Reason (Audit Log) <span aria-hidden="true">*</span>
-                </label>
-                <textarea
-                  ref={pubReasonRef}
-                  id={`${baseId}-pub-reason`}
-                  className="admin-input admin-reason-input"
-                  rows={2}
-                  aria-required="true"
-                  aria-invalid={pubError ? true : undefined}
-                  aria-describedby={pubError ? `${baseId}-pub-error` : undefined}
-                  placeholder="Explain why publication state is changing (required for audit trail)..."
-                  value={pubReason}
-                  onChange={(event) => {
-                    setPubReason(event.target.value);
-                    if (pubError && event.target.value.trim()) setPubError(null);
+                {isDemoMode ? (
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <label htmlFor={`${baseId}-pub-reason`} className="admin-field-label">
+                      Publication Action Reason (Audit Log) <span aria-hidden="true">*</span>
+                    </label>
+                    <textarea
+                      ref={pubReasonRef}
+                      id={`${baseId}-pub-reason`}
+                      className="admin-input admin-reason-input"
+                      rows={2}
+                      aria-required="true"
+                      aria-invalid={pubError ? true : undefined}
+                      aria-describedby={pubError ? `${baseId}-pub-error` : undefined}
+                      placeholder="Explain why publication state is changing (required for audit trail)..."
+                      value={pubReason}
+                      onChange={(event) => {
+                        setPubReason(event.target.value);
+                        if (pubError && event.target.value.trim()) setPubError(null);
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)', lineHeight: 1.5 }}>
+                    Publication transitions (<code>PUBLISHED</code>, <code>UNPUBLISHED</code>,{' '}
+                    <code>ARCHIVED</code>) and deletion are persisted directly on the backend and recorded
+                    in the Security Audit Log. Publishing requires an <code>APPROVED</code> review status;
+                    archiving is terminal.
+                  </p>
+                )}
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
                   }}
-                />
-              </div>
-            ) : (
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)', lineHeight: 1.5 }}>
-                Publication transitions (<code>PUBLISHED</code>, <code>UNPUBLISHED</code>,{' '}
-                <code>ARCHIVED</code>) and deletion are persisted directly on the backend and recorded
-                in the Security Audit Log. Publishing requires an <code>APPROVED</code> review status;
-                archiving is terminal.
-              </p>
-            )}
+                >
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    {canShowPublish && (
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sage"
+                        disabled={
+                          !isDemoMode && (isLiveMutating || displayReviewStatus !== 'APPROVED')
+                        }
+                        title={
+                          !isDemoMode && displayReviewStatus !== 'APPROVED'
+                            ? 'Approve the problem before publishing'
+                            : undefined
+                        }
+                        onClick={() => handlePublicationAction('PUBLISH')}
+                      >
+                        Publish
+                      </button>
+                    )}
+                    {canShowUnpublish && (
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-amber"
+                        disabled={!isDemoMode && isLiveMutating}
+                        onClick={() => handlePublicationAction('UNPUBLISH')}
+                      >
+                        Unpublish
+                      </button>
+                    )}
+                    {canShowArchive && (
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-secondary"
+                        disabled={!isDemoMode && isLiveMutating}
+                        onClick={() => handlePublicationAction('ARCHIVE')}
+                      >
+                        Archive
+                      </button>
+                    )}
+                    {displayPubStatus === 'ARCHIVED' && (
+                      <span style={{ fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
+                        Archived problems are read-only and cannot be republished.
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-danger"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handlePublicationAction('DELETE')}
+                  >
+                    Delete
+                  </button>
+                </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              <button
-                type="button"
-                className="admin-btn admin-btn-sage"
-                disabled={
-                  !isDemoMode &&
-                  (isLiveMutating ||
-                    displayReviewStatus !== 'APPROVED' ||
-                    displayPubStatus === 'PUBLISHED' ||
-                    displayPubStatus === 'ARCHIVED')
-                }
-                onClick={() => handlePublicationAction('PUBLISH')}
-              >
-                Publish
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-amber"
-                disabled={!isDemoMode && (isLiveMutating || displayPubStatus !== 'PUBLISHED')}
-                onClick={() => handlePublicationAction('UNPUBLISH')}
-              >
-                Unpublish
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-secondary"
-                disabled={!isDemoMode && (isLiveMutating || displayPubStatus === 'ARCHIVED')}
-                onClick={() => handlePublicationAction('ARCHIVE')}
-              >
-                Archive
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-danger"
-                disabled={!isDemoMode && isLiveMutating}
-                onClick={() => handlePublicationAction('DELETE')}
-              >
-                Delete
-              </button>
-            </div>
+                {pubError && (
+                  <div
+                    id={`${baseId}-pub-error`}
+                    role="alert"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #eed2d8',
+                      background: 'var(--admin-crimson-surface)',
+                      color: 'var(--admin-crimson)',
+                      fontSize: 12.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{pubError}</span>
+                  </div>
+                )}
 
-            {pubError && (
-              <div
-                id={`${baseId}-pub-error`}
-                role="alert"
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #eed2d8',
-                  background: 'var(--admin-crimson-surface)',
-                  color: 'var(--admin-crimson)',
-                  fontSize: 12.5,
-                  lineHeight: 1.45,
-                }}
-              >
-                <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>{pubError}</span>
-              </div>
-            )}
-
-            {pubFeedback && (
-              <div
-                role="status"
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  background: 'var(--admin-sage-surface)',
-                  color: 'var(--admin-sage)',
-                  fontSize: 12.5,
-                  lineHeight: 1.45,
-                }}
-              >
-                <CheckCircle2 size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>{pubFeedback}</span>
+                {pubFeedback && (
+                  <div
+                    role="status"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      background: 'var(--admin-sage-surface)',
+                      color: 'var(--admin-sage)',
+                      fontSize: 12.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <CheckCircle2 size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{pubFeedback}</span>
+                  </div>
+                )}
               </div>
             )}
           </section>

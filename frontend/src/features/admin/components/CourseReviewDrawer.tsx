@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  BookOpenCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Info,
   ListChecks,
   RefreshCw,
@@ -125,6 +126,7 @@ export function CourseReviewDrawer({
   const [unpublishPolicy, setUnpublishPolicy] = useState<UnpublishPolicy | ''>('');
   const [pubError, setPubError] = useState<string | null>(null);
   const [pubFeedback, setPubFeedback] = useState<string | null>(null);
+  const [lifecycleExpandedOverride, setLifecycleExpandedOverride] = useState<boolean | null>(null);
 
   const reviewReasonRef = useRef<HTMLTextAreaElement>(null);
   const pubReasonRef = useRef<HTMLTextAreaElement>(null);
@@ -182,6 +184,10 @@ export function CourseReviewDrawer({
           : 'DRAFT';
   const displayRevisionNumber = openContribution?.revisionNo ?? course?.revisionNumber ?? 1;
   const hasPendingLiveContribution = !isDemoMode && openContribution?.status === 'PENDING_REVIEW';
+  const isReviewLoading = !isDemoMode && detailQuery.isLoading;
+  const isPendingReview = isDemoMode
+    ? displayReviewStatus === 'PENDING_REVIEW'
+    : hasPendingLiveContribution;
 
   useEffect(() => {
     setReviewReason('');
@@ -190,6 +196,7 @@ export function CourseReviewDrawer({
     setPubReason('');
     setPubError(null);
     setPubFeedback(null);
+    setLifecycleExpandedOverride(null);
   }, [course?.id, open]);
 
   useEffect(() => {
@@ -426,39 +433,59 @@ export function CourseReviewDrawer({
     }
   }
 
-  const showUnpublishPolicyFieldset = isDemoMode
-    ? (course?.enrolledCount ?? 0) > 0
-    : displayPubStatus !== 'ARCHIVED';
+  const canShowPublish = displayPubStatus === 'DRAFT' || displayPubStatus === 'UNPUBLISHED';
+  const canShowUnpublish = displayPubStatus === 'PUBLISHED' || displayPubStatus === 'UNPUBLISHED';
+  const canShowArchive = displayPubStatus !== 'ARCHIVED';
+  const isLifecycleExpanded =
+    !isPendingReview ||
+    Boolean(pubError || pubFeedback) ||
+    (lifecycleExpandedOverride ?? false);
+
+  const showUnpublishPolicyFieldset =
+    canShowUnpublish && (isDemoMode ? (course?.enrolledCount ?? 0) > 0 : true);
 
   return (
     <AdminSlideDrawer
       open={open && course !== null}
       onClose={onClose}
       width="lg"
-      eyebrow="COURSE MODERATION · FR-ADM-004"
+      eyebrow="Course Review"
       title={displayTitle}
       subtitle={
-        course
-          ? isDemoMode
-            ? `/${course.slug} · Authored by @${displayAuthor}`
-            : `Authored by ${displayAuthor}${liveDetail?.course.level ? ` · ${liveDetail.course.level}` : ''}${liveDetail?.course.topic ? ` · ${liveDetail.course.topic}` : ''}`
-          : undefined
+        course && (
+          <span className="admin-mod-drawer-meta">
+            {[
+              displayAuthor && (isDemoMode ? `@${displayAuthor}` : displayAuthor),
+              (isDemoMode || openContribution) && `Rev #${displayRevisionNumber}`,
+              `${displayLessonCount} lessons`,
+              !isDemoMode && `${displayQuizCount} quizzes`,
+              `${displayLinkedProblemCount} linked problems`,
+              isReviewLoading ? 'Loading enrollment…' : `${displayEnrollmentCount.toLocaleString('en-US')} enrolled`,
+            ].filter(Boolean).join(' · ')}
+            {' · '}
+            <time dateTime={displayUpdatedAt || undefined} title="UTC+7 (Asia/Ho_Chi_Minh)">
+              Updated {formatUtcToVn(displayUpdatedAt)}
+            </time>
+          </span>
+        )
       }
       headerBadge={
-        course ? (
-          <AdminStatusPill tone="ink" mono>
-            {isDemoMode || openContribution ? `Rev #${displayRevisionNumber}` : 'Live Course'}
-          </AdminStatusPill>
-        ) : undefined
-      }
-      footer={
-        <button type="button" className="admin-btn admin-btn-secondary" onClick={onClose}>
-          Close Drawer
-        </button>
+        course && (
+          <span className="admin-mod-drawer-statuses">
+            <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>
+              {getReviewLabel(displayReviewStatus)}
+            </AdminStatusPill>
+            {(displayReviewStatus !== 'DRAFT' || displayPubStatus !== 'DRAFT') && (
+              <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>
+                {getPublicationLabel(displayPubStatus)}
+              </AdminStatusPill>
+            )}
+          </span>
+        )
       }
     >
       {course && (
-        <div style={{ display: 'grid', gap: 22 }}>
+        <div className="admin-mod-drawer-body">
           {!isDemoMode && detailQuery.isError && (
             <div
               role="alert"
@@ -494,205 +521,82 @@ export function CourseReviewDrawer({
             </div>
           )}
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>
-              Review: {getReviewLabel(displayReviewStatus)}
-            </AdminStatusPill>
-            <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>
-              Publication: {getPublicationLabel(displayPubStatus)}
-            </AdminStatusPill>
-            {displayUnpublishPolicy && (
-              <AdminStatusPill tone="amber">
-                Policy: {formatUnpublishPolicy(displayUnpublishPolicy)}
-              </AdminStatusPill>
-            )}
-            {!isDemoMode && detailQuery.isLoading && (
-              <AdminStatusPill tone="neutral" mono>
-                Loading live details...
-              </AdminStatusPill>
-            )}
-          </div>
-
-          <aside
-            role="note"
-            aria-label="SRS FR-ADM-004 review and publication rule"
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 10,
-              padding: '12px 14px',
-              borderRadius: 9,
-              border: '1px solid #d6e2d1',
-              background: 'var(--admin-sage-surface)',
-              color: 'var(--admin-sage)',
-              fontSize: 12.5,
-              lineHeight: 1.5,
-            }}
-          >
-            <Info size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <strong>SRS FR-ADM-004 · Approval and Publication are separated.</strong>{' '}
-              Approving a course revision can keep it in <code>DRAFT</code> or publish immediately.
-              Live visibility transitions (Publish, Unpublish, Archive, Delete) are audited separately below.
-            </div>
-          </aside>
-
-          <dl className="admin-detail-grid">
-            <div className="admin-detail-item">
-              <dt>{isDemoMode ? 'Revision Number' : 'Open Contribution'}</dt>
-              <dd style={{ fontFamily: 'var(--admin-mono)' }}>
-                {isDemoMode
-                  ? `Rev #${displayRevisionNumber}`
-                  : openContribution
-                    ? `Rev #${openContribution.revisionNo} (${getReviewLabel(openContribution.status)})`
-                    : 'None'}
-              </dd>
-            </div>
-            <div className="admin-detail-item">
-              <dt>Author</dt>
-              <dd>{isDemoMode ? `@${displayAuthor}` : displayAuthor || '—'}</dd>
-            </div>
-            <div className="admin-detail-item">
-              <dt>Lessons / Content Links</dt>
-              <dd>
-                {displayLessonCount} lessons
-                {!isDemoMode ? ` · ${displayQuizCount} quizzes` : ''}
-                {' · '}
-                {displayLinkedProblemCount} linked problems
-              </dd>
-            </div>
-            <div className="admin-detail-item">
-              <dt>Enrolled Learners</dt>
-              <dd style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {!isDemoMode && detailQuery.isLoading
-                  ? 'Loading...'
-                  : displayEnrollmentCount.toLocaleString('en-US')}
-              </dd>
-            </div>
-            <div className="admin-detail-item">
-              <dt>Last Updated (UTC+7)</dt>
-              <dd title={displayUpdatedAt} style={{ fontFamily: 'var(--admin-mono)', fontSize: 12 }}>
-                {displayUpdatedAt ? formatUtcToVn(displayUpdatedAt) : '—'}
-              </dd>
-            </div>
-            <div className="admin-detail-item">
-              <dt>Course Identifier</dt>
-              <dd style={{ fontFamily: 'var(--admin-mono)', fontSize: 12 }}>{course.id}</dd>
-            </div>
-          </dl>
-
-          <section aria-labelledby={`${baseId}-summary-heading`} style={{ display: 'grid', gap: 10 }}>
-            <h3 id={`${baseId}-summary-heading`} className="admin-card-title" style={{ fontSize: 15 }}>
-              Editorial Summary &amp; {isDemoMode ? 'Revision Notes' : 'Course Content Outline'}
+          <section aria-labelledby={`${baseId}-summary-heading`} className="admin-mod-drawer-inspection">
+            <h3 id={`${baseId}-summary-heading`} className="admin-mod-drawer-title">
+              Course Summary
             </h3>
-            <div
-              style={{
-                display: 'grid',
-                gap: 10,
-                padding: '14px 16px',
-                borderRadius: 9,
-                border: '1px solid var(--dash-line)',
-                background: 'var(--admin-paper)',
-              }}
-            >
-              <div>
-                <p className="admin-eyebrow" style={{ marginBottom: 4 }}>Course Summary</p>
-                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--dash-ink)' }}>
-                  {isDemoMode
-                    ? course.summary
-                    : (liveContent?.description || liveDetail?.course.description || course.summary || 'No description provided.')}
-                </p>
+            <p className="admin-mod-drawer-copy">
+              {isDemoMode
+                ? course.summary
+                : (liveContent?.description || liveDetail?.course.description || course.summary || 'No description provided.')}
+            </p>
+
+            {isDemoMode ? (
+              <div className="admin-mod-drawer-subsection">
+                <h4 className="admin-mod-drawer-title">Revision Changes</h4>
+                <p className="admin-mod-drawer-copy">{course.changeSummary}</p>
               </div>
-
-              {isDemoMode ? (
-                <div style={{ borderTop: '1px solid var(--dash-line)', paddingTop: 10 }}>
-                  <p className="admin-eyebrow" style={{ marginBottom: 4 }}>
-                    Revision #{course.revisionNumber} Change Summary
-                  </p>
-                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--dash-ink)' }}>
-                    {course.changeSummary}
-                  </p>
-                </div>
-              ) : (
-                <>
-                  {openContribution && (
-                    <div style={{ borderTop: '1px solid var(--dash-line)', paddingTop: 10 }}>
-                      <p className="admin-eyebrow" style={{ marginBottom: 4 }}>
-                        Open Contribution · Revision #{openContribution.revisionNo}
-                      </p>
-                      <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: 'var(--dash-ink)' }}>
-                        Submitted by <strong>{openContribution.authorName}</strong>
-                        {openContribution.submittedAt
-                          ? ` on ${formatUtcToVn(openContribution.submittedAt)}`
-                          : ''}
-                        {' · '}Status: <strong>{getReviewLabel(openContribution.status)}</strong>
-                      </p>
-                      {openContribution.reason && (
-                        <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
-                          Review note: {openContribution.reason}
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  <div style={{ borderTop: '1px solid var(--dash-line)', paddingTop: 10, display: 'grid', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <p className="admin-eyebrow" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <ListChecks size={13} aria-hidden="true" />
-                        {proposedContent
-                          ? `Proposed Revision Lessons (${proposedContent.lessons.length})`
-                          : `Current Course Lessons (${liveContent?.lessons.length ?? 0})`}
-                      </p>
-                      {revisionQuery.isLoading && (
-                        <span style={{ fontSize: 11.5, color: 'var(--admin-secondary-ink)' }}>
-                          Loading proposed revision...
-                        </span>
-                      )}
-                    </div>
-                    {detailQuery.isLoading ? (
-                      <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
-                        Loading lessons from backend...
-                      </p>
-                    ) : liveContent && liveContent.lessons.length > 0 ? (
-                      <ol
-                        style={{
-                          margin: 0,
-                          paddingLeft: 18,
-                          display: 'grid',
-                          gap: 6,
-                          fontSize: 12.5,
-                          color: 'var(--dash-ink)',
-                        }}
-                      >
-                        {liveContent.lessons.map((lesson, idx) => (
-                          <li key={lesson.id ?? `${lesson.title}-${idx}`} style={{ lineHeight: 1.45 }}>
-                            <span style={{ fontWeight: 600 }}>{lesson.title}</span>
-                            <span style={{ color: 'var(--admin-secondary-ink)', marginLeft: 8, fontSize: 11.5 }}>
-                              {lesson.blocks.length} block{lesson.blocks.length === 1 ? '' : 's'}
-                              {lesson.estimatedMinutes ? ` · ${lesson.estimatedMinutes} min` : ''}
-                              {lesson.preview ? ' · Free Preview' : ''}
-                            </span>
-                          </li>
-                        ))}
-                      </ol>
-                    ) : (
-                      <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
-                        No lessons found in this course snapshot yet.
+            ) : (
+              <>
+                {openContribution && (
+                  <div className="admin-mod-drawer-subsection">
+                    <h4 className="admin-mod-drawer-title">Revision Changes</h4>
+                    {(openContribution.authorName !== displayAuthor || openContribution.submittedAt) && (
+                      <p className="admin-mod-drawer-meta">
+                        Submitted
+                        {openContribution.authorName !== displayAuthor && ` by ${openContribution.authorName}`}
+                        {openContribution.submittedAt && (
+                          <>
+                            {' on '}
+                            <time dateTime={openContribution.submittedAt} title="UTC+7 (Asia/Ho_Chi_Minh)">
+                              {formatUtcToVn(openContribution.submittedAt)}
+                            </time>
+                          </>
+                        )}
                       </p>
                     )}
+                    {openContribution.reason && (
+                      <p className="admin-mod-drawer-copy">Review note: {openContribution.reason}</p>
+                    )}
                   </div>
-                </>
-              )}
+                )}
 
-              {isDemoMode && course.reviewReason && (
-                <div style={{ borderTop: '1px solid var(--dash-line)', paddingTop: 10 }}>
-                  <p className="admin-eyebrow" style={{ marginBottom: 4 }}>Latest Recorded Review Note</p>
-                  <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: 'var(--admin-secondary-ink)' }}>
-                    {course.reviewReason}
-                  </p>
+                <div className="admin-mod-drawer-subsection">
+                  <h4 className="admin-mod-drawer-title">
+                    <ListChecks size={14} aria-hidden="true" />
+                    {proposedContent ? 'Proposed Lessons' : 'Current Lessons'}
+                  </h4>
+                  {revisionQuery.isLoading && (
+                    <p className="admin-mod-drawer-meta">Loading proposed revision…</p>
+                  )}
+                  {detailQuery.isLoading ? (
+                    <p className="admin-mod-drawer-meta">Loading lessons…</p>
+                  ) : liveContent && liveContent.lessons.length > 0 ? (
+                    <ol className="admin-mod-drawer-lessons">
+                      {liveContent.lessons.map((lesson, idx) => (
+                        <li key={lesson.id ?? `${lesson.title}-${idx}`}>
+                          <strong>{lesson.title}</strong>
+                          <span className="admin-mod-drawer-meta">
+                            {' · '}
+                            {lesson.blocks.length} block{lesson.blocks.length === 1 ? '' : 's'}
+                            {lesson.estimatedMinutes ? ` · ${lesson.estimatedMinutes} min` : ''}
+                            {lesson.preview ? ' · Free Preview' : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="admin-mod-drawer-meta">No lessons in this snapshot.</p>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
+
+            {isDemoMode && course.reviewReason && (
+              <p className="admin-mod-drawer-meta">
+                <strong>Latest review note:</strong> {course.reviewReason}
+              </p>
+            )}
           </section>
 
           <section
@@ -700,14 +604,29 @@ export function CourseReviewDrawer({
             className="admin-card"
             style={{ display: 'grid', gap: 12, padding: 16 }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <BookOpenCheck size={16} aria-hidden="true" style={{ color: 'var(--admin-sage)' }} />
-              <h3 id={`${baseId}-review-heading`} className="admin-card-title" style={{ fontSize: 15 }}>
-                Editorial Review Decision
-              </h3>
-            </div>
+            <h3 id={`${baseId}-review-heading`} className="admin-mod-drawer-title">
+              Review Decision
+            </h3>
 
-            {!isDemoMode && !detailQuery.isLoading && !hasPendingLiveContribution && (
+            {isReviewLoading ? (
+              <div
+                role="status"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1px solid var(--dash-line)',
+                  background: 'var(--admin-paper)',
+                  color: 'var(--admin-secondary-ink)',
+                  fontSize: 12.5,
+                }}
+              >
+                <Info size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span>Checking pending revision status…</span>
+              </div>
+            ) : !isPendingReview ? (
               <div
                 role="note"
                 style={{
@@ -725,79 +644,86 @@ export function CourseReviewDrawer({
               >
                 <Info size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
                 <span>
-                  No pending contribution revision is awaiting editorial review. Review decisions become
-                  available when a teacher submits a revision in <code>PENDING_REVIEW</code> status.
+                  Review actions are available after a teacher submits a revision for review.
                 </span>
               </div>
+            ) : (
+              <>
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <label htmlFor={`${baseId}-review-reason`} className="admin-field-label">
+                    Review Reason {isDemoMode && <span aria-hidden="true">*</span>}
+                  </label>
+                  {!isDemoMode && (
+                    <p id={`${baseId}-review-help`} className="admin-mod-drawer-meta">
+                      Required when requesting changes or rejecting.
+                    </p>
+                  )}
+                  <textarea
+                    ref={reviewReasonRef}
+                    id={`${baseId}-review-reason`}
+                    className="admin-input admin-reason-input"
+                    rows={3}
+                    disabled={!isDemoMode && isLiveMutating}
+                    aria-required={isDemoMode ? 'true' : undefined}
+                    aria-invalid={reviewError ? true : undefined}
+                    aria-describedby={
+                      [
+                        !isDemoMode && `${baseId}-review-help`,
+                        reviewError && `${baseId}-review-error`,
+                      ].filter(Boolean).join(' ') || undefined
+                    }
+                    placeholder="Add review notes, requested edits, or a reason…"
+                    value={reviewReason}
+                    onChange={(event) => {
+                      setReviewReason(event.target.value);
+                      if (reviewError && event.target.value.trim()) setReviewError(null);
+                    }}
+                  />
+                  {reviewError && (
+                    <p id={`${baseId}-review-error`} className="admin-field-error" role="alert">
+                      {reviewError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="admin-mod-drawer-actions">
+                  <button
+                    type="button"
+                    className="admin-btn admin-mod-drawer-danger"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handleReviewDecision('REJECTED', false)}
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handleReviewDecision('CHANGES_REQUESTED', false)}
+                  >
+                    Request Changes
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handleReviewDecision('APPROVED', false)}
+                  >
+                    {displayPubStatus === 'PUBLISHED'
+                      ? 'Approve (Keep Published)'
+                      : 'Approve (Keep Draft)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-sage"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handleReviewDecision('APPROVED', true)}
+                  >
+                    Approve &amp; Publish
+                  </button>
+                </div>
+              </>
             )}
-
-            <div style={{ display: 'grid', gap: 6 }}>
-              <label htmlFor={`${baseId}-review-reason`} className="admin-field-label">
-                {isDemoMode ? (
-                  <>
-                    Review Reason (Audit Log) <span aria-hidden="true">*</span>
-                  </>
-                ) : (
-                  'Review Reason (Required for Request Changes / Reject; optional for Approve)'
-                )}
-              </label>
-              <textarea
-                ref={reviewReasonRef}
-                id={`${baseId}-review-reason`}
-                className="admin-input admin-reason-input"
-                rows={3}
-                disabled={!isDemoMode && (!hasPendingLiveContribution || isLiveMutating)}
-                aria-required={isDemoMode ? 'true' : undefined}
-                aria-invalid={reviewError ? true : undefined}
-                aria-describedby={reviewError ? `${baseId}-review-error` : undefined}
-                placeholder="Document rubric checks, requested edits, or approval rationale..."
-                value={reviewReason}
-                onChange={(event) => {
-                  setReviewReason(event.target.value);
-                  if (reviewError && event.target.value.trim()) setReviewError(null);
-                }}
-              />
-              {reviewError && (
-                <p id={`${baseId}-review-error`} className="admin-field-error" role="alert">
-                  {reviewError}
-                </p>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              <button
-                type="button"
-                className="admin-btn admin-btn-danger"
-                disabled={!isDemoMode && (!hasPendingLiveContribution || isLiveMutating)}
-                onClick={() => handleReviewDecision('REJECTED', false)}
-              >
-                Reject
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-amber"
-                disabled={!isDemoMode && (!hasPendingLiveContribution || isLiveMutating)}
-                onClick={() => handleReviewDecision('CHANGES_REQUESTED', false)}
-              >
-                Request Changes
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-secondary"
-                disabled={!isDemoMode && (!hasPendingLiveContribution || isLiveMutating)}
-                onClick={() => handleReviewDecision('APPROVED', false)}
-              >
-                Approve (Keep Draft)
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-sage"
-                disabled={!isDemoMode && (!hasPendingLiveContribution || isLiveMutating)}
-                onClick={() => handleReviewDecision('APPROVED', true)}
-              >
-                Approve &amp; Publish
-              </button>
-            </div>
 
             {reviewFeedback && (
               <div
@@ -832,228 +758,268 @@ export function CourseReviewDrawer({
                   Publication Lifecycle
                 </h3>
               </div>
-              <AdminStatusPill tone={getPublicationTone(displayPubStatus)}>
-                Current: {getPublicationLabel(displayPubStatus)}
-              </AdminStatusPill>
+              {isPendingReview && (
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary"
+                  style={{ padding: '4px 10px', fontSize: 12, gap: 4 }}
+                  aria-expanded={isLifecycleExpanded}
+                  aria-controls={`${baseId}-pub-body`}
+                  onClick={() => setLifecycleExpandedOverride(!isLifecycleExpanded)}
+                >
+                  {isLifecycleExpanded ? (
+                    <>
+                      Hide <ChevronUp size={14} aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      More actions <ChevronDown size={14} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
-            {showUnpublishPolicyFieldset && (
-              <fieldset
-                style={{
-                  margin: 0,
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  border: '1px solid #edddb5',
-                  background: 'var(--admin-amber-surface)',
-                  display: 'grid',
-                  gap: 8,
-                }}
-              >
-                <legend
-                  style={{
-                    padding: '0 4px',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    color: 'var(--admin-amber)',
-                  }}
-                >
-                  {isDemoMode
-                    ? `Unpublish Access Policy (Required · ${displayEnrollmentCount} Enrolled Learners)`
-                    : `Unpublish Access Policy (Required for Unpublish · ${displayEnrollmentCount} Enrolled Learners)`}
-                </legend>
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 8,
-                    fontSize: 12.5,
-                    color: 'var(--dash-ink)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="radio"
-                    name={`${baseId}-unpublish-policy`}
-                    value="KEEP_ENROLLED_ACCESS"
-                    checked={unpublishPolicy === 'KEEP_ENROLLED_ACCESS'}
-                    disabled={!isDemoMode && isLiveMutating}
-                    onChange={() => {
-                      setUnpublishPolicy('KEEP_ENROLLED_ACCESS');
-                      setPubError(null);
-                    }}
-                    style={{ marginTop: 3 }}
-                  />
-                  <span>
-                    <strong>Keep Enrolled Access</strong>{' '}
-                    (<code>{isDemoMode ? 'KEEP_ENROLLED_ACCESS' : 'ENROLLED_CONTINUE'}</code>) — Hide
-                    from public discovery while allowing existing learners to finish.
-                  </span>
-                </label>
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 8,
-                    fontSize: 12.5,
-                    color: 'var(--dash-ink)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="radio"
-                    name={`${baseId}-unpublish-policy`}
-                    value="HIDE_FOR_ALL"
-                    checked={unpublishPolicy === 'HIDE_FOR_ALL'}
-                    disabled={!isDemoMode && isLiveMutating}
-                    onChange={() => {
-                      setUnpublishPolicy('HIDE_FOR_ALL');
-                      setPubError(null);
-                    }}
-                    style={{ marginTop: 3 }}
-                  />
-                  <span>
-                    <strong>Hide For All</strong>{' '}
-                    (<code>{isDemoMode ? 'HIDE_FOR_ALL' : 'LOCK_ALL'}</code>) — Immediately revoke
-                    catalog and learner visibility (e.g., policy or copyright issue).
-                  </span>
-                </label>
-              </fieldset>
-            )}
-
-            {displayEnrollmentCount > 0 && (
-              <div
-                role="note"
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #eed2d8',
-                  background: 'var(--admin-crimson-surface)',
-                  color: 'var(--admin-crimson)',
-                  fontSize: 12.5,
-                  lineHeight: 1.45,
-                }}
-              >
-                <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>
-                  <strong>Hard delete blocked:</strong> This course has{' '}
-                  <strong>{displayEnrollmentCount.toLocaleString('en-US')}</strong> enrolled learners.
-                  Use <strong>Unpublish</strong> or <strong>Archive</strong> to preserve learner history.
-                </span>
-              </div>
-            )}
-
-            <div style={{ display: 'grid', gap: 6 }}>
-              <label htmlFor={`${baseId}-pub-reason`} className="admin-field-label">
-                {isDemoMode ? (
-                  <>
-                    Publication Action Reason (Audit Log) <span aria-hidden="true">*</span>
-                  </>
-                ) : (
-                  'Publication Action Reason (Audit Log · optional)'
+            {isLifecycleExpanded && (
+              <div id={`${baseId}-pub-body`} style={{ display: 'grid', gap: 12 }}>
+                {displayUnpublishPolicy && (
+                  <p className="admin-mod-drawer-meta">
+                    Current access policy: {formatUnpublishPolicy(displayUnpublishPolicy)}
+                  </p>
                 )}
-              </label>
-              <textarea
-                ref={pubReasonRef}
-                id={`${baseId}-pub-reason`}
-                className="admin-input admin-reason-input"
-                rows={2}
-                disabled={!isDemoMode && isLiveMutating}
-                aria-required={isDemoMode ? 'true' : undefined}
-                aria-invalid={pubError ? true : undefined}
-                aria-describedby={pubError ? `${baseId}-pub-error` : undefined}
-                placeholder="Explain why publication state is changing (recorded in audit trail)..."
-                value={pubReason}
-                onChange={(event) => {
-                  setPubReason(event.target.value);
-                  if (pubError && event.target.value.trim()) setPubError(null);
-                }}
-              />
-            </div>
+                {showUnpublishPolicyFieldset && (
+                  <fieldset
+                    style={{
+                      margin: 0,
+                      padding: '12px 14px',
+                      borderRadius: 8,
+                      border: '1px solid #edddb5',
+                      background: 'var(--admin-amber-surface)',
+                      display: 'grid',
+                      gap: 8,
+                    }}
+                  >
+                    <legend
+                      style={{
+                        padding: '0 4px',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: 'var(--admin-amber)',
+                      }}
+                    >
+                      {isDemoMode
+                        ? `Unpublish Access Policy (Required · ${displayEnrollmentCount} Enrolled Learners)`
+                        : `Unpublish Access Policy (Required for Unpublish · ${displayEnrollmentCount} Enrolled Learners)`}
+                    </legend>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                        fontSize: 12.5,
+                        color: 'var(--dash-ink)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name={`${baseId}-unpublish-policy`}
+                        value="KEEP_ENROLLED_ACCESS"
+                        checked={unpublishPolicy === 'KEEP_ENROLLED_ACCESS'}
+                        disabled={!isDemoMode && isLiveMutating}
+                        onChange={() => {
+                          setUnpublishPolicy('KEEP_ENROLLED_ACCESS');
+                          setPubError(null);
+                        }}
+                        style={{ marginTop: 3 }}
+                      />
+                      <span>
+                        <strong>Keep Enrolled Access</strong>{' '}
+                        (<code>{isDemoMode ? 'KEEP_ENROLLED_ACCESS' : 'ENROLLED_CONTINUE'}</code>) — Hide
+                        from public discovery while allowing existing learners to finish.
+                      </span>
+                    </label>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                        fontSize: 12.5,
+                        color: 'var(--dash-ink)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name={`${baseId}-unpublish-policy`}
+                        value="HIDE_FOR_ALL"
+                        checked={unpublishPolicy === 'HIDE_FOR_ALL'}
+                        disabled={!isDemoMode && isLiveMutating}
+                        onChange={() => {
+                          setUnpublishPolicy('HIDE_FOR_ALL');
+                          setPubError(null);
+                        }}
+                        style={{ marginTop: 3 }}
+                      />
+                      <span>
+                        <strong>Hide For All</strong>{' '}
+                        (<code>{isDemoMode ? 'HIDE_FOR_ALL' : 'LOCK_ALL'}</code>) — Immediately revoke
+                        catalog and learner visibility (e.g., policy or copyright issue).
+                      </span>
+                    </label>
+                  </fieldset>
+                )}
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              <button
-                type="button"
-                className="admin-btn admin-btn-sage"
-                disabled={
-                  !isDemoMode &&
-                  (isLiveMutating || displayPubStatus === 'PUBLISHED' || displayPubStatus === 'ARCHIVED')
-                }
-                onClick={() => handlePublicationAction('PUBLISH')}
-              >
-                Publish
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-amber"
-                disabled={
-                  !isDemoMode &&
-                  (isLiveMutating ||
-                    (displayPubStatus !== 'PUBLISHED' && displayPubStatus !== 'UNPUBLISHED'))
-                }
-                onClick={() => handlePublicationAction('UNPUBLISH')}
-              >
-                Unpublish
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-secondary"
-                disabled={!isDemoMode && (isLiveMutating || displayPubStatus === 'ARCHIVED')}
-                onClick={() => handlePublicationAction('ARCHIVE')}
-              >
-                Archive
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-danger"
-                disabled={!isDemoMode && isLiveMutating}
-                onClick={() => handlePublicationAction('DELETE')}
-              >
-                Delete
-              </button>
-            </div>
+                {displayEnrollmentCount > 0 && (
+                  <div
+                    role="note"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #eed2d8',
+                      background: 'var(--admin-crimson-surface)',
+                      color: 'var(--admin-crimson)',
+                      fontSize: 12.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>
+                      <strong>Hard delete blocked:</strong> This course has{' '}
+                      <strong>{displayEnrollmentCount.toLocaleString('en-US')}</strong> enrolled learners.
+                      Use <strong>Unpublish</strong> or <strong>Archive</strong> to preserve learner history.
+                    </span>
+                  </div>
+                )}
 
-            {pubError && (
-              <div
-                id={`${baseId}-pub-error`}
-                role="alert"
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #eed2d8',
-                  background: 'var(--admin-crimson-surface)',
-                  color: 'var(--admin-crimson)',
-                  fontSize: 12.5,
-                  lineHeight: 1.45,
-                }}
-              >
-                <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>{pubError}</span>
-              </div>
-            )}
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <label htmlFor={`${baseId}-pub-reason`} className="admin-field-label">
+                    {isDemoMode ? (
+                      <>
+                        Publication Action Reason (Audit Log) <span aria-hidden="true">*</span>
+                      </>
+                    ) : (
+                      'Publication Action Reason (Audit Log · optional)'
+                    )}
+                  </label>
+                  <textarea
+                    ref={pubReasonRef}
+                    id={`${baseId}-pub-reason`}
+                    className="admin-input admin-reason-input"
+                    rows={2}
+                    disabled={!isDemoMode && isLiveMutating}
+                    aria-required={isDemoMode ? 'true' : undefined}
+                    aria-invalid={pubError ? true : undefined}
+                    aria-describedby={pubError ? `${baseId}-pub-error` : undefined}
+                    placeholder="Explain why publication state is changing (recorded in audit trail)..."
+                    value={pubReason}
+                    onChange={(event) => {
+                      setPubReason(event.target.value);
+                      if (pubError && event.target.value.trim()) setPubError(null);
+                    }}
+                  />
+                </div>
 
-            {pubFeedback && (
-              <div
-                role="status"
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  background: 'var(--admin-sage-surface)',
-                  color: 'var(--admin-sage)',
-                  fontSize: 12.5,
-                  lineHeight: 1.45,
-                }}
-              >
-                <CheckCircle2 size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>{pubFeedback}</span>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    {canShowPublish && (
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sage"
+                        disabled={!isDemoMode && isLiveMutating}
+                        onClick={() => handlePublicationAction('PUBLISH')}
+                      >
+                        Publish
+                      </button>
+                    )}
+                    {canShowUnpublish && (
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-amber"
+                        disabled={!isDemoMode && isLiveMutating}
+                        onClick={() => handlePublicationAction('UNPUBLISH')}
+                      >
+                        Unpublish
+                      </button>
+                    )}
+                    {canShowArchive && (
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-secondary"
+                        disabled={!isDemoMode && isLiveMutating}
+                        onClick={() => handlePublicationAction('ARCHIVE')}
+                      >
+                        Archive
+                      </button>
+                    )}
+                    {displayPubStatus === 'ARCHIVED' && (
+                      <span style={{ fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
+                        Archived courses are read-only and cannot be republished.
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-danger"
+                    disabled={!isDemoMode && isLiveMutating}
+                    onClick={() => handlePublicationAction('DELETE')}
+                  >
+                    Delete
+                  </button>
+                </div>
+
+                {pubError && (
+                  <div
+                    id={`${baseId}-pub-error`}
+                    role="alert"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #eed2d8',
+                      background: 'var(--admin-crimson-surface)',
+                      color: 'var(--admin-crimson)',
+                      fontSize: 12.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{pubError}</span>
+                  </div>
+                )}
+
+                {pubFeedback && (
+                  <div
+                    role="status"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      background: 'var(--admin-sage-surface)',
+                      color: 'var(--admin-sage)',
+                      fontSize: 12.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <CheckCircle2 size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{pubFeedback}</span>
+                  </div>
+                )}
               </div>
             )}
           </section>

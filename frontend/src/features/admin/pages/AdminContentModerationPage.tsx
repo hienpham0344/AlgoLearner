@@ -1,30 +1,24 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Code2,
-  Flag,
-  Globe,
   Image as ImageIcon,
   RefreshCw,
   Search,
-  Settings,
 } from 'lucide-react';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
+import { Select } from '@/components/ui/Select';
 import type { PaginatedData } from '@/types/api';
 import {
-  AdminKpiStrip,
   AdminPageHeader,
   AdminPrototypeBanner,
   AdminStatusPill,
-  type AdminKpiItem,
 } from '../components/AdminEditorialPrimitives';
 import { CourseReviewDrawer } from '../components/CourseReviewDrawer';
 import { ProblemReviewDrawer } from '../components/ProblemReviewDrawer';
@@ -67,15 +61,17 @@ type PillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
 
 const PAGE_SIZE = 20;
 
+type ContentStatus = {
+  reviewStatus: BackendCourseReviewStatus | BackendProblemReviewStatus;
+  publicationStatus: PublicationStatus;
+};
+
 interface LiveCourseRow {
   id: string;
   title: string;
   authorLabel: string;
   revisionNumber: number | null;
   lessonCount: number | null;
-  quizCount: number | null;
-  level: string | null;
-  topic: string | null;
   reviewStatus: BackendCourseReviewStatus;
   publicationStatus: PublicationStatus;
   updatedAt: string;
@@ -88,8 +84,6 @@ interface LiveProblemRow {
   authorUsername: string;
   difficulty: AdminProblemDifficulty;
   tags: string[];
-  languages: string[];
-  submissionCount: number;
   reviewStatus: BackendProblemReviewStatus;
   publicationStatus: PublicationStatus;
   updatedAt: string;
@@ -98,6 +92,7 @@ interface LiveProblemRow {
 
 interface LiveReportRow {
   id: string;
+  code: string;
   hasImage: boolean;
   drawerReport: ProblemReportItem;
 }
@@ -107,21 +102,20 @@ function parseModerationTab(raw: string | null): ModerationTab {
   return 'courses';
 }
 
-function getReviewTone(status: BackendCourseReviewStatus | BackendProblemReviewStatus): PillTone {
+function getReviewTone(status: ContentStatus['reviewStatus']): PillTone {
   switch (status) {
-    case 'APPROVED':
-      return 'sage';
     case 'PENDING_REVIEW':
-    case 'CHANGES_REQUESTED':
       return 'amber';
     case 'REJECTED':
       return 'crimson';
+    case 'APPROVED':
+    case 'CHANGES_REQUESTED':
     case 'DRAFT':
       return 'neutral';
   }
 }
 
-function getReviewLabel(status: BackendCourseReviewStatus | BackendProblemReviewStatus): string {
+function getReviewLabel(status: ContentStatus['reviewStatus']): string {
   switch (status) {
     case 'PENDING_REVIEW':
       return 'Pending Review';
@@ -136,19 +130,6 @@ function getReviewLabel(status: BackendCourseReviewStatus | BackendProblemReview
   }
 }
 
-function getPublicationTone(status: PublicationStatus): PillTone {
-  switch (status) {
-    case 'PUBLISHED':
-      return 'sage';
-    case 'DRAFT':
-      return 'neutral';
-    case 'UNPUBLISHED':
-      return 'amber';
-    case 'ARCHIVED':
-      return 'ink';
-  }
-}
-
 function getPublicationLabel(status: PublicationStatus): string {
   switch (status) {
     case 'DRAFT':
@@ -160,6 +141,59 @@ function getPublicationLabel(status: PublicationStatus): string {
     case 'ARCHIVED':
       return 'Archived';
   }
+}
+
+function getEditorialStatusDisplay(
+  reviewStatus: BackendCourseReviewStatus | BackendProblemReviewStatus,
+  publicationStatus: PublicationStatus,
+): { tone: PillTone; primary: string; secondary: string | null } {
+  if (publicationStatus === 'ARCHIVED') {
+    return reviewStatus === 'PENDING_REVIEW'
+      ? { tone: 'amber', primary: 'Pending Review', secondary: 'Archived' }
+      : { tone: 'ink', primary: 'Archived', secondary: null };
+  }
+  if (reviewStatus === 'APPROVED' && publicationStatus === 'PUBLISHED') {
+    return { tone: 'sage', primary: 'Published', secondary: null };
+  }
+  if (reviewStatus === 'APPROVED' && publicationStatus === 'UNPUBLISHED') {
+    return { tone: 'neutral', primary: 'Unpublished', secondary: 'Approved' };
+  }
+  if (reviewStatus === 'APPROVED') {
+    return { tone: 'neutral', primary: 'Approved', secondary: getPublicationLabel(publicationStatus) };
+  }
+  return {
+    tone: getReviewTone(reviewStatus),
+    primary: getReviewLabel(reviewStatus),
+    secondary: reviewStatus === 'DRAFT' && publicationStatus === 'DRAFT'
+      ? null
+      : publicationStatus === 'PUBLISHED' ? 'Live' : getPublicationLabel(publicationStatus),
+  };
+}
+
+function getContentPriority({ reviewStatus, publicationStatus }: ContentStatus): number {
+  if (reviewStatus === 'PENDING_REVIEW') return 0;
+  if (reviewStatus === 'REJECTED' || publicationStatus === 'PUBLISHED' || publicationStatus === 'ARCHIVED') {
+    return 2;
+  }
+  return 1;
+}
+
+function compareContentRows(
+  a: ContentStatus & { updatedAt: string },
+  b: ContentStatus & { updatedAt: string },
+): number {
+  return getContentPriority(a) - getContentPriority(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+}
+
+function getReportPriority(status: ProblemReportStatus): number {
+  if (status === 'OPEN') return 0;
+  if (status === 'IN_REVIEW') return 1;
+  return 2;
+}
+
+function compareReports(a: ProblemReportItem, b: ProblemReportItem): number {
+  return getReportPriority(a.status) - getReportPriority(b.status)
+    || Date.parse(b.createdAt) - Date.parse(a.createdAt);
 }
 
 function getDifficultyTone(difficulty: AdminProblemDifficulty): PillTone {
@@ -220,9 +254,6 @@ function mapCourseSummaryToLiveRow(
     authorLabel: summary.authorName || 'Unknown author',
     revisionNumber: pendingContribution?.revisionNo ?? null,
     lessonCount: summary.lessonCount,
-    quizCount: summary.quizCount,
-    level: summary.level,
-    topic: summary.topic,
     reviewStatus,
     publicationStatus: summary.status,
     updatedAt: summary.updatedAt,
@@ -253,9 +284,6 @@ function mapCourseReviewToLiveRow(contribution: BackendCourseContributionSummary
     authorLabel: contribution.authorName || 'Unknown author',
     revisionNumber: contribution.revisionNo,
     lessonCount: null,
-    quizCount: null,
-    level: null,
-    topic: null,
     reviewStatus: contribution.status,
     publicationStatus: contribution.publicationStatus,
     updatedAt: contribution.updatedAt,
@@ -287,8 +315,6 @@ function mapProblemSummaryToLiveRow(summary: BackendProblemAdminSummary): LivePr
     authorUsername,
     difficulty: summary.difficulty,
     tags: summary.tags ?? [],
-    languages: summary.languages ?? [],
-    submissionCount: summary.submissionCount,
     reviewStatus: summary.reviewStatus,
     publicationStatus: summary.publicationStatus,
     updatedAt: summary.updatedAt,
@@ -318,13 +344,14 @@ function mapProblemSummaryToLiveRow(summary: BackendProblemAdminSummary): LivePr
 }
 
 function mapBackendReportToLiveRow(report: BackendProblemReport): LiveReportRow {
-  const code = `RPT-${report.id.slice(0, 8).toUpperCase()}`;
+  const codeSuffix = report.id.slice(0, 8).toUpperCase();
   return {
     id: report.id,
+    code: `PR-${codeSuffix}`,
     hasImage: report.hasImage,
     drawerReport: {
       id: report.id,
-      code,
+      code: `RPT-${codeSuffix}`,
       problemId: report.problemId,
       problemTitle: report.problemTitle || `Problem ${report.problemId.slice(0, 8)}`,
       reporterUsername: report.reporterUsername || report.reporterId.slice(0, 8),
@@ -356,11 +383,59 @@ const ledgerListStyle = {
   padding: 0,
 };
 
-const ledgerButtonStyle = {
-  width: '100%',
-  textAlign: 'left' as const,
-  cursor: 'pointer',
-};
+function ModerationQueueHeader({
+  itemLabel,
+  timeLabel = 'Updated',
+}: {
+  itemLabel: string;
+  timeLabel?: string;
+}) {
+  return (
+    <div className="admin-mod-head-bar" aria-hidden="true">
+      <span>{itemLabel}</span>
+      <span>Status</span>
+      <span className="admin-mod-head-time" title="UTC+7 (Asia/Ho_Chi_Minh)">{timeLabel}</span>
+      <span />
+    </div>
+  );
+}
+
+function ModerationStatusCell({
+  reviewStatus,
+  publicationStatus,
+}: ContentStatus) {
+  const { tone, primary, secondary } = getEditorialStatusDisplay(reviewStatus, publicationStatus);
+  return (
+    <div className="admin-mod-status">
+      <span className="admin-mod-status-primary">
+        <span className={`admin-mod-dot admin-mod-dot--${tone}`} aria-hidden="true" />
+        <span>{primary}</span>
+      </span>
+      {secondary && <span className="admin-mod-status-sub">{secondary}</span>}
+    </div>
+  );
+}
+
+function ReportStatusCell({ status }: { status: ProblemReportStatus }) {
+  const tone = getReportTone(status);
+  return (
+    <div className="admin-mod-status">
+      <span className="admin-mod-status-primary">
+        <span className={`admin-mod-dot admin-mod-dot--${tone}`} aria-hidden="true" />
+        <span>{getReportLabel(status)}</span>
+      </span>
+    </div>
+  );
+}
+
+function ModerationRowAction() {
+  return (
+    <span className="admin-mod-action" aria-hidden="true">
+      <span className="admin-mod-review-label">Review</span>
+      <ChevronRight size={15} className="admin-mod-chevron" />
+    </span>
+  );
+}
 
 function ModerationListSkeleton({ label }: { label: string }) {
   return (
@@ -557,18 +632,6 @@ export function AdminContentModerationPage() {
     enabled: !isDemoMode,
   });
 
-  const liveCoursesTotalQuery = useQuery({
-    queryKey: adminModerationKeys.courses({ page: 0, size: 1 }),
-    queryFn: () => adminModerationApi.listCourses({ page: 0, size: 1 }),
-    enabled: !isDemoMode,
-  });
-
-  const livePublishedCoursesCountQuery = useQuery({
-    queryKey: adminModerationKeys.courses({ status: 'PUBLISHED', page: 0, size: 1 }),
-    queryFn: () => adminModerationApi.listCourses({ status: 'PUBLISHED', page: 0, size: 1 }),
-    enabled: !isDemoMode,
-  });
-
   const liveCoursesListQuery = useQuery({
     queryKey: adminModerationKeys.courses({
       status: coursePubFilter === 'ALL' ? undefined : coursePubFilter,
@@ -605,29 +668,6 @@ export function AdminContentModerationPage() {
     queryKey: adminModerationKeys.problems({ scope: 'PENDING_REVIEW', page: 0, size: 1 }),
     queryFn: () =>
       adminModerationApi.listProblems({ scope: 'PENDING_REVIEW', page: 0, size: 1 }),
-    enabled: !isDemoMode,
-  });
-
-  const liveProblemsTotalQuery = useQuery({
-    queryKey: adminModerationKeys.problems({ scope: 'ALL', page: 0, size: 1 }),
-    queryFn: () => adminModerationApi.listProblems({ scope: 'ALL', page: 0, size: 1 }),
-    enabled: !isDemoMode,
-  });
-
-  const livePublishedProblemsCountQuery = useQuery({
-    queryKey: adminModerationKeys.problems({
-      scope: 'ALL',
-      status: 'PUBLISHED',
-      page: 0,
-      size: 1,
-    }),
-    queryFn: () =>
-      adminModerationApi.listProblems({
-        scope: 'ALL',
-        status: 'PUBLISHED',
-        page: 0,
-        size: 1,
-      }),
     enabled: !isDemoMode,
   });
 
@@ -709,9 +749,9 @@ export function AdminContentModerationPage() {
   const liveCourseRows = useMemo<LiveCourseRow[]>(() => {
     if (isDemoMode) return [];
     if (courseReviewFilter === 'ALL') {
-      return (liveCoursesListQuery.data?.items ?? []).map((item) =>
-        mapCourseSummaryToLiveRow(item, pendingCourseReviewByCourseId.get(item.id)),
-      );
+      return (liveCoursesListQuery.data?.items ?? [])
+        .map((item) => mapCourseSummaryToLiveRow(item, pendingCourseReviewByCourseId.get(item.id)))
+        .sort(compareContentRows);
     }
     const needle = courseQuery.trim().toLowerCase();
     return (liveCourseReviewsTabQuery.data?.items ?? [])
@@ -724,7 +764,8 @@ export function AdminContentModerationPage() {
           row.authorLabel.toLowerCase().includes(needle) ||
           row.id.toLowerCase().includes(needle)
         );
-      });
+      })
+      .sort(compareContentRows);
   }, [
     isDemoMode,
     courseReviewFilter,
@@ -737,7 +778,9 @@ export function AdminContentModerationPage() {
 
   const liveProblemRows = useMemo<LiveProblemRow[]>(() => {
     if (isDemoMode) return [];
-    return (liveProblemsListQuery.data?.items ?? []).map(mapProblemSummaryToLiveRow);
+    return (liveProblemsListQuery.data?.items ?? [])
+      .map(mapProblemSummaryToLiveRow)
+      .sort(compareContentRows);
   }, [isDemoMode, liveProblemsListQuery.data]);
 
   const liveAllReportRows = useMemo<LiveReportRow[]>(() => {
@@ -747,11 +790,12 @@ export function AdminContentModerationPage() {
 
   const liveFilteredReportRows = useMemo<LiveReportRow[]>(() => {
     const needle = reportQuery.trim().toLowerCase();
-    return liveAllReportRows.filter(({ drawerReport }) => {
+    return liveAllReportRows.filter(({ code, drawerReport }) => {
       if (reportStatusFilter !== 'ALL' && drawerReport.status !== reportStatusFilter) return false;
       if (!needle) return true;
       const reasonLabel = formatBackendReportReason(drawerReport.reason).toLowerCase();
       return (
+        code.toLowerCase().includes(needle) ||
         drawerReport.code.toLowerCase().includes(needle) ||
         drawerReport.problemTitle.toLowerCase().includes(needle) ||
         drawerReport.problemId.toLowerCase().includes(needle) ||
@@ -760,62 +804,33 @@ export function AdminContentModerationPage() {
         reasonLabel.includes(needle) ||
         drawerReport.description.toLowerCase().includes(needle)
       );
-    });
+    }).sort((a, b) => compareReports(a.drawerReport, b.drawerReport));
   }, [liveAllReportRows, reportStatusFilter, reportQuery]);
 
-  // ---- KPI Metrics (Demo vs Live) ----
+  // ---- Queue counts (Demo vs Live) ----
 
   const metrics = useMemo(() => {
     if (isDemoMode) {
       const pendingCourses = courses.filter((item) => item.reviewStatus === 'PENDING_REVIEW').length;
       const pendingProblems = problems.filter((item) => item.reviewStatus === 'PENDING_REVIEW').length;
-      const openOnlyReports = problemReports.filter((item) => item.status === 'OPEN').length;
-      const inReviewReports = problemReports.filter((item) => item.status === 'IN_REVIEW').length;
-      const activeReports = openOnlyReports + inReviewReports;
-      const publishedCourses = courses.filter((item) => item.publicationStatus === 'PUBLISHED').length;
-      const publishedProblems = problems.filter((item) => item.publicationStatus === 'PUBLISHED').length;
+      const activeReports = problemReports.filter((item) => getReportPriority(item.status) < 2).length;
 
       return {
         pendingCourses,
-        totalCourses: courses.length,
         pendingProblems,
-        totalProblems: problems.length,
-        openOnlyReports,
-        inReviewReports,
         activeReports,
-        totalReports: problemReports.length,
-        publishedCourses,
-        publishedProblems,
-        publishedTotal: publishedCourses + publishedProblems,
       };
     }
 
     const pendingCourses = livePendingCourseReviewsQuery.data?.pagination.totalElements ?? 0;
-    const totalCourses = liveCoursesTotalQuery.data?.pagination.totalElements ?? 0;
-    const publishedCourses = livePublishedCoursesCountQuery.data?.pagination.totalElements ?? 0;
-
     const pendingProblems = livePendingProblemsCountQuery.data?.pagination.totalElements ?? 0;
-    const totalProblems = liveProblemsTotalQuery.data?.pagination.totalElements ?? 0;
-    const publishedProblems = livePublishedProblemsCountQuery.data?.pagination.totalElements ?? 0;
-
     const loadedReports = liveReportsListQuery.data?.items ?? [];
-    const openOnlyReports = loadedReports.filter((item) => item.status === 'OPEN').length;
-    const inReviewReports = loadedReports.filter((item) => item.status === 'IN_REVIEW').length;
-    const activeReports = openOnlyReports + inReviewReports;
-    const totalReports = liveReportsListQuery.data?.pagination.totalElements ?? 0;
+    const activeReports = loadedReports.filter((item) => getReportPriority(item.status) < 2).length;
 
     return {
       pendingCourses,
-      totalCourses,
       pendingProblems,
-      totalProblems,
-      openOnlyReports,
-      inReviewReports,
       activeReports,
-      totalReports,
-      publishedCourses,
-      publishedProblems,
-      publishedTotal: publishedCourses + publishedProblems,
     };
   }, [
     isDemoMode,
@@ -823,49 +838,9 @@ export function AdminContentModerationPage() {
     problems,
     problemReports,
     livePendingCourseReviewsQuery.data,
-    liveCoursesTotalQuery.data,
-    livePublishedCoursesCountQuery.data,
     livePendingProblemsCountQuery.data,
-    liveProblemsTotalQuery.data,
-    livePublishedProblemsCountQuery.data,
     liveReportsListQuery.data,
   ]);
-
-  const kpiItems = useMemo<AdminKpiItem[]>(
-    () => [
-      {
-        id: 'pending-courses',
-        label: 'Pending Course Reviews',
-        value: metrics.pendingCourses,
-        detail: `${metrics.totalCourses} public courses tracked`,
-        icon: <BookOpen size={15} />,
-      },
-      {
-        id: 'pending-problems',
-        label: 'Pending Problem Reviews',
-        value: metrics.pendingProblems,
-        detail: `${metrics.totalProblems} public problems tracked`,
-        icon: <Code2 size={15} />,
-      },
-      {
-        id: 'open-reports',
-        label: 'Open Problem Reports',
-        value: metrics.activeReports,
-        detail: isDemoMode
-          ? `${metrics.openOnlyReports} open · ${metrics.inReviewReports} in review`
-          : `${metrics.openOnlyReports} open · ${metrics.inReviewReports} in review (${metrics.totalReports} total)`,
-        icon: <Flag size={15} />,
-      },
-      {
-        id: 'published-content',
-        label: 'Published Public Content',
-        value: metrics.publishedTotal,
-        detail: `${metrics.publishedCourses} courses · ${metrics.publishedProblems} problems`,
-        icon: <Globe size={15} />,
-      },
-    ],
-    [metrics, isDemoMode],
-  );
 
   // ---- Demo Filtered Lists ----
 
@@ -882,7 +857,7 @@ export function AdminContentModerationPage() {
         course.authorUsername.toLowerCase().includes(needle) ||
         course.summary.toLowerCase().includes(needle)
       );
-    });
+    }).sort(compareContentRows);
   }, [isDemoMode, courses, courseReviewFilter, coursePubFilter, courseQuery]);
 
   const filteredDemoProblems = useMemo(() => {
@@ -900,7 +875,7 @@ export function AdminContentModerationPage() {
         problem.tags.some((tag) => tag.toLowerCase().includes(needle)) ||
         problem.languages.some((lang) => lang.toLowerCase().includes(needle))
       );
-    });
+    }).sort(compareContentRows);
   }, [isDemoMode, problems, problemReviewFilter, problemPubFilter, problemQuery]);
 
   const filteredDemoReports = useMemo(() => {
@@ -917,7 +892,7 @@ export function AdminContentModerationPage() {
         report.reason.toLowerCase().includes(needle) ||
         report.description.toLowerCase().includes(needle)
       );
-    });
+    }).sort(compareReports);
   }, [isDemoMode, problemReports, reportStatusFilter, reportQuery]);
 
   // ---- Selected Items for Drawers (Demo vs Live) ----
@@ -988,19 +963,7 @@ export function AdminContentModerationPage() {
     >
       {isDemoMode && <AdminPrototypeBanner onReset={handleResetDemo} />}
 
-      <AdminPageHeader
-        eyebrow="SRS 4.14 · Moderation & Publishing"
-        title="Content & Reviews"
-        subtitle="Editorial review queue, decoupled publication lifecycle, and learner problem reports · Displayed in UTC+7 (Asia/Ho_Chi_Minh)"
-        actions={
-          <Link to="/admin/settings" className="admin-btn admin-btn-secondary">
-            <Settings size={14} aria-hidden="true" />
-            System Config
-          </Link>
-        }
-      />
-
-      <AdminKpiStrip items={kpiItems} columns={4} />
+      <AdminPageHeader title="Content & Reviews" />
 
       {pageNotice && (
         <div
@@ -1103,12 +1066,7 @@ export function AdminContentModerationPage() {
             className="admin-card"
           >
             <div className="admin-card-header">
-              <div>
-                <h2 className="admin-card-title">Public Courses Queue</h2>
-                <p className="admin-page-subtitle" style={{ marginTop: 4 }}>
-                  Click any course revision to review content, manage Draft vs Published state, or configure Unpublish policy.
-                </p>
-              </div>
+              <h2 className="admin-card-title">Public Courses Queue</h2>
               <span className="role-ledger-tag">{coursesCountTag}</span>
             </div>
 
@@ -1131,34 +1089,36 @@ export function AdminContentModerationPage() {
               <label htmlFor={`${baseId}-course-review-filter`} className="sr-only">
                 Filter courses by review status
               </label>
-              <select
+              <Select
                 id={`${baseId}-course-review-filter`}
-                className="admin-select"
+                size="sm"
+                className="form-select-trigger--inline"
                 value={courseReviewFilter}
-                onChange={(event) => setCourseReviewFilter(event.target.value as CourseReviewFilter)}
+                onValueChange={(value) => setCourseReviewFilter(value as CourseReviewFilter)}
               >
                 <option value="ALL">All Review Statuses</option>
                 <option value="PENDING_REVIEW">Pending Review</option>
                 <option value="APPROVED">Approved</option>
                 <option value="CHANGES_REQUESTED">Changes Requested</option>
                 <option value="REJECTED">Rejected</option>
-              </select>
+              </Select>
 
               <label htmlFor={`${baseId}-course-pub-filter`} className="sr-only">
                 Filter courses by publication status
               </label>
-              <select
+              <Select
                 id={`${baseId}-course-pub-filter`}
-                className="admin-select"
+                size="sm"
+                className="form-select-trigger--inline"
                 value={coursePubFilter}
-                onChange={(event) => setCoursePubFilter(event.target.value as PublicationStatusFilter)}
+                onValueChange={(value) => setCoursePubFilter(value as PublicationStatusFilter)}
               >
                 <option value="ALL">All Publication States</option>
                 <option value="DRAFT">Draft</option>
                 <option value="PUBLISHED">Published</option>
                 <option value="UNPUBLISHED">Unpublished</option>
                 <option value="ARCHIVED">Archived</option>
-              </select>
+              </Select>
 
               {(courseQuery || courseReviewFilter !== 'ALL' || coursePubFilter !== 'ALL') && (
                 <button
@@ -1183,48 +1143,50 @@ export function AdminContentModerationPage() {
                   <p>Adjust your search query or status filters to inspect other course revisions.</p>
                 </div>
               ) : (
-                <ul className="role-ledger-list" style={ledgerListStyle}>
-                  {filteredDemoCourses.map((course) => (
-                    <li key={course.id}>
-                      <button
-                        type="button"
-                        className="role-ledger-row"
-                        style={ledgerButtonStyle}
-                        onClick={() => setSelectedCourseId(course.id)}
-                        aria-label={`Review course ${course.title}, Revision ${course.revisionNumber}`}
-                      >
-                        <div className="role-ledger-main">
-                          <div className="role-ledger-head">
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <strong>{course.title}</strong>
+                <div className="admin-mod-queue">
+                  <ModerationQueueHeader itemLabel="Course" />
+                  <ul style={ledgerListStyle}>
+                    {filteredDemoCourses.map((course) => (
+                      <li key={course.id}>
+                        <button
+                          type="button"
+                          className="admin-mod-row"
+                          data-priority={getContentPriority(course)}
+                          onClick={() => setSelectedCourseId(course.id)}
+                          aria-label={`Review course ${course.title}, Revision ${course.revisionNumber}`}
+                        >
+                          <div className="admin-mod-main">
+                            <div className="admin-mod-title-line">
+                              <strong className="admin-mod-title">{course.title}</strong>
                               <span className="role-ledger-tag" data-emphasis="true">
                                 Rev #{course.revisionNumber}
                               </span>
-                            </span>
-                            <time dateTime={course.updatedAt} title={course.updatedAt}>
-                              {formatUtcToVn(course.updatedAt)}
-                            </time>
+                            </div>
+                            <div className="admin-mod-meta">
+                              @{course.authorUsername} · {course.lessonCount} lessons
+                              {course.enrolledCount > 0 && ` · ${course.enrolledCount.toLocaleString('en-US')} enrolled`}
+                            </div>
                           </div>
-                          <div className="role-ledger-meta">
-                            <span>@{course.authorUsername}</span>
-                            <span>{course.lessonCount} lessons</span>
-                            <span>{course.linkedProblemCount} linked problems</span>
-                            <span>{course.enrolledCount.toLocaleString('en-US')} enrolled</span>
-                          </div>
-                        </div>
 
-                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, flexShrink: 0 }}>
-                          <AdminStatusPill tone={getReviewTone(course.reviewStatus)} dot>
-                            {getReviewLabel(course.reviewStatus)}
-                          </AdminStatusPill>
-                          <AdminStatusPill tone={getPublicationTone(course.publicationStatus)}>
-                            {getPublicationLabel(course.publicationStatus)}
-                          </AdminStatusPill>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                          <ModerationStatusCell
+                            reviewStatus={course.reviewStatus}
+                            publicationStatus={course.publicationStatus}
+                          />
+
+                          <time
+                            className="admin-mod-time"
+                            dateTime={course.updatedAt}
+                            title={course.updatedAt}
+                          >
+                            {formatUtcToVn(course.updatedAt)}
+                          </time>
+
+                          <ModerationRowAction />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )
             ) : activeLiveCoursesQuery.isLoading ? (
               <ModerationListSkeleton label="Loading public courses" />
@@ -1241,54 +1203,55 @@ export function AdminContentModerationPage() {
               </div>
             ) : (
               <>
-                <ul className="role-ledger-list" style={ledgerListStyle}>
-                  {liveCourseRows.map((row) => (
-                    <li key={`${row.id}-${row.revisionNumber ?? 'course'}`}>
-                      <button
-                        type="button"
-                        className="role-ledger-row"
-                        style={ledgerButtonStyle}
-                        onClick={() => {
-                          setSelectedCourseId(row.id);
-                          setSelectedLiveCourseSnapshot(row.drawerCourse);
-                        }}
-                        aria-label={`Review course ${row.title}`}
-                      >
-                        <div className="role-ledger-main">
-                          <div className="role-ledger-head">
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <strong>{row.title}</strong>
+                <div className="admin-mod-queue">
+                  <ModerationQueueHeader itemLabel="Course" />
+                  <ul style={ledgerListStyle}>
+                    {liveCourseRows.map((row) => (
+                      <li key={`${row.id}-${row.revisionNumber ?? 'course'}`}>
+                        <button
+                          type="button"
+                          className="admin-mod-row"
+                          data-priority={getContentPriority(row)}
+                          onClick={() => {
+                            setSelectedCourseId(row.id);
+                            setSelectedLiveCourseSnapshot(row.drawerCourse);
+                          }}
+                          aria-label={`Review course ${row.title}`}
+                        >
+                          <div className="admin-mod-main">
+                            <div className="admin-mod-title-line">
+                              <strong className="admin-mod-title">{row.title}</strong>
                               {row.revisionNumber !== null && (
                                 <span className="role-ledger-tag" data-emphasis="true">
                                   Rev #{row.revisionNumber}
                                 </span>
                               )}
-                            </span>
-                            <time dateTime={row.updatedAt} title={row.updatedAt}>
-                              {formatUtcToVn(row.updatedAt)}
-                            </time>
+                            </div>
+                            <div className="admin-mod-meta">
+                              {row.authorLabel}
+                              {row.lessonCount !== null && ` · ${row.lessonCount} lessons`}
+                            </div>
                           </div>
-                          <div className="role-ledger-meta">
-                            <span>{row.authorLabel}</span>
-                            {row.lessonCount !== null && <span>{row.lessonCount} lessons</span>}
-                            {row.quizCount !== null && <span>{row.quizCount} quizzes</span>}
-                            {row.level && <span>{row.level}</span>}
-                            {row.topic && <span>{row.topic}</span>}
-                          </div>
-                        </div>
 
-                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, flexShrink: 0 }}>
-                          <AdminStatusPill tone={getReviewTone(row.reviewStatus)} dot>
-                            {getReviewLabel(row.reviewStatus)}
-                          </AdminStatusPill>
-                          <AdminStatusPill tone={getPublicationTone(row.publicationStatus)}>
-                            {getPublicationLabel(row.publicationStatus)}
-                          </AdminStatusPill>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                          <ModerationStatusCell
+                            reviewStatus={row.reviewStatus}
+                            publicationStatus={row.publicationStatus}
+                          />
+
+                          <time
+                            className="admin-mod-time"
+                            dateTime={row.updatedAt}
+                            title={row.updatedAt}
+                          >
+                            {formatUtcToVn(row.updatedAt)}
+                          </time>
+
+                          <ModerationRowAction />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
                 <ModerationPaginationBar
                   pagination={activeLiveCoursesQuery.data?.pagination}
@@ -1308,12 +1271,7 @@ export function AdminContentModerationPage() {
             className="admin-card"
           >
             <div className="admin-card-header">
-              <div>
-                <h2 className="admin-card-title">Public Problems Queue</h2>
-                <p className="admin-page-subtitle" style={{ marginTop: 4 }}>
-                  Click any coding problem to verify testcases, tune Judge Constraints, and run editorial or publication actions.
-                </p>
-              </div>
+              <h2 className="admin-card-title">Public Problems Queue</h2>
               <span className="role-ledger-tag">{problemsCountTag}</span>
             </div>
 
@@ -1336,13 +1294,12 @@ export function AdminContentModerationPage() {
               <label htmlFor={`${baseId}-problem-review-filter`} className="sr-only">
                 Filter problems by review status
               </label>
-              <select
+              <Select
                 id={`${baseId}-problem-review-filter`}
-                className="admin-select"
+                size="sm"
+                className="form-select-trigger--inline"
                 value={problemReviewFilter}
-                onChange={(event) =>
-                  setProblemReviewFilter(event.target.value as ProblemReviewFilter)
-                }
+                onValueChange={(value) => setProblemReviewFilter(value as ProblemReviewFilter)}
               >
                 <option value="ALL">All Review Statuses</option>
                 {!isDemoMode && <option value="DRAFT">Draft</option>}
@@ -1350,25 +1307,24 @@ export function AdminContentModerationPage() {
                 <option value="APPROVED">Approved</option>
                 <option value="CHANGES_REQUESTED">Changes Requested</option>
                 <option value="REJECTED">Rejected</option>
-              </select>
+              </Select>
 
               <label htmlFor={`${baseId}-problem-pub-filter`} className="sr-only">
                 Filter problems by publication status
               </label>
-              <select
+              <Select
                 id={`${baseId}-problem-pub-filter`}
-                className="admin-select"
+                size="sm"
+                className="form-select-trigger--inline"
                 value={problemPubFilter}
-                onChange={(event) =>
-                  setProblemPubFilter(event.target.value as PublicationStatusFilter)
-                }
+                onValueChange={(value) => setProblemPubFilter(value as PublicationStatusFilter)}
               >
                 <option value="ALL">All Publication States</option>
                 <option value="DRAFT">Draft</option>
                 <option value="PUBLISHED">Published</option>
                 <option value="UNPUBLISHED">Unpublished</option>
                 <option value="ARCHIVED">Archived</option>
-              </select>
+              </Select>
 
               {(problemQuery || problemReviewFilter !== 'ALL' || problemPubFilter !== 'ALL') && (
                 <button
@@ -1393,53 +1349,50 @@ export function AdminContentModerationPage() {
                   <p>Adjust your search query or status filters to inspect other problems.</p>
                 </div>
               ) : (
-                <ul className="role-ledger-list" style={ledgerListStyle}>
-                  {filteredDemoProblems.map((problem) => (
-                    <li key={problem.id}>
-                      <button
-                        type="button"
-                        className="role-ledger-row"
-                        style={ledgerButtonStyle}
-                        onClick={() => setSelectedProblemId(problem.id)}
-                        aria-label={`Review problem ${problem.title}, difficulty ${problem.difficulty}`}
-                      >
-                        <div className="role-ledger-main">
-                          <div className="role-ledger-head">
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <strong>{problem.title}</strong>
-                              <AdminStatusPill tone={getDifficultyTone(problem.difficulty)} mono>
+                <div className="admin-mod-queue">
+                  <ModerationQueueHeader itemLabel="Problem" />
+                  <ul style={ledgerListStyle}>
+                    {filteredDemoProblems.map((problem) => (
+                      <li key={problem.id}>
+                        <button
+                          type="button"
+                          className="admin-mod-row"
+                          data-priority={getContentPriority(problem)}
+                          onClick={() => setSelectedProblemId(problem.id)}
+                          aria-label={`Review problem ${problem.title}, difficulty ${problem.difficulty}`}
+                        >
+                          <div className="admin-mod-main">
+                            <div className="admin-mod-title-line">
+                              <strong className="admin-mod-title">{problem.title}</strong>
+                              <span className={`admin-mod-diff admin-mod-diff--${getDifficultyTone(problem.difficulty)}`}>
                                 {problem.difficulty}
-                              </AdminStatusPill>
-                            </span>
-                            <time dateTime={problem.updatedAt} title={problem.updatedAt}>
-                              {formatUtcToVn(problem.updatedAt)}
-                            </time>
+                              </span>
+                            </div>
+                            <div className="admin-mod-meta">
+                              @{problem.authorUsername}
+                              {problem.tags.length > 0 && ` · ${problem.tags.join(', ')}`}
+                            </div>
                           </div>
-                          <div className="role-ledger-meta">
-                            <span>@{problem.authorUsername}</span>
-                            <span>{problem.tags.join(', ')}</span>
-                            <span>
-                              {problem.timeLimitMs} ms / {problem.memoryLimitMb} MB
-                            </span>
-                            <span>
-                              {problem.sampleCaseCount} sample · {problem.hiddenCaseCount} hidden
-                            </span>
-                            <span>{problem.submissionCount.toLocaleString('en-US')} submissions</span>
-                          </div>
-                        </div>
 
-                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, flexShrink: 0 }}>
-                          <AdminStatusPill tone={getReviewTone(problem.reviewStatus)} dot>
-                            {getReviewLabel(problem.reviewStatus)}
-                          </AdminStatusPill>
-                          <AdminStatusPill tone={getPublicationTone(problem.publicationStatus)}>
-                            {getPublicationLabel(problem.publicationStatus)}
-                          </AdminStatusPill>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                          <ModerationStatusCell
+                            reviewStatus={problem.reviewStatus}
+                            publicationStatus={problem.publicationStatus}
+                          />
+
+                          <time
+                            className="admin-mod-time"
+                            dateTime={problem.updatedAt}
+                            title={problem.updatedAt}
+                          >
+                            {formatUtcToVn(problem.updatedAt)}
+                          </time>
+
+                          <ModerationRowAction />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )
             ) : liveProblemsListQuery.isLoading ? (
               <ModerationListSkeleton label="Loading public problems" />
@@ -1456,54 +1409,56 @@ export function AdminContentModerationPage() {
               </div>
             ) : (
               <>
-                <ul className="role-ledger-list" style={ledgerListStyle}>
-                  {liveProblemRows.map((row) => (
-                    <li key={row.id}>
-                      <button
-                        type="button"
-                        className="role-ledger-row"
-                        style={ledgerButtonStyle}
-                        onClick={() => {
-                          setSelectedProblemId(row.id);
-                          setSelectedLiveProblemSnapshot({
-                            item: row.drawerProblem,
-                            reviewStatus: row.reviewStatus,
-                          });
-                        }}
-                        aria-label={`Review problem ${row.title}, difficulty ${row.difficulty}`}
-                      >
-                        <div className="role-ledger-main">
-                          <div className="role-ledger-head">
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <strong>{row.title}</strong>
-                              <AdminStatusPill tone={getDifficultyTone(row.difficulty)} mono>
+                <div className="admin-mod-queue">
+                  <ModerationQueueHeader itemLabel="Problem" />
+                  <ul style={ledgerListStyle}>
+                    {liveProblemRows.map((row) => (
+                      <li key={row.id}>
+                        <button
+                          type="button"
+                          className="admin-mod-row"
+                          data-priority={getContentPriority(row)}
+                          onClick={() => {
+                            setSelectedProblemId(row.id);
+                            setSelectedLiveProblemSnapshot({
+                              item: row.drawerProblem,
+                              reviewStatus: row.reviewStatus,
+                            });
+                          }}
+                          aria-label={`Review problem ${row.title}, difficulty ${row.difficulty}`}
+                        >
+                          <div className="admin-mod-main">
+                            <div className="admin-mod-title-line">
+                              <strong className="admin-mod-title">{row.title}</strong>
+                              <span className={`admin-mod-diff admin-mod-diff--${getDifficultyTone(row.difficulty)}`}>
                                 {row.difficulty}
-                              </AdminStatusPill>
-                            </span>
-                            <time dateTime={row.updatedAt} title={row.updatedAt}>
-                              {formatUtcToVn(row.updatedAt)}
-                            </time>
+                              </span>
+                            </div>
+                            <div className="admin-mod-meta">
+                              @{row.authorUsername}
+                              {row.tags.length > 0 && ` · ${row.tags.join(', ')}`}
+                            </div>
                           </div>
-                          <div className="role-ledger-meta">
-                            <span>@{row.authorUsername}</span>
-                            {row.tags.length > 0 && <span>{row.tags.join(', ')}</span>}
-                            {row.languages.length > 0 && <span>{row.languages.join(' · ')}</span>}
-                            <span>{row.submissionCount.toLocaleString('en-US')} submissions</span>
-                          </div>
-                        </div>
 
-                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, flexShrink: 0 }}>
-                          <AdminStatusPill tone={getReviewTone(row.reviewStatus)} dot>
-                            {getReviewLabel(row.reviewStatus)}
-                          </AdminStatusPill>
-                          <AdminStatusPill tone={getPublicationTone(row.publicationStatus)}>
-                            {getPublicationLabel(row.publicationStatus)}
-                          </AdminStatusPill>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                          <ModerationStatusCell
+                            reviewStatus={row.reviewStatus}
+                            publicationStatus={row.publicationStatus}
+                          />
+
+                          <time
+                            className="admin-mod-time"
+                            dateTime={row.updatedAt}
+                            title={row.updatedAt}
+                          >
+                            {formatUtcToVn(row.updatedAt)}
+                          </time>
+
+                          <ModerationRowAction />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
                 <ModerationPaginationBar
                   pagination={liveProblemsListQuery.data?.pagination}
@@ -1523,12 +1478,7 @@ export function AdminContentModerationPage() {
             className="admin-card"
           >
             <div className="admin-card-header">
-              <div>
-                <h2 className="admin-card-title">Problem Reports Queue (FR-ADM-005)</h2>
-                <p className="admin-page-subtitle" style={{ marginTop: 4 }}>
-                  Click any user report to inspect attached screenshot evidence and update triage status.
-                </p>
-              </div>
+              <h2 className="admin-card-title">Problem Reports Queue</h2>
               <span className="role-ledger-tag">{reportsCountTag}</span>
             </div>
 
@@ -1551,18 +1501,19 @@ export function AdminContentModerationPage() {
               <label htmlFor={`${baseId}-report-status-filter`} className="sr-only">
                 Filter problem reports by status
               </label>
-              <select
+              <Select
                 id={`${baseId}-report-status-filter`}
-                className="admin-select"
+                size="sm"
+                className="form-select-trigger--inline"
                 value={reportStatusFilter}
-                onChange={(event) => setReportStatusFilter(event.target.value as ReportStatusFilter)}
+                onValueChange={(value) => setReportStatusFilter(value as ReportStatusFilter)}
               >
                 <option value="ALL">All Report Statuses</option>
                 <option value="OPEN">Open</option>
                 <option value="IN_REVIEW">In Review</option>
                 <option value="RESOLVED">Resolved</option>
                 <option value="REJECTED">Rejected</option>
-              </select>
+              </Select>
 
               {(reportQuery || reportStatusFilter !== 'ALL') && (
                 <button
@@ -1585,52 +1536,55 @@ export function AdminContentModerationPage() {
                   <p>Adjust your search query or report status filter to inspect other submissions.</p>
                 </div>
               ) : (
-                <ul className="role-ledger-list" style={ledgerListStyle}>
-                  {filteredDemoReports.map((report) => (
-                    <li key={report.id}>
-                      <button
-                        type="button"
-                        className="role-ledger-row"
-                        style={ledgerButtonStyle}
-                        onClick={() => setSelectedReportId(report.id)}
-                        aria-label={`Inspect report ${report.code} for ${report.problemTitle}`}
-                      >
-                        <div className="role-ledger-main">
-                          <div className="role-ledger-head">
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div className="admin-mod-queue">
+                  <ModerationQueueHeader itemLabel="Report" timeLabel="Reported" />
+                  <ul style={ledgerListStyle}>
+                    {filteredDemoReports.map((report) => (
+                      <li key={report.id}>
+                        <button
+                          type="button"
+                          className="admin-mod-row admin-mod-row--report"
+                          data-priority={getReportPriority(report.status)}
+                          onClick={() => setSelectedReportId(report.id)}
+                          aria-label={`Inspect report ${report.code} for ${report.problemTitle}`}
+                        >
+                          <div className="admin-mod-main">
+                            <div className="admin-mod-title-line">
                               <span className="role-ledger-tag" data-emphasis="true">
                                 {report.code}
                               </span>
-                              <strong>{report.problemTitle}</strong>
+                              <strong className="admin-mod-title">{report.problemTitle}</strong>
                               <span className="role-ledger-tag">{report.reason}</span>
-                            </span>
-                            <time dateTime={report.createdAt} title={report.createdAt}>
-                              {formatUtcToVn(report.createdAt)}
-                            </time>
-                          </div>
-                          <div className="role-ledger-meta">
-                            <span>
-                              @{report.reporterUsername} ({report.reporterRole})
-                            </span>
-                            <span>{report.problemId}</span>
-                            {report.imageUrl && (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                <ImageIcon size={11} aria-hidden="true" />
-                                Screenshot attached
+                            </div>
+                            <div className="admin-mod-meta">
+                              <span>
+                                @{report.reporterUsername} ({report.reporterRole})
                               </span>
-                            )}
+                              {report.imageUrl && (
+                                <span className="admin-mod-attachment">
+                                  <ImageIcon size={11} aria-hidden="true" />
+                                  Screenshot attached
+                                </span>
+                              )}
+                            </div>
                           </div>
-                        </div>
 
-                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, flexShrink: 0 }}>
-                          <AdminStatusPill tone={getReportTone(report.status)} dot>
-                            {getReportLabel(report.status)}
-                          </AdminStatusPill>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                          <ReportStatusCell status={report.status} />
+
+                          <time
+                            className="admin-mod-time"
+                            dateTime={report.createdAt}
+                            title={report.createdAt}
+                          >
+                            {formatUtcToVn(report.createdAt)}
+                          </time>
+
+                          <ModerationRowAction />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )
             ) : liveReportsListQuery.isLoading ? (
               <ModerationListSkeleton label="Loading problem reports" />
@@ -1647,58 +1601,61 @@ export function AdminContentModerationPage() {
               </div>
             ) : (
               <>
-                <ul className="role-ledger-list" style={ledgerListStyle}>
-                  {liveFilteredReportRows.map((row) => {
-                    const report = row.drawerReport;
-                    return (
-                      <li key={report.id}>
-                        <button
-                          type="button"
-                          className="role-ledger-row"
-                          style={ledgerButtonStyle}
-                          onClick={() => {
-                            setSelectedReportId(report.id);
-                            setSelectedLiveReportSnapshot(row);
-                          }}
-                          aria-label={`Inspect report ${report.code} for ${report.problemTitle}`}
-                        >
-                          <div className="role-ledger-main">
-                            <div className="role-ledger-head">
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div className="admin-mod-queue">
+                  <ModerationQueueHeader itemLabel="Report" timeLabel="Reported" />
+                  <ul style={ledgerListStyle}>
+                    {liveFilteredReportRows.map((row) => {
+                      const report = row.drawerReport;
+                      return (
+                        <li key={report.id}>
+                          <button
+                            type="button"
+                            className="admin-mod-row admin-mod-row--report"
+                            data-priority={getReportPriority(report.status)}
+                            onClick={() => {
+                              setSelectedReportId(report.id);
+                              setSelectedLiveReportSnapshot(row);
+                            }}
+                            aria-label={`Inspect report ${row.code} for ${report.problemTitle}`}
+                          >
+                            <div className="admin-mod-main">
+                              <div className="admin-mod-title-line">
                                 <span className="role-ledger-tag" data-emphasis="true">
-                                  {report.code}
+                                  {row.code}
                                 </span>
-                                <strong>{report.problemTitle}</strong>
+                                <strong className="admin-mod-title">{report.problemTitle}</strong>
                                 <span className="role-ledger-tag">
                                   {formatBackendReportReason(report.reason)}
                                 </span>
-                              </span>
-                              <time dateTime={report.createdAt} title={report.createdAt}>
-                                {formatUtcToVn(report.createdAt)}
-                              </time>
+                              </div>
+                              <div className="admin-mod-meta">
+                                <span>@{report.reporterUsername}</span>
+                                {row.hasImage && (
+                                  <span className="admin-mod-attachment">
+                                    <ImageIcon size={11} aria-hidden="true" />
+                                    Screenshot attached
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            <div className="role-ledger-meta">
-                              <span>@{report.reporterUsername}</span>
-                              <span>{report.problemId}</span>
-                              {row.hasImage && (
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                  <ImageIcon size={11} aria-hidden="true" />
-                                  Screenshot attached
-                                </span>
-                              )}
-                            </div>
-                          </div>
 
-                          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, flexShrink: 0 }}>
-                            <AdminStatusPill tone={getReportTone(report.status)} dot>
-                              {getReportLabel(report.status)}
-                            </AdminStatusPill>
-                          </div>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                            <ReportStatusCell status={report.status} />
+
+                            <time
+                              className="admin-mod-time"
+                              dateTime={report.createdAt}
+                              title={report.createdAt}
+                            >
+                              {formatUtcToVn(report.createdAt)}
+                            </time>
+
+                            <ModerationRowAction />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
 
                 <ModerationPaginationBar
                   pagination={liveReportsListQuery.data?.pagination}

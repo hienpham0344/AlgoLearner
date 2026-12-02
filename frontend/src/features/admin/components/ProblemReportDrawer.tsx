@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
+import { Select } from '@/components/ui/Select';
 import {
   AdminSlideDrawer,
   AdminStatusPill,
@@ -383,12 +384,21 @@ export function ProblemReportDrawer({
           if (!lightboxOpen) onClose();
         }}
         width="lg"
-        eyebrow="PROBLEM REPORT · FR-ADM-005"
+        eyebrow="Problem Report"
         title={report ? `${report.code} · ${report.problemTitle}` : 'Problem Report'}
         subtitle={
-          report
-            ? `Problem ID: ${report.problemId} · Reported by @${report.reporterUsername}`
-            : undefined
+          report && (
+            <span className="admin-mod-drawer-meta">
+              @{report.reporterUsername}
+              {isDemoMode && ` (${report.reporterRole})`}
+              {' · '}
+              {displayReason}
+              {' · '}
+              <time dateTime={report.createdAt} title="UTC+7 (Asia/Ho_Chi_Minh)">
+                Reported {formatUtcToVn(report.createdAt)}
+              </time>
+            </span>
+          )
         }
         headerBadge={
           report ? (
@@ -397,86 +407,22 @@ export function ProblemReportDrawer({
             </AdminStatusPill>
           ) : undefined
         }
-        footer={
-          <button type="button" className="admin-btn admin-btn-secondary" onClick={onClose}>
-            Close Drawer
-          </button>
-        }
       >
         {report && (
-          <div style={{ display: 'grid', gap: 22 }}>
-            <dl className="admin-detail-grid">
-              <div className="admin-detail-item">
-                <dt>Report Code</dt>
-                <dd style={{ fontFamily: 'var(--admin-mono)' }}>{report.code}</dd>
-              </div>
-              <div className="admin-detail-item">
-                <dt>Reported Problem</dt>
-                <dd>
-                  {report.problemTitle}{' '}
-                  <span style={{ fontFamily: 'var(--admin-mono)', fontSize: 11.5, color: 'var(--admin-secondary-ink)' }}>
-                    ({report.problemId})
-                  </span>
-                </dd>
-              </div>
-              <div className="admin-detail-item">
-                <dt>Reporter</dt>
-                <dd style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span>@{report.reporterUsername}</span>
-                  {isDemoMode && (
-                    <AdminStatusPill tone="neutral" mono>
-                      {report.reporterRole}
-                    </AdminStatusPill>
-                  )}
-                </dd>
-              </div>
-              <div className="admin-detail-item">
-                <dt>Reason Category</dt>
-                <dd>{displayReason}</dd>
-              </div>
-              <div className="admin-detail-item">
-                <dt>Reported At (UTC+7)</dt>
-                <dd title={report.createdAt} style={{ fontFamily: 'var(--admin-mono)', fontSize: 12 }}>
-                  {formatUtcToVn(report.createdAt)}
-                </dd>
-              </div>
-              <div className="admin-detail-item">
-                <dt>Last Updated (UTC+7)</dt>
-                <dd title={report.updatedAt} style={{ fontFamily: 'var(--admin-mono)', fontSize: 12 }}>
-                  {formatUtcToVn(report.updatedAt)}
-                </dd>
-              </div>
-            </dl>
-
-            <section aria-labelledby={`${baseId}-desc-heading`} style={{ display: 'grid', gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Flag size={15} aria-hidden="true" style={{ color: 'var(--admin-amber)' }} />
-                <h3 id={`${baseId}-desc-heading`} className="admin-card-title" style={{ fontSize: 15 }}>
-                  Reporter Description
-                </h3>
-              </div>
-              <div
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: 9,
-                  border: '1px solid var(--dash-line)',
-                  background: 'var(--admin-paper)',
-                  fontSize: 13,
-                  lineHeight: 1.6,
-                  color: 'var(--dash-ink)',
-                }}
-              >
-                {report.description}
-              </div>
+          <div className="admin-mod-drawer-body">
+            <section aria-labelledby={`${baseId}-desc-heading`} className="admin-mod-drawer-inspection">
+              <h3 id={`${baseId}-desc-heading`} className="admin-mod-drawer-title">
+                <Flag size={15} aria-hidden="true" />
+                Report Description
+              </h3>
+              <p className="admin-mod-drawer-copy">{report.description}</p>
             </section>
 
-            <section aria-labelledby={`${baseId}-evidence-heading`} style={{ display: 'grid', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <ImageIcon size={15} aria-hidden="true" style={{ color: 'var(--dash-ink)' }} />
-                <h3 id={`${baseId}-evidence-heading`} className="admin-card-title" style={{ fontSize: 15 }}>
-                  Attached Screenshot Evidence
-                </h3>
-              </div>
+            <section aria-labelledby={`${baseId}-evidence-heading`} className="admin-mod-drawer-inspection">
+              <h3 id={`${baseId}-evidence-heading`} className="admin-mod-drawer-title">
+                <ImageIcon size={15} aria-hidden="true" />
+                Screenshot Evidence
+              </h3>
 
               {!isDemoMode && liveImageLoading ? (
                 <div
@@ -536,27 +482,17 @@ export function ProblemReportDrawer({
                     background: 'var(--admin-paper)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: '1 1 240px' }}>
-                    <button
-                      type="button"
-                      className="admin-image-thumbnail"
-                      onClick={() => setLightboxOpen(true)}
-                      aria-label={`Open full-size screenshot for ${report.code}`}
-                    >
-                      <img
-                        src={resolvedImageUrl}
-                        alt={`Screenshot evidence attached to report ${report.code} for ${report.problemTitle}`}
-                      />
-                    </button>
-                    <div style={{ minWidth: 0 }}>
-                      <p style={{ margin: 0, fontSize: 13, fontWeight: 650, color: 'var(--dash-ink)' }}>
-                        {report.code} · Evidence Capture
-                      </p>
-                      <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--admin-secondary-ink)', lineHeight: 1.45 }}>
-                        Submitted by @{report.reporterUsername} on {formatUtcToVn(report.createdAt)}.
-                      </p>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    className="admin-image-thumbnail"
+                    onClick={() => setLightboxOpen(true)}
+                    aria-label={`Open full-size screenshot for ${report.code}`}
+                  >
+                    <img
+                      src={resolvedImageUrl}
+                      alt={`Screenshot evidence attached to report ${report.code} for ${report.problemTitle}`}
+                    />
+                  </button>
 
                   <button
                     ref={expandButtonRef}
@@ -569,17 +505,7 @@ export function ProblemReportDrawer({
                   </button>
                 </div>
               ) : (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 9,
-                    border: '1px dashed var(--dash-line)',
-                    color: 'var(--admin-secondary-ink)',
-                    fontSize: 12.5,
-                  }}
-                >
-                  No screenshot evidence attached to this report.
-                </div>
+                <p className="admin-mod-drawer-meta">No screenshot attached.</p>
               )}
             </section>
 
@@ -588,8 +514,8 @@ export function ProblemReportDrawer({
               className="admin-card"
               style={{ display: 'grid', gap: 14, padding: 16 }}
             >
-              <h3 id={`${baseId}-workflow-heading`} className="admin-card-title" style={{ fontSize: 15 }}>
-                Triage Status &amp; Resolution Workflow
+              <h3 id={`${baseId}-workflow-heading`} className="admin-mod-drawer-title">
+                Triage Status
               </h3>
 
               {isTerminalLive && (
@@ -610,9 +536,7 @@ export function ProblemReportDrawer({
                 >
                   <Info size={15} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
                   <span>
-                    This report is already <strong>{getReportLabel(report.status)}</strong>. On the
-                    live backend, <code>RESOLVED</code> and <code>REJECTED</code> are terminal triage
-                    states and cannot be reopened or changed.
+                    Resolved and rejected reports are closed to further updates.
                   </span>
                 </div>
               )}
@@ -622,13 +546,13 @@ export function ProblemReportDrawer({
                   <label htmlFor={`${baseId}-status`} className="admin-field-label">
                     Report Status
                   </label>
-                  <select
+                  <Select
                     id={`${baseId}-status`}
-                    className="admin-select"
+                    size="sm"
                     disabled={isTerminalLive || statusMutation.isPending}
                     value={status}
-                    onChange={(event) => {
-                      setStatus(event.target.value as ProblemReportStatus);
+                    onValueChange={(value) => {
+                      setStatus(value as ProblemReportStatus);
                       setErrorMessage(null);
                     }}
                   >
@@ -638,37 +562,33 @@ export function ProblemReportDrawer({
                         value={option.value}
                         disabled={!isDemoMode && option.value === 'OPEN'}
                       >
-                        {option.label} ({option.value})
+                        {option.label}
                         {!isDemoMode && option.value === 'OPEN' ? ' — cannot reopen' : ''}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
-                {isDemoMode ? (
+                {isDemoMode && (
                   <div style={{ display: 'grid', gap: 6 }}>
                     <label htmlFor={`${baseId}-resolution-note`} className="admin-field-label">
-                      Resolution Note (Recorded in Security Audit Log)
+                      Resolution Note
                     </label>
                     <textarea
                       id={`${baseId}-resolution-note`}
                       className="admin-input admin-reason-input"
                       rows={4}
-                      placeholder="Record triage findings, statement fixes, testcase adjustments, or rejection rationale..."
+                      placeholder="Add triage findings or a resolution note…"
                       value={resolutionNote}
                       onChange={(event) => setResolutionNote(event.target.value)}
                     />
                   </div>
-                ) : (
-                  <p style={{ margin: 0, fontSize: 12, color: 'var(--admin-secondary-ink)', lineHeight: 1.5 }}>
-                    Valid live transitions: <code>OPEN</code> → <code>IN_REVIEW</code> /{' '}
-                    <code>RESOLVED</code> / <code>REJECTED</code>, and <code>IN_REVIEW</code> →{' '}
-                    <code>RESOLVED</code> / <code>REJECTED</code>. Every transition is automatically
-                    recorded in the Security Audit Log.
-                  </p>
+                )}
+                {!isTerminalLive && (
+                  <p className="admin-mod-drawer-meta">Status changes are recorded in the Security Audit Log.</p>
                 )}
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <div className="admin-mod-drawer-actions admin-mod-drawer-actions--end">
                   <button
                     type="submit"
                     className="admin-btn admin-btn-sage"

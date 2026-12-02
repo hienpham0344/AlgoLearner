@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeftRight, Eye, Plus, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ClassroomStatus } from '../../types';
 import '@/features/admin/styles/admin-editorial.css';
@@ -211,10 +211,17 @@ export function AdminClassroomTable({
                         : numberFormat.format(row.activeStudentCount)}</td>
                       <td className="admin-cls-action-cell">
                         <div className="admin-cls-actions">
-                          <Link to={`${href}?tab=inspect`} className="admin-btn admin-btn-secondary" aria-label={`Inspect ${row.name}`}>Inspect</Link>
+                          <Link
+                            to={`${href}?tab=inspect`}
+                            className="admin-btn admin-btn-secondary admin-cls-action-btn admin-cls-action-inspect"
+                            aria-label={`Inspect ${row.name}`}
+                          >
+                            <Eye size={13} aria-hidden="true" />
+                            Inspect
+                          </Link>
                           <button
                             type="button"
-                            className="admin-btn admin-btn-ghost"
+                            className="admin-btn admin-btn-secondary admin-cls-action-btn admin-cls-action-transfer"
                             disabled={actionsDisabled || !active}
                             title={!active ? 'Unarchive this classroom before transferring ownership' : undefined}
                             onClick={() => onTransfer(row)}
@@ -222,9 +229,19 @@ export function AdminClassroomTable({
                               ? `Transfer owner for ${row.name} (unarchive classroom first)`
                               : `Transfer owner for ${row.name}`}
                           >
+                            <ArrowLeftRight size={13} aria-hidden="true" />
                             Transfer
                           </button>
-                          <button type="button" className={`admin-btn admin-btn-ghost${active ? ' admin-cls-archive' : ''}`} disabled={actionsDisabled} onClick={() => onToggleArchive(row)} aria-label={`${archiveAction} ${row.name}`}>{archiveAction}</button>
+                          <button
+                            type="button"
+                            className={`admin-btn admin-btn-secondary admin-cls-action-btn ${active ? 'admin-cls-archive' : 'admin-cls-unarchive'}`}
+                            disabled={actionsDisabled}
+                            onClick={() => onToggleArchive(row)}
+                            aria-label={`${archiveAction} ${row.name}`}
+                          >
+                            {active ? <Archive size={13} aria-hidden="true" /> : <ArchiveRestore size={13} aria-hidden="true" />}
+                            {archiveAction}
+                          </button>
                         </div>
                       </td>
                     </tr>
