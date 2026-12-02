@@ -13,6 +13,14 @@ import { AuthExperience } from '@/features/auth/components/AuthExperience';
 import { ClassroomSourceRoute } from '@/features/classroom/pages/ClassroomSourceRoute';
 import { ClassroomRouterPage } from '@/features/classroom/pages/ClassroomRouterPage';
 import { CoursePreviewPage } from '@/features/auth/pages/CoursePreviewPage';
+import { PublicCoursesPage } from '@/features/course/pages/PublicCoursesPage';
+import { CourseDetailPage } from '@/features/course/pages/CourseDetailPage';
+import { CourseLearningPage } from '@/features/course/pages/CourseLearningPage';
+import { CourseQuizPage } from '@/features/course/pages/CourseQuizPage';
+import { TeacherContributionsPage } from '@/features/course/pages/TeacherContributionsPage';
+import { TeacherCourseEditorPage } from '@/features/course/pages/TeacherCourseEditorPage';
+import { AdminCoursesPage } from '@/features/course/pages/AdminCoursesPage';
+import { AdminReviewDetailPage } from '@/features/course/pages/AdminReviewDetailPage';
 import { ProfilePage } from '@/features/profile/pages/ProfilePage';
 import { PublicProfilePage } from '@/features/profile/pages/PublicProfilePage';
 import { AdminAccountsPage } from '@/features/admin/pages/AdminAccountsPage';
@@ -114,7 +122,14 @@ export const App: React.FC = () => {
       />
       {/* Feature Placeholders & Workspace Sections */}
       <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
-      <Route path="/student/courses" element={<ProtectedRoute><PlaceholderPage feature="public-courses" /></ProtectedRoute>} />
+      <Route path="/student/courses" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER']}><PublicCoursesPage /></ProtectedRoute>} />
+      <Route path="/student/courses/:courseId" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER']}><CourseDetailPage /></ProtectedRoute>} />
+      <Route path="/student/courses/:courseId/lessons/:lessonId" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER']}><CourseLearningPage /></ProtectedRoute>} />
+      <Route path="/student/courses/:courseId/quizzes/:quizId" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER']}><CourseQuizPage /></ProtectedRoute>} />
+      <Route path="/teacher/courses" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherContributionsPage /></ProtectedRoute>} />
+      <Route path="/teacher/courses/:courseId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherCourseEditorPage /></ProtectedRoute>} />
+      <Route path="/admin/courses" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminCoursesPage /></ProtectedRoute>} />
+      <Route path="/admin/courses/reviews/:revisionId" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminReviewDetailPage /></ProtectedRoute>} />
       <Route path="/practice" element={<ProtectedRoute><PracticeStudioPage /></ProtectedRoute>} />
       <Route path="/practice/problems/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/practice" element={<ProtectedRoute><PracticeStudioPage /></ProtectedRoute>} />
