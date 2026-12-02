@@ -20,6 +20,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
+import { Select } from '@/components/ui/Select';
 import type { ApiErrorResponse } from '@/types/api';
 import {
   adminReportKeys,
@@ -33,6 +34,7 @@ import {
   AdminPrototypeBanner,
   AdminStatusPill,
 } from '../components/AdminEditorialPrimitives';
+import { AdminComboChart, type ComboChartPoint } from '../components/AdminComboChart';
 import { useAdminMockStore } from '../store/adminMockStore';
 import type {
   AdminExportFormat,
@@ -60,24 +62,106 @@ interface ExportFeedback {
   isLiveMode: boolean;
 }
 
+interface ComboSeriesSpec {
+  barLabel: string;
+  lineLabel: string;
+  barSource: 'primary' | 'secondary';
+  lineSource: 'primary' | 'secondary';
+  barSuffix?: string;
+  lineSuffix?: string;
+}
+
 const TEMPLATE_META: Record<
   AdminReportTemplateKey,
   {
     Icon: typeof Users;
     secondaryLabel: string;
+    combo: ComboSeriesSpec;
   }
 > = {
-  USERS: { Icon: Users, secondaryLabel: 'teachers / registrations' },
-  CLASSROOMS: { Icon: BookOpen, secondaryLabel: 'new students' },
-  CONTENT: { Icon: Layers, secondaryLabel: 'new problems' },
-  JUDGE: { Icon: Cpu, secondaryLabel: 'new students' },
+  USERS: {
+    Icon: Users,
+    secondaryLabel: 'New teachers',
+    combo: {
+      barLabel: 'New sign-ups',
+      lineLabel: 'New teachers',
+      barSource: 'primary',
+      lineSource: 'secondary',
+      barSuffix: 'users',
+      lineSuffix: 'teachers',
+    },
+  },
+  CLASSROOMS: {
+    Icon: BookOpen,
+    secondaryLabel: 'New students',
+    combo: {
+      barLabel: 'New classrooms',
+      lineLabel: 'New students',
+      barSource: 'primary',
+      lineSource: 'secondary',
+      barSuffix: 'classes',
+      lineSuffix: 'students',
+    },
+  },
+  CONTENT: {
+    Icon: Layers,
+    secondaryLabel: 'New problems',
+    combo: {
+      barLabel: 'New courses & problems',
+      lineLabel: 'New problems',
+      barSource: 'primary',
+      lineSource: 'secondary',
+      barSuffix: 'items',
+      lineSuffix: 'problems',
+    },
+  },
+  JUDGE: {
+    Icon: Cpu,
+    secondaryLabel: 'New students',
+    combo: {
+      barLabel: 'Official submissions',
+      lineLabel: 'New students',
+      barSource: 'primary',
+      lineSource: 'secondary',
+      barSuffix: 'runs',
+      lineSuffix: 'students',
+    },
+  },
 };
 
-const DEMO_TEMPLATE_SECONDARY_LABEL: Record<AdminReportTemplateKey, string> = {
-  USERS: 'new registrations',
-  CLASSROOMS: 'active learners',
-  CONTENT: 'published items',
-  JUDGE: 'accepted verdicts',
+const DEMO_COMBO_SPEC: Record<AdminReportTemplateKey, ComboSeriesSpec> = {
+  USERS: {
+    barLabel: 'New sign-ups (weekly)',
+    lineLabel: 'Total active accounts',
+    barSource: 'secondary',
+    lineSource: 'primary',
+    barSuffix: 'users',
+    lineSuffix: 'accounts',
+  },
+  CLASSROOMS: {
+    barLabel: 'Active learners',
+    lineLabel: 'Avg. completion rate',
+    barSource: 'secondary',
+    lineSource: 'primary',
+    barSuffix: 'learners',
+    lineSuffix: '%',
+  },
+  CONTENT: {
+    barLabel: 'Items reviewed',
+    lineLabel: 'Published items',
+    barSource: 'primary',
+    lineSource: 'secondary',
+    barSuffix: 'items',
+    lineSuffix: 'published',
+  },
+  JUDGE: {
+    barLabel: 'Total submissions',
+    lineLabel: 'Accepted verdicts',
+    barSource: 'primary',
+    lineSource: 'secondary',
+    barSuffix: 'runs',
+    lineSuffix: 'accepted',
+  },
 };
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)?$/;
@@ -312,15 +396,29 @@ export function AdminReportsPage() {
     });
   }, [selectedTemplate, isDemoMode, dateRangeValidation]);
 
-  const maxSeriesValue = useMemo(() => {
-    if (!filteredSeries.length) return 1;
-    return Math.max(1, ...filteredSeries.map((pt) => pt.value));
-  }, [filteredSeries]);
+  const templateKey = selectedTemplate?.key ?? 'USERS';
+  const comboSpec = isDemoMode ? DEMO_COMBO_SPEC[templateKey] : TEMPLATE_META[templateKey].combo;
 
-  const activePoint =
-    activeBarIndex !== null && activeBarIndex >= 0 && activeBarIndex < filteredSeries.length
-      ? filteredSeries[activeBarIndex]
-      : null;
+  const comboPoints = useMemo<ComboChartPoint[]>(
+    () =>
+      filteredSeries.map((pt) => {
+        const primaryVal = pt.value;
+        const secondaryVal = pt.secondaryValue ?? null;
+        return {
+          label: pt.label,
+          date: pt.date,
+          barValue:
+            comboSpec.barSource === 'secondary'
+              ? (secondaryVal ?? primaryVal)
+              : primaryVal,
+          lineValue:
+            comboSpec.lineSource === 'secondary'
+              ? secondaryVal
+              : primaryVal,
+        };
+      }),
+    [filteredSeries, comboSpec],
+  );
 
   const handleSelectTemplate = (key: AdminReportTemplateKey) => {
     setSelectedKey(key);
@@ -461,11 +559,6 @@ export function AdminReportsPage() {
     return `${filteredSeries[0].label} – ${filteredSeries[filteredSeries.length - 1].label}`;
   }, [filteredSeries]);
 
-  const templateKey = selectedTemplate?.key ?? 'USERS';
-  const secondarySeriesLabel = isDemoMode
-    ? DEMO_TEMPLATE_SECONDARY_LABEL[templateKey]
-    : TEMPLATE_META[templateKey].secondaryLabel;
-
   const isLiveDashboardLoading = !isDemoMode && liveDashboardQuery.isLoading;
   const isLiveDashboardError =
     !isDemoMode && liveDashboardQuery.isError && !dateRangeValidation.error;
@@ -486,9 +579,9 @@ export function AdminReportsPage() {
         {isDemoMode && <AdminPrototypeBanner />}
 
         <AdminPageHeader
-          eyebrow="Admin · FR-ADM-008 & FR-RPT-002"
+          eyebrow="Admin · System Reports & Export"
           title="Reports & Export"
-          subtitle="Generate system-level CSV and Excel datasets for administrative oversight. All timestamps display in UTC+7 (Asia/Ho_Chi_Minh), and Password, OTP, Token, and credential secrets are strictly excluded per FR-ADM-008."
+          subtitle="Compare weekly platform trends (columns + trend line) and export clean CSV or Excel reports. Times display in UTC+7 (Asia/Ho_Chi_Minh); passwords, OTPs, and tokens are automatically excluded."
           actions={
             <div className="flex flex-wrap items-center gap-2">
               {!isDemoMode && (
@@ -515,7 +608,7 @@ export function AdminReportsPage() {
                 to="/admin/security-audit?category=REPORT"
                 className="admin-btn admin-btn-secondary"
               >
-                <span>Report Audit Trail</span>
+                <span>Export Audit Log</span>
                 <ExternalLink size={14} aria-hidden="true" />
               </Link>
             </div>
@@ -665,7 +758,7 @@ export function AdminReportsPage() {
               </div>
               <div className="inline-flex items-center gap-1.5 rounded-full border border-[#d6e2d1] bg-[#eaf0e5] px-2.5 py-1 text-[11px] font-semibold text-[#315641]">
                 <ShieldCheck size={13} aria-hidden="true" />
-                <span>FR-ADM-008: Password / OTP / Token secrets stripped</span>
+                <span>Privacy guard: passwords, OTPs &amp; tokens excluded</span>
               </div>
             </div>
 
@@ -715,14 +808,14 @@ export function AdminReportsPage() {
                   htmlFor="admin-report-scope"
                   className="text-[11.5px] font-semibold text-[#60646a]"
                 >
-                  Scope Filter ({primaryColumn?.label ?? 'Dataset'})
+                  Filter by {primaryColumn?.label ?? 'Category'}
                 </label>
-                <select
+                <Select
                   id="admin-report-scope"
-                  className="admin-select w-full"
+                  size="sm"
                   value={scopeFilter}
                   disabled={isLiveDatasetLoading}
-                  onChange={(event) => setScopeFilter(event.target.value)}
+                  onValueChange={(value) => setScopeFilter(value)}
                 >
                   <option value="ALL">
                     {isLiveDatasetLoading
@@ -734,7 +827,7 @@ export function AdminReportsPage() {
                       {option}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="grid gap-1.5">
@@ -881,80 +974,33 @@ export function AdminReportsPage() {
 
               {previewMode === 'chart' ? (
                 <div className="space-y-4">
-                  <div
-                    className="role-chart-studio"
-                    onMouseLeave={() => setActiveBarIndex(null)}
-                  >
-                    <div className="role-chart-header">
-                      <span>
-                        {seriesDateSpan} · UTC+7
-                        {scopeFilter !== 'ALL' ? ` · ${scopeFilter}` : ''}
-                      </span>
-                      <strong aria-live="polite">
-                        {activePoint
-                          ? `${activePoint.label}${activePoint.date ? ` (${formatVnDateOnly(activePoint.date)})` : ''} · ${activePoint.value.toLocaleString('en-US')} ${selectedTemplate.metricLabel.toLowerCase()}${activePoint.secondaryValue !== undefined ? ` · ${activePoint.secondaryValue.toLocaleString('en-US')} ${secondarySeriesLabel}` : ''}`
-                          : `Peak: ${maxSeriesValue.toLocaleString('en-US')} · ${selectedTemplate.metricLabel}`}
-                      </strong>
-                    </div>
-
-                    {filteredSeries.length > 0 ? (
-                      <div
-                        className="role-chart-bars"
-                        role="group"
-                        aria-label={`${selectedTemplate.title} period breakdown`}
-                        data-has-active={activeBarIndex !== null}
-                      >
-                        {filteredSeries.map((point, index) => {
-                          const barHeight =
-                            point.value === 0
-                              ? 4
-                              : Math.max(8, Math.round((point.value / maxSeriesValue) * 100));
-                          const isActive = activeBarIndex === index;
-                          return (
-                            <button
-                              key={`${selectedTemplate.key}-${point.date ?? point.label}-${index}`}
-                              type="button"
-                              className="role-chart-bar-btn"
-                              data-active={isActive}
-                              aria-pressed={isActive}
-                              aria-label={`${point.label}: ${point.value.toLocaleString('en-US')} ${selectedTemplate.metricLabel}${point.secondaryValue !== undefined ? `, ${point.secondaryValue.toLocaleString('en-US')} ${secondarySeriesLabel}` : ''}`}
-                              onMouseEnter={() => setActiveBarIndex(index)}
-                              onFocus={() => setActiveBarIndex(index)}
-                              onClick={() =>
-                                setActiveBarIndex((current) => (current === index ? null : index))
-                              }
-                            >
-                              <span
-                                className="role-chart-bar-fill"
-                                style={{ height: `${barHeight}%` }}
-                              />
-                              <small>{point.label}</small>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="role-empty-inline">
-                        No trend intervals match the selected UTC+7 date range. Clear or expand the
-                        date filter to inspect period points.
-                      </p>
-                    )}
-                  </div>
+                  <AdminComboChart
+                    title={selectedTemplate.title}
+                    points={comboPoints}
+                    barLabel={comboSpec.barLabel}
+                    lineLabel={comboSpec.lineLabel}
+                    barSuffix={comboSpec.barSuffix}
+                    lineSuffix={comboSpec.lineSuffix}
+                    dateSpanLabel={seriesDateSpan}
+                    scopeNote={scopeFilter !== 'ALL' ? scopeFilter : null}
+                    activeIndex={activeBarIndex}
+                    onActiveIndexChange={setActiveBarIndex}
+                  />
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#60646a]">
                     <span>
                       {isLiveDatasetLoading ? (
-                        'Loading live dataset rows for preview…'
+                        'Loading dataset rows for download…'
                       ) : isLiveDatasetError ? (
-                        'Preview rows unavailable right now — retry or click Generate & Download Report.'
+                        'Dataset preview unavailable right now — retry or click Generate & Download Report.'
                       ) : (
                         <>
-                          Export preview ready:{' '}
+                          Download includes{' '}
                           <strong className="font-semibold text-[#222427]">
                             {filteredRows.length}{' '}
-                            {filteredRows.length === 1 ? 'record' : 'records'}
+                            {filteredRows.length === 1 ? 'summary row' : 'summary rows'}
                           </strong>{' '}
-                          across {selectedTemplate.columns.length} non-sensitive columns.
+                          ({selectedTemplate.columns.map((c) => c.label).join(', ')}).
                         </>
                       )}
                     </span>
@@ -963,7 +1009,7 @@ export function AdminReportsPage() {
                       className="font-semibold text-[#315641] underline hover:no-underline"
                       onClick={() => setPreviewMode('table')}
                     >
-                      Inspect exact rows in Table View
+                      View data table →
                     </button>
                   </div>
                 </div>
@@ -1044,43 +1090,49 @@ export function AdminReportsPage() {
                     </div>
                   )}
 
-                  {filteredSeries.length > 0 && (
-                    <div className="admin-table-wrap">
-                      <table className="admin-table">
-                        <caption className="sr-only">
-                          {selectedTemplate.title} time-series values in UTC+7
-                        </caption>
-                        <thead>
-                          <tr>
-                            <th scope="col">Period</th>
-                            <th scope="col">Date (UTC+7)</th>
-                            <th scope="col" className="admin-table-number">
-                              {selectedTemplate.metricLabel}
-                            </th>
-                            <th scope="col" className="admin-table-number">
-                              {secondarySeriesLabel}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredSeries.map((point, index) => (
-                            <tr key={`${selectedTemplate.key}-series-${point.date ?? point.label}-${index}`}>
-                              <td className="font-medium text-[#222427]">{point.label}</td>
-                              <td className="font-mono text-[12px] text-[#60646a]">
-                                {point.date ? formatVnDateOnly(point.date) : '—'}
-                              </td>
-                              <td className="admin-table-number font-mono font-semibold text-[#222427]">
-                                {point.value.toLocaleString('en-US')}
-                              </td>
-                              <td className="admin-table-number font-mono text-[#60646a]">
-                                {point.secondaryValue !== undefined
-                                  ? point.secondaryValue.toLocaleString('en-US')
-                                  : '—'}
-                              </td>
+                  {comboPoints.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="m-0 text-[11.5px] font-semibold text-[#60646a]">
+                        Period Trend Data (Columns vs. Line · UTC+7)
+                      </p>
+                      <div className="admin-table-wrap">
+                        <table className="admin-table">
+                          <caption className="sr-only">
+                            {selectedTemplate.title} time-series values in UTC+7
+                          </caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Period</th>
+                              <th scope="col">Date (UTC+7)</th>
+                              <th scope="col" className="admin-table-number">
+                                {comboSpec.barLabel}
+                              </th>
+                              <th scope="col" className="admin-table-number">
+                                {comboSpec.lineLabel}
+                              </th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {comboPoints.map((point, index) => (
+                              <tr key={`${selectedTemplate.key}-series-${point.date ?? point.label}-${index}`}>
+                                <td className="font-medium text-[#222427]">{point.label}</td>
+                                <td className="font-mono text-[12px] text-[#60646a]">
+                                  {point.date ? formatVnDateOnly(point.date) : '—'}
+                                </td>
+                                <td className="admin-table-number font-mono font-semibold text-[#315641]">
+                                  {point.barValue.toLocaleString('en-US')}
+                                  {comboSpec.barSuffix === '%' ? '%' : ''}
+                                </td>
+                                <td className="admin-table-number font-mono font-semibold text-[#222427]">
+                                  {point.lineValue !== null
+                                    ? `${point.lineValue.toLocaleString('en-US')}${comboSpec.lineSuffix === '%' ? '%' : ''}`
+                                    : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   )}
                 </div>

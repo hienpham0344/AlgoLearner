@@ -259,19 +259,19 @@ function seedReports(seededAt: string): AdminReportTemplate[] {
 
   return [
     {
-      key: 'USERS', title: 'User Activity', subtitle: 'Accounts and participation',
-      description: 'Track weekly sign-ins and verified registrations by role.',
-      metricLabel: 'Active accounts', metricValue: '1,284', deltaLabel: '+8.4% over the prior week',
+      key: 'USERS', title: 'User Growth & Accounts', subtitle: 'New sign-ups vs. total active accounts',
+      description: 'Weekly new account sign-ups (columns) compared with total active accounts (trend line).',
+      metricLabel: 'Total active accounts', metricValue: '1,284', deltaLabel: '+63 new sign-ups this week (+8.4%)',
       series: series([884, 936, 1018, 1097, 1185, 1284], [34, 46, 42, 57, 52, 63]),
-      columns: [{ key: 'role', label: 'Role' }, { key: 'active', label: 'Active' }, { key: 'new', label: 'New registrations' }],
+      columns: [{ key: 'role', label: 'Role' }, { key: 'active', label: 'Active accounts' }, { key: 'new', label: 'New sign-ups (this week)' }],
       rows: [{ role: 'Student', active: 1196, new: 59 }, { role: 'Teacher', active: 88, new: 4 }],
     },
     {
-      key: 'CLASSROOMS', title: 'Classroom Activity', subtitle: 'Classes and learning progress',
-      description: 'Compare membership and completion across the demo classrooms.',
-      metricLabel: 'Average completion', metricValue: '81%', deltaLabel: '+4 percentage points',
+      key: 'CLASSROOMS', title: 'Classroom Engagement', subtitle: 'Active learners vs. completion rate',
+      description: 'Weekly active classroom learners (columns) compared with average completion % (trend line).',
+      metricLabel: 'Avg. completion rate', metricValue: '81%', deltaLabel: '+4% vs. prior week (64 active learners)',
       series: series([62, 67, 74, 72, 77, 81], [48, 51, 53, 58, 61, 64]),
-      columns: [{ key: 'classroom', label: 'Classroom' }, { key: 'members', label: 'Members' }, { key: 'completion', label: 'Completion' }],
+      columns: [{ key: 'classroom', label: 'Classroom' }, { key: 'members', label: 'Enrolled learners' }, { key: 'completion', label: 'Completion rate' }],
       rows: [
         { classroom: 'Data Structures & Advanced Algorithms', members: 3, completion: '83%' },
         { classroom: 'Competitive Programming Laboratory', members: 2, completion: '75%' },
@@ -279,19 +279,19 @@ function seedReports(seededAt: string): AdminReportTemplate[] {
       ],
     },
     {
-      key: 'CONTENT', title: 'Content & Moderation', subtitle: 'Review and publication activity',
-      description: 'Monitor the review workload for public courses and practice problems.',
-      metricLabel: 'Items reviewed', metricValue: '18', deltaLabel: '+3 items over the prior week',
+      key: 'CONTENT', title: 'Content & Moderation', subtitle: 'Reviewed items vs. published content',
+      description: 'Weekly reviewed contributions (columns) compared with newly published courses & problems (trend line).',
+      metricLabel: 'Reviewed this week', metricValue: '18', deltaLabel: '11 published · +3 reviewed vs. prior week',
       series: series([7, 12, 10, 14, 15, 18], [4, 6, 6, 9, 8, 11]),
       columns: [{ key: 'type', label: 'Content type' }, { key: 'reviewed', label: 'Reviewed' }, { key: 'published', label: 'Published' }],
       rows: [{ type: 'Public course', reviewed: 6, published: 4 }, { type: 'Public problem', reviewed: 12, published: 7 }],
     },
     {
-      key: 'JUDGE', title: 'Code Judge Activity', subtitle: 'Verdicts and worker throughput',
-      description: 'Track weekly submission volume and accepted verdicts by language.',
-      metricLabel: 'Official submissions', metricValue: '4,256', deltaLabel: '+11.6% over the prior week',
+      key: 'JUDGE', title: 'Code Judge Activity', subtitle: 'Total submissions vs. accepted verdicts',
+      description: 'Weekly official code submissions (columns) compared with accepted solutions (trend line).',
+      metricLabel: 'Weekly submissions', metricValue: '4,256', deltaLabel: '2,511 accepted (59%) · +11.6% volume',
       series: series([2720, 2960, 3198, 3484, 3814, 4256], [1480, 1690, 1918, 1998, 2216, 2511]),
-      columns: [{ key: 'language', label: 'Language' }, { key: 'submissions', label: 'Submissions' }, { key: 'accepted', label: 'Accepted' }],
+      columns: [{ key: 'language', label: 'Language' }, { key: 'submissions', label: 'Submissions' }, { key: 'accepted', label: 'Accepted verdicts' }],
       rows: [{ language: 'Java 21', submissions: 1542, accepted: 933 }, { language: 'Python 3.12', submissions: 2714, accepted: 1578 }],
     },
   ];
@@ -565,7 +565,11 @@ function loadState(storage: AdminMockStorage | null): AdminMockState | null {
   try {
     const raw = storage?.getItem(ADMIN_MOCK_STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
-    return isPersistedState(parsed) ? parsed : null;
+    if (!isPersistedState(parsed)) return null;
+    return {
+      ...parsed,
+      reportTemplates: seedReports(parsed.seededAt),
+    };
   } catch {
     return null;
   }
