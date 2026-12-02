@@ -133,6 +133,16 @@ public final class AssignmentDtos {
         public RejudgeRequest(String reason) { this(reason, RejudgeTarget.ORIGINAL); }
     }
 
+    /** FR-NOT-006: {@code offsetMinutes = null} resets to the default 24-hour reminder. */
+    public record ReminderConfigRequest(Integer offsetMinutes) {
+        public static final int DEFAULT_OFFSET = 1440;
+        public static final int MIN_OFFSET = 5;
+        public static final int MAX_OFFSET = 10080;
+    }
+
+    public record ReminderConfigView(UUID assignmentId, Integer customOffsetMinutes, int effectiveOffsetMinutes,
+                                     boolean usingDefault, java.time.Instant deadline, java.time.Instant remindAt) { }
+
     public record CodeCaseWeightsRequest(@jakarta.validation.constraints.NotEmpty
             List<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.DecimalMin("0") BigDecimal> weights,
             @NotBlank @jakarta.validation.constraints.Size(max=500) String reason) { }

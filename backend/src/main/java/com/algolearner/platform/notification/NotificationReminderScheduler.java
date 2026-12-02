@@ -35,7 +35,7 @@ public class NotificationReminderScheduler {
 
     @Scheduled(fixedDelayString = "${app.notification.reminder-poll-ms:300000}")
     public void runScheduledReminders() {
-        runSafely("assignment-deadline", this::sendUpcomingAssignmentDeadlineReminders);
+        // Assignment deadline reminders are owned by DeadlineReminderService (per-assignment offset, FR-NOT-006).
         runSafely("quiz-deadline", this::sendUpcomingQuizDeadlineReminders);
         runSafely("daily-streak", this::sendDailyStreakReminders);
     }
