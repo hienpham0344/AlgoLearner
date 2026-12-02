@@ -44,7 +44,8 @@ class QuizServiceUnitTest {
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-25T10:00:00Z"), ZoneOffset.UTC);
     private final AuditService audit = mock(AuditService.class);
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-    private final QuizService service = new QuizService(jdbc, classrooms, memberships, accounts, lessons, mapper, clock, audit, events);
+    private final QuizService service = new QuizService(jdbc, classrooms, memberships, accounts, lessons, mapper, clock, audit,
+            mock(com.algolearner.platform.notification.NotificationPublisher.class), events);
 
     @Test
     void attemptViewExposesStudentId() {
