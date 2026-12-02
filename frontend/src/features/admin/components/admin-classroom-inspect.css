@@ -100,6 +100,8 @@
   list-style: none;
 }
 
+.admin-inspect-assignment-grid > li { min-width: 0; }
+
 .admin-inspect-assignment-card {
   display: flex;
   flex-direction: column;
@@ -125,7 +127,7 @@
 }
 
 /* Keep the assignment card stacked inside the classroom workspace. */
-.classroom-workspace button.admin-inspect-assignment-card {
+.classroom-workspace .admin-inspect button.admin-inspect-assignment-card {
   display: flex !important;
   flex-direction: column !important;
   align-items: stretch !important;
@@ -133,12 +135,12 @@
   white-space: normal !important;
 }
 
-.classroom-workspace button.admin-inspect-assignment-card > span {
+.classroom-workspace .admin-inspect button.admin-inspect-assignment-card > span {
   white-space: normal;
 }
 
 .admin-inspect-assignment-heading,
-.classroom-workspace button.admin-inspect-assignment-card > .admin-inspect-assignment-heading {
+.classroom-workspace .admin-inspect button.admin-inspect-assignment-card > .admin-inspect-assignment-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -147,11 +149,14 @@
   overflow-wrap: anywhere;
 }
 
-.admin-inspect-assignment-heading > strong { font-weight: 700; }
+.admin-inspect-assignment-heading > strong {
+  min-width: 0;
+  font-weight: 700;
+}
 .admin-inspect-assignment-heading > .admin-pill { flex: none; }
 
 .admin-inspect-assignment-meta,
-.classroom-workspace button.admin-inspect-assignment-card > .admin-inspect-assignment-meta {
+.classroom-workspace .admin-inspect button.admin-inspect-assignment-card > .admin-inspect-assignment-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -163,7 +168,7 @@
 }
 
 .admin-inspect-assignment-stats,
-.classroom-workspace button.admin-inspect-assignment-card > .admin-inspect-assignment-stats {
+.classroom-workspace .admin-inspect button.admin-inspect-assignment-card > .admin-inspect-assignment-stats {
   display: block;
   color: var(--admin-secondary-ink);
   font-size: 12px;

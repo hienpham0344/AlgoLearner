@@ -57,6 +57,16 @@ function getAnalyticsErrorMessage(error: unknown): string {
     : 'Unable to load read-only classroom analytics.';
 }
 
+type GradeBandTone = 'crimson' | 'amber' | 'sage' | 'forest';
+
+const GRADE_BAND_TONES: readonly GradeBandTone[] = ['crimson', 'amber', 'sage', 'forest'];
+
+function gradeBandTone(index: number, total: number): GradeBandTone {
+  if (total <= 1) return 'forest';
+  const scaled = Math.round((index / (total - 1)) * (GRADE_BAND_TONES.length - 1));
+  return GRADE_BAND_TONES[Math.min(GRADE_BAND_TONES.length - 1, Math.max(0, scaled))];
+}
+
 function assessmentTypeTone(
   type: AdminClassAssessmentCompletion['type'],
 ): AdminStatusPillProps['tone'] {
@@ -353,7 +363,8 @@ export function AdminClassAnalyticsPanel({
               <p className="admin-eyebrow">SCORE DISTRIBUTION</p>
               <h2 className="admin-card-title mt-1">Grade Bands</h2>
               <p className="mt-1 text-[12px] text-[#60646a]">
-                Distribution across {snapshot.studentCount} evaluated students (FR-RPT-003 AC-12).
+                Distribution across {snapshot.studentCount} evaluated{' '}
+                {snapshot.studentCount === 1 ? 'student' : 'students'}.
               </p>
             </div>
 
@@ -395,50 +406,96 @@ export function AdminClassAnalyticsPanel({
 
           {distributionView === 'chart' ? (
             <div
-              className="role-chart-studio"
+              className="grade-bands-studio"
               onMouseLeave={() => setActiveBucketIndex(null)}
             >
-              <div className="role-chart-header">
-                <span>SCORE BANDS (0–10)</span>
-                <strong aria-live="polite">
+              <div className="grade-bands-meta">
+                <span className="grade-bands-scale-label">SCORE BANDS (0–10)</span>
+                <strong
+                  aria-live="polite"
+                  className={[
+                    'grade-bands-summary',
+                    activeBucketIndex !== null
+                      ? `grade-band-col--${gradeBandTone(
+                          activeBucketIndex,
+                          snapshot.scoreDistribution.length,
+                        )}`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  {activeBucket && (
+                    <span className="grade-bands-dot" aria-hidden="true" />
+                  )}
                   {activeBucket
-                    ? `${activeBucket.range} (${activeBucket.label}) · ${activeBucket.count} students (${activeBucket.percentage}%)`
+                    ? `${activeBucket.range} · ${activeBucket.label} — ${activeBucket.count} ${
+                        activeBucket.count === 1 ? 'student' : 'students'
+                      } (${activeBucket.percentage}%)`
                     : `Avg ${snapshot.averageScore.toFixed(1)} / 10 · Median ${snapshot.medianScore.toFixed(1)} / 10`}
                 </strong>
               </div>
 
               {snapshot.scoreDistribution.length > 0 ? (
                 <div
-                  className="role-chart-bars"
+                  className="grade-bands-plot"
                   role="group"
                   aria-label="Classroom score distribution histogram"
                   data-has-active={activeBucketIndex !== null}
                 >
+                  <div className="grade-bands-guides" aria-hidden="true">
+                    <span className="grade-bands-guide-line" />
+                    <span className="grade-bands-guide-line" />
+                    <span className="grade-bands-guide-line" />
+                    <span className="grade-bands-guide-line grade-bands-guide-line--base" />
+                  </div>
                   {snapshot.scoreDistribution.map((bucket, index) => {
-                    const barHeight =
-                      bucket.count === 0
-                        ? 4
-                        : Math.max(10, Math.round((bucket.count / maxBucketCount) * 100));
+                    const isEmpty = bucket.count === 0;
+                    const barHeight = isEmpty
+                      ? 0
+                      : Math.max(12, Math.round((bucket.count / maxBucketCount) * 100));
                     const isActive = activeBucketIndex === index;
+                    const tone = gradeBandTone(index, snapshot.scoreDistribution.length);
                     return (
                       <button
                         key={bucket.range}
                         type="button"
-                        className="role-chart-bar-btn"
+                        className={`grade-band-col grade-band-col--${tone}`}
                         data-active={isActive}
+                        data-empty={isEmpty}
                         aria-pressed={isActive}
-                        aria-label={`Range ${bucket.range} (${bucket.label}): ${bucket.count} students, ${bucket.percentage}%`}
+                        aria-label={`Range ${bucket.range} (${bucket.label}): ${bucket.count} ${
+                          bucket.count === 1 ? 'student' : 'students'
+                        }, ${bucket.percentage}%`}
                         onMouseEnter={() => setActiveBucketIndex(index)}
                         onFocus={() => setActiveBucketIndex(index)}
                         onClick={() =>
                           setActiveBucketIndex((current) => (current === index ? null : index))
                         }
                       >
-                        <span
-                          className="role-chart-bar-fill"
-                          style={{ height: `${barHeight}%` }}
-                        />
-                        <small>{bucket.range}</small>
+                        <span className="grade-band-metric" aria-hidden="true">
+                          <span className="grade-band-count">{bucket.count}</span>
+                          <span className="grade-band-pct">{bucket.percentage}%</span>
+                        </span>
+                        <span className="grade-band-track" aria-hidden="true">
+                          <span
+                            className={
+                              isEmpty
+                                ? 'grade-band-fill grade-band-fill--empty'
+                                : 'grade-band-fill'
+                            }
+                            style={isEmpty ? undefined : { height: `${barHeight}%` }}
+                          />
+                        </span>
+                        <span className="grade-band-axis">
+                          <span className="grade-band-range">
+                            <span className="grade-bands-dot" aria-hidden="true" />
+                            <span>{bucket.range}</span>
+                          </span>
+                          <span className="grade-band-label" title={bucket.label}>
+                            {bucket.label}
+                          </span>
+                        </span>
                       </button>
                     );
                   })}
@@ -470,14 +527,24 @@ export function AdminClassAnalyticsPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {snapshot.scoreDistribution.map((bucket) => (
-                    <tr key={bucket.range}>
-                      <td className="font-mono font-semibold text-[#222427]">{bucket.range}</td>
-                      <td>{bucket.label}</td>
-                      <td className="admin-table-number font-mono">{bucket.count}</td>
-                      <td className="admin-table-number font-mono">{bucket.percentage}%</td>
-                    </tr>
-                  ))}
+                  {snapshot.scoreDistribution.map((bucket, index) => {
+                    const tone = gradeBandTone(index, snapshot.scoreDistribution.length);
+                    return (
+                      <tr key={bucket.range}>
+                        <td className="font-mono font-semibold text-[#222427]">{bucket.range}</td>
+                        <td>
+                          <span
+                            className={`inline-flex items-center gap-2 grade-band-col--${tone}`}
+                          >
+                            <span className="grade-bands-dot" aria-hidden="true" />
+                            <span>{bucket.label}</span>
+                          </span>
+                        </td>
+                        <td className="admin-table-number font-mono">{bucket.count}</td>
+                        <td className="admin-table-number font-mono">{bucket.percentage}%</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
