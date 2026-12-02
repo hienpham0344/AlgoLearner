@@ -342,29 +342,41 @@ export function AdminComboChart({
                     strokeWidth={2}
                   />
                   {/* Compact data value label on active or latest dot */}
-                  {isActive && pt.lineValue !== null && (
-                    <g>
-                      <rect
-                        x={pt.cx - 24}
-                        y={Math.max(2, pt.lineY - 22)}
-                        width={48}
-                        height={16}
-                        rx={4}
-                        fill="#222427"
-                      />
-                      <text
-                        x={pt.cx}
-                        y={Math.max(13, pt.lineY - 11)}
-                        textAnchor="middle"
-                        fill="#ffffff"
-                        fontSize="9.5"
-                        fontWeight={600}
-                        fontFamily="JetBrains Mono, monospace"
-                      >
-                        {formatMetric(pt.lineValue, lineSuffix)}
-                      </text>
-                    </g>
-                  )}
+                  {isActive && pt.lineValue !== null && (() => {
+                    const compactLabel =
+                      lineSuffix === '%'
+                        ? `${pt.lineValue.toLocaleString('en-US')}%`
+                        : pt.lineValue.toLocaleString('en-US');
+                    const badgeW = Math.max(40, compactLabel.length * 6.6 + 14);
+                    const badgeX = Math.max(
+                      PAD_L,
+                      Math.min(SVG_W - PAD_R - badgeW, pt.cx - badgeW / 2),
+                    );
+                    const badgeY = Math.max(2, pt.lineY - 23);
+                    return (
+                      <g>
+                        <rect
+                          x={badgeX}
+                          y={badgeY}
+                          width={badgeW}
+                          height={16}
+                          rx={4}
+                          fill="#222427"
+                        />
+                        <text
+                          x={badgeX + badgeW / 2}
+                          y={badgeY + 11.5}
+                          textAnchor="middle"
+                          fill="#ffffff"
+                          fontSize="9.5"
+                          fontWeight={600}
+                          fontFamily="JetBrains Mono, monospace"
+                        >
+                          {compactLabel}
+                        </text>
+                      </g>
+                    );
+                  })()}
                 </g>
               );
             })}
