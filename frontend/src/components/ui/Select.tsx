@@ -1,31 +1,68 @@
-import { Children, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
+import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import './select.css';
 
 interface SelectProps {
-  id: string;
+  id?: string;
   value: string;
   onValueChange: (value: string) => void;
   disabled?: boolean;
   size?: 'md' | 'sm';
+  className?: string;
+  style?: CSSProperties;
+  'aria-label'?: string;
+  'aria-invalid'?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   children: ReactNode;
 }
 
-export function Select({ id, value, onValueChange, disabled, size = 'md', children }: SelectProps) {
+interface ParsedOption {
+  value: string;
+  label: ReactNode;
+  disabled?: boolean;
+}
+
+function collectOptions(nodes: ReactNode): ParsedOption[] {
+  return Children.toArray(nodes).flatMap(child => {
+    if (!isValidElement<{ value?: string; children?: ReactNode; disabled?: boolean }>(child)) {
+      return [];
+    }
+    if (child.type === Fragment) {
+      return collectOptions(child.props.children);
+    }
+    if (typeof child.props.value === 'string') {
+      return [{ value: child.props.value, label: child.props.children, disabled: child.props.disabled }];
+    }
+    return [];
+  });
+}
+
+export function Select({
+  id: idProp,
+  value,
+  onValueChange,
+  disabled,
+  size = 'md',
+  className,
+  style,
+  'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+  triggerRef,
+  children,
+}: SelectProps) {
+  const autoId = useId();
+  const id = idProp ?? autoId;
   const listId = useId();
-  const button = useRef<HTMLButtonElement>(null);
+  const internalButton = useRef<HTMLButtonElement>(null);
+  const button = triggerRef ?? internalButton;
   const menu = useRef<HTMLDivElement>(null);
   const search = useRef({ text: '', time: 0 });
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [position, setPosition] = useState<CSSProperties>({ left: 0, top: 0, width: 0, maxHeight: 280 });
-  const options = Children.toArray(children).flatMap(child =>
-    isValidElement<{ value: string; children: ReactNode; disabled?: boolean }>(child)
-      ? [{ value: child.props.value, label: child.props.children, disabled: child.props.disabled }]
-      : []
-  );
+  const options = collectOptions(children);
   const selected = options.findIndex(option => option.value === value);
 
   function show() {
@@ -48,9 +85,11 @@ export function Select({ id, value, onValueChange, disabled, size = 'md', childr
     const above = rect.top - 12;
     const height = Math.min(280, Math.max(below, above));
     const upward = below < Math.min(280, options.length * 44 + 12) && above > below;
+    const menuWidth = Math.min(Math.max(rect.width, 180), window.innerWidth - 16);
+    const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
     setPosition({
-      left: rect.left,
-      width: rect.width,
+      left: clampedLeft,
+      width: menuWidth,
       ...(upward ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
       maxHeight: height,
     });
@@ -115,6 +154,14 @@ export function Select({ id, value, onValueChange, disabled, size = 'md', childr
     }
   }
 
+  const triggerClassName = [
+    'form-select-trigger',
+    size === 'sm' ? 'form-select-trigger--sm' : '',
+    className ?? '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <>
       <button
@@ -122,12 +169,15 @@ export function Select({ id, value, onValueChange, disabled, size = 'md', childr
         id={id}
         type="button"
         role="combobox"
+        aria-label={ariaLabel}
+        aria-invalid={ariaInvalid || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? listId + '-' + active : undefined}
         disabled={disabled}
-        className={size === 'sm' ? 'form-select-trigger form-select-trigger--sm' : 'form-select-trigger'}
+        className={triggerClassName}
+        style={style}
         onClick={() => open ? setOpen(false) : show()}
         onKeyDown={handleKeyDown}
         onBlur={() => setOpen(false)}
@@ -140,7 +190,8 @@ export function Select({ id, value, onValueChange, disabled, size = 'md', childr
           ref={menu}
           id={listId}
           role="listbox"
-          aria-labelledby={id}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabel ? undefined : id}
           className="form-select-menu"
           style={position}
           onMouseDown={event => event.preventDefault()}

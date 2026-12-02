@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Classroom, DemoPersona } from '../types';
 import { X, Share2, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Select';
 
 interface TransferOwnershipModalProps {
   isOpen: boolean;
@@ -94,18 +95,18 @@ export const TransferOwnershipModal: React.FC<TransferOwnershipModalProps> = ({
             {availableTeachers.length === 0 ? (
               <p className="text-xs text-slate-500 italic">No other registered teachers available.</p>
             ) : (
-              <select
+              <Select
                 id="target-teacher-select"
+                size="sm"
                 value={targetTeacherId}
-                onChange={e => setTargetTeacherId(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                onValueChange={value => setTargetTeacherId(value)}
               >
                 {availableTeachers.map(t => (
                   <option key={t.id} value={t.id}>
                     {t.fullName} ({t.email})
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
             <p className="text-[11px] text-slate-400">
               The selected teacher will become the primary owner and receive full administrative access to this classroom.

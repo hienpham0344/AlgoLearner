@@ -147,7 +147,8 @@ test('4.1 reset password sends the verified grant and confirmed password', async
   await page.getByLabel('Username or email').fill(user.email);
   await page.getByRole('button', { name: 'Send reset code' }).click();
   await expect(page.getByLabel('Identify account by')).toBeVisible();
-  await page.getByLabel('Identify account by').selectOption('EMAIL');
+  await page.getByLabel('Identify account by').click();
+  await page.getByRole('option', { name: 'Email', exact: true }).click();
   await page.getByRole('button', { name: 'Send reset code' }).click();
   await expect(page).toHaveURL(/\/verify-otp\?/);
   for (const [index, digit] of [...'123456'].entries()) await page.getByLabel(`Digit ${index + 1}`).fill(digit);
@@ -180,7 +181,8 @@ test('4.1 login hides identity selector by default and reveals it on AMBIGUOUS_I
   await page.getByLabel('Password', { exact: true }).fill('ExamplePass123!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByLabel('Identify account by')).toBeVisible();
-  await page.getByLabel('Identify account by').selectOption('EMAIL');
+  await page.getByLabel('Identify account by').click();
+  await page.getByRole('option', { name: 'Email', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'You’re all set.' })).toBeVisible();
 });
