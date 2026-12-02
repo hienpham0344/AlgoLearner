@@ -5,16 +5,21 @@ import type { PaginatedData } from '@/types/api';
 import { notificationHref } from '@/features/notification/notificationLinks';
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import { Button } from '@/components/ui/Button';
-import { classroomError, type ClassroomRecord, type InvitationNotificationRecord } from '../api/classroomApi';
+import { adminAccountsApi } from '@/features/admin/api/adminAccountsApi';
+import { classroomApi, classroomError, type ClassroomRecord, type InvitationNotificationRecord } from '../api/classroomApi';
+import { AdminClassroomTable, type AdminClassroomRow } from '../admin/components/AdminClassroomTable';
+import { AdminTransferOwnerModal } from '../admin/components/AdminTransferOwnerModal';
 import type { DemoRole } from '../types';
 import { BackendCreateClassroomModal, type BackendCreateClassroomInput } from './BackendCreateClassroomModal';
 import { JoinClassroomModal } from './JoinClassroomModal';
 import { ClassroomCardSkeleton, ClassroomCardView } from './ClassroomCardView';
 import { ClassroomPageHeader } from './ClassroomPageHeader';
 import { ClassroomStatsGrid, type StatCardItem } from './ClassroomStatsGrid';
+import { ConfirmationModal } from './ConfirmationModal';
 import './classroom-notifications.css';
 
 type StatusFilter = 'ALL' | 'ACTIVE' | 'ARCHIVED';
+type DirectoryTeacher = { id: string; name: string; email: string };
 
 interface BackendClassroomListViewProps {
   role: DemoRole;
@@ -45,6 +50,10 @@ interface BackendClassroomListViewProps {
   onAcceptInvitation: (invitationId: string, classroomId: string | null) => void;
   onDeclineInvitation: (invitationId: string) => void;
   onClearFeedback: () => void;
+  teacherDirectory?: DirectoryTeacher[];
+  onTransferClassroom?: (classroomId: string, targetTeacherId: string) => Promise<void>;
+  onArchiveClassroom?: (classroomId: string) => Promise<void>;
+  onUnarchiveClassroom?: (classroomId: string) => Promise<void>;
 }
 
 function MinimalPageControls({
@@ -84,10 +93,178 @@ function MinimalPageControls({
   );
 }
 
+export function BackendClassroomListView(props: BackendClassroomListViewProps) {
+  if (props.role === 'ADMIN') return <BackendAdminClassroomList {...props} />;
+  return <BackendRoleClassroomList {...props} role={props.role} />;
+}
+
+type AdminDialog = { type: 'create' } | { type: 'transfer' | 'archive'; row: AdminClassroomRow };
+
+function BackendAdminClassroomList({
+  base, pending, error, notice, listData, listPending, listIsError, listError, onRetryList,
+  pageNumber, onPageChange, onCreateClassroom, onClearFeedback, teacherDirectory,
+  onTransferClassroom = classroomApi.transferOwner,
+  onArchiveClassroom = classroomApi.archive,
+  onUnarchiveClassroom = classroomApi.unarchive,
+}: BackendClassroomListViewProps) {
+  const navigate = useNavigate();
+  const [dialog, setDialog] = useState<AdminDialog | null>(null);
+  const [fetchedTeachers, setFetchedTeachers] = useState<DirectoryTeacher[] | null>(null);
+  const [actionPending, setActionPending] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (teacherDirectory !== undefined) return;
+    let cancelled = false;
+    setFetchedTeachers(null);
+    void adminAccountsApi.list({ role: 'TEACHER', status: 'ACTIVE', size: 100 }).then(result => {
+      if (cancelled) return;
+      setFetchedTeachers(result.items.map(account => ({
+        id: account.id,
+        name: account.fullName?.trim() || account.username,
+        email: account.email,
+      })));
+    }).catch(() => {
+      if (!cancelled) setFetchedTeachers([]);
+    });
+    return () => { cancelled = true; };
+  }, [teacherDirectory]);
+
+  const teachers = teacherDirectory ?? fetchedTeachers ?? [];
+  const ownerById = new Map(teachers.map(teacher => [teacher.id, teacher]));
+  const rows = (listData?.items ?? []).map((record): AdminClassroomRow => ({
+    id: record.id,
+    name: record.name,
+    description: record.description,
+    classCode: record.classCode,
+    status: record.status,
+    owner: ownerById.get(record.ownerId) ?? { id: record.ownerId },
+    activeStudentCount: null,
+  }));
+  const totalPages = listData?.pagination.totalPages ?? 0;
+  const totalClassrooms = listData?.pagination.totalElements ?? rows.length;
+  const activeClassrooms = rows.filter(row => row.status === 'ACTIVE').length;
+  const transferTarget = dialog?.type === 'transfer' ? dialog.row : null;
+  const archiveTarget = dialog?.type === 'archive' ? dialog.row : null;
+  const archiveAction = archiveTarget?.status === 'ARCHIVED' ? 'Unarchive' : 'Archive';
+
+  function clearFeedback() {
+    setActionNotice('');
+    setActionError('');
+    onClearFeedback();
+  }
+
+  function openDialog(next: AdminDialog) {
+    if (dialog) return;
+    clearFeedback();
+    setDialog(next);
+  }
+
+  function closeDialog() {
+    if (inFlight.current || pending) return;
+    clearFeedback();
+    setDialog(null);
+  }
+
+  async function runAction(request: () => Promise<void>, successMessage: string) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setActionPending(true);
+    setActionError('');
+    try {
+      await request();
+    } catch (failure) {
+      setActionError(classroomError(failure));
+      return;
+    } finally {
+      inFlight.current = false;
+      setActionPending(false);
+    }
+    setDialog(null);
+    setActionNotice(successMessage);
+    onRetryList();
+  }
+
+  return (
+    <>
+      <AdminClassroomTable
+        base={base}
+        rows={rows}
+        metrics={{
+          totalClassrooms,
+          activeClassrooms,
+          archivedClassrooms: rows.length - activeClassrooms,
+          totalActiveStudents: null,
+          pageScopeNote: totalPages > 1 || totalClassrooms > rows.length ? 'Showing this page' : undefined,
+        }}
+        isLoading={listPending && !listData}
+        isError={listIsError}
+        listError={listIsError ? classroomError(listError) : undefined}
+        onRetry={onRetryList}
+        notice={actionNotice || notice}
+        error={dialog?.type === 'create' ? undefined : error}
+        onClearFeedback={clearFeedback}
+        actionsDisabled={pending || actionPending}
+        dialogOpen={Boolean(dialog)}
+        onCreateForTeacher={() => openDialog({ type: 'create' })}
+        onTransfer={row => openDialog({ type: 'transfer', row })}
+        onToggleArchive={row => openDialog({ type: 'archive', row })}
+        footer={totalPages > 1 && <MinimalPageControls page={pageNumber} totalPages={totalPages} onPage={onPageChange} />}
+      />
+      <BackendCreateClassroomModal
+        isOpen={dialog?.type === 'create'}
+        role="ADMIN"
+        pending={pending}
+        error={error}
+        onClose={closeDialog}
+        onSubmit={input => onCreateClassroom(input, created => {
+          setDialog(null);
+          navigate(`${base}/${encodeURIComponent(created.id)}`);
+        })}
+      />
+      {transferTarget && (
+        <AdminTransferOwnerModal
+          isOpen
+          classroom={{ id: transferTarget.id, name: transferTarget.name, ownerId: transferTarget.owner.id, ownerName: ownerById.get(transferTarget.owner.id)?.name }}
+          teachers={teachers}
+          teachersLoading={teacherDirectory === undefined && fetchedTeachers === null}
+          pending={actionPending}
+          error={actionError}
+          onClose={closeDialog}
+          onSubmit={teacherId => void runAction(
+            () => onTransferClassroom(transferTarget.id, teacherId),
+            `Ownership transferred for ${transferTarget.name}.`,
+          )}
+        />
+      )}
+      {archiveTarget && (
+        <ConfirmationModal
+          isOpen
+          title={`${archiveAction} Classroom`}
+          message={archiveTarget.status === 'ACTIVE'
+            ? `Archive “${archiveTarget.name}”? The classroom will become read-only and students will be unable to join.`
+            : `Unarchive “${archiveTarget.name}”? This will return the classroom to active status.`}
+          confirmLabel={`${archiveAction} Classroom`}
+          variant={archiveTarget.status === 'ACTIVE' ? 'warning' : 'default'}
+          isConfirming={actionPending}
+          errorMessage={actionError}
+          onCancel={closeDialog}
+          onConfirm={() => runAction(
+            () => archiveTarget.status === 'ACTIVE' ? onArchiveClassroom(archiveTarget.id) : onUnarchiveClassroom(archiveTarget.id),
+            `Classroom ${archiveTarget.status === 'ACTIVE' ? 'archived' : 'unarchived'}: ${archiveTarget.name}.`,
+          )}
+        />
+      )}
+    </>
+  );
+}
+
 /**
  * Utilitarian Minimalist (Linear-style) classroom list workspace connected to real backend APIs.
  */
-export function BackendClassroomListView({
+function BackendRoleClassroomList({
   role,
   base,
   pending,
@@ -113,7 +290,7 @@ export function BackendClassroomListView({
   onAcceptInvitation,
   onDeclineInvitation,
   onClearFeedback,
-}: BackendClassroomListViewProps) {
+}: BackendClassroomListViewProps & { role: Exclude<DemoRole, 'ADMIN'> }) {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
@@ -180,15 +357,15 @@ export function BackendClassroomListView({
   return (
     <div className="classroom-workspace-shell">
       <ClassroomPageHeader
-        eyebrow={role === 'TEACHER' ? 'INSTRUCTOR WORKSPACE' : role === 'ADMIN' ? 'ADMINISTRATION' : 'STUDENT WORKSPACE'}
-        title={role === 'TEACHER' ? 'Classrooms & Teaching Spaces' : role === 'ADMIN' ? 'Global Classroom Administration' : 'My Classrooms & Learning Spaces'}
-        description={role === 'TEACHER' ? 'Manage your courses, enrolled student rosters, and join settings.' : role === 'ADMIN' ? 'Overview and governance across institutional classrooms.' : 'Access your enrolled courses, view lessons, and track your learning progress.'}
+        eyebrow={role === 'TEACHER' ? 'INSTRUCTOR WORKSPACE' : 'STUDENT WORKSPACE'}
+        title={role === 'TEACHER' ? 'Classrooms & Teaching Spaces' : 'My Classrooms & Learning Spaces'}
+        description={role === 'TEACHER' ? 'Manage your courses, enrolled student rosters, and join settings.' : 'Access your enrolled courses, view lessons, and track your learning progress.'}
         primaryAction={<Button size="sm" disabled={pending} onClick={() => {
           onClearFeedback();
           if (role === 'STUDENT') setIsJoinOpen(true); else setIsCreateOpen(true);
         }} className="h-10 px-4 bg-slate-900 text-white hover:bg-slate-800 rounded-xl font-semibold text-xs shadow-xs">
           <Plus size={15} className="mr-1.5 shrink-0" aria-hidden="true" />
-          {role === 'STUDENT' ? 'Join Class' : role === 'ADMIN' ? 'Create for Teacher' : 'Create Class'}
+          {role === 'STUDENT' ? 'Join Class' : 'Create Class'}
         </Button>}
       />
       {(listData || listPending) && <ClassroomStatsGrid loading={listPending && !listData} stats={[
@@ -286,16 +463,14 @@ export function BackendClassroomListView({
             <div className="classroom-empty-state">
               <div className="classroom-empty-icon"><BookOpen size={24} aria-hidden="true" /></div>
               <h3 className="classroom-empty-title">
-                {role === 'TEACHER' ? 'No teaching classrooms found' : role === 'ADMIN' ? 'No classrooms found' : items.length === 0 ? 'You are not enrolled in any classes' : 'No courses found'}
+                {role === 'TEACHER' ? 'No teaching classrooms found' : items.length === 0 ? 'You are not enrolled in any classes' : 'No courses found'}
               </h3>
               <p className="classroom-empty-desc">
                 {items.length > 0
-                  ? role === 'ADMIN' ? 'No classroom records matched your administrative query on this page.' : 'No classroom matches your search or status filter on this page.'
+                  ? 'No classroom matches your search or status filter on this page.'
                   : role === 'STUDENT'
                     ? 'Enter an 8-character class code provided by your instructor to join a classroom.'
-                    : role === 'ADMIN'
-                      ? 'There are currently no classrooms configured on the platform.'
-                      : 'You have not created any classrooms yet. Click "Create Class" to set up your first course.'}
+                    : 'You have not created any classrooms yet. Click "Create Class" to set up your first course.'}
               </p>
               {items.length === 0 ? (
                 <Button size="sm" className="mt-4 bg-slate-900 text-white hover:bg-slate-800 rounded-xl font-semibold text-xs" onClick={() => {
@@ -304,7 +479,7 @@ export function BackendClassroomListView({
                   else setIsCreateOpen(true);
                 }}>
                   <Plus size={14} className="mr-1.5" aria-hidden="true" />
-                  {role === 'STUDENT' ? 'Join with Class Code' : role === 'ADMIN' ? 'Create First Classroom' : 'Create Class'}
+                  {role === 'STUDENT' ? 'Join with Class Code' : 'Create Class'}
                 </Button>
               ) : (
                 <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => {

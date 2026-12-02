@@ -36,7 +36,7 @@ test('shared cards display only supplied roster and lesson summaries', async () 
   assert.match(html, /2\/4/);
   assert.doesNotMatch(html, /Copy class code/);
 });
-for (const role of ['TEACHER', 'ADMIN', 'STUDENT']) {
+for (const role of ['TEACHER', 'STUDENT']) {
   test(`${role} backend list uses shared cards and preserves server pagination`, async () => {
     const { BackendClassroomListView } = await loadViews();
     const html = render(React.createElement(BackendClassroomListView, {
@@ -53,6 +53,25 @@ for (const role of ['TEACHER', 'ADMIN', 'STUDENT']) {
     assert.match(html, /this page/);
   });
 }
+
+test('ADMIN backend list uses the management table and preserves server pagination', async () => {
+  const { BackendClassroomListView } = await loadViews();
+  const html = render(React.createElement(BackendClassroomListView, {
+    role: 'ADMIN', base: '/admin/classrooms', pending: false, error: '', notice: '',
+    listData: { items: [classroom], pagination: { page: 1, size: 20, totalElements: 41, totalPages: 3 } },
+    listPending: false, listIsError: false, pageNumber: 1, notificationPage: 0,
+    notificationsPending: false, notificationsIsError: false, onClearFeedback() {},
+  }));
+  assert.match(html, /<table class="admin-table admin-cls-table"/);
+  assert.match(html, /Inspect/);
+  assert.match(html, /Transfer/);
+  assert.match(html, /Archive/);
+  assert.match(html, /Page 2 of 3/);
+  assert.match(html, /41/);
+  assert.match(html, /this page/);
+  assert.match(html, /Open classroom for roster/);
+  assert.doesNotMatch(html, /classroom-card-grid/);
+});
 
 for (const role of ['TEACHER', 'ADMIN']) {
   test(`${role} create dialog keeps real account fields and pending/error states`, async () => {
