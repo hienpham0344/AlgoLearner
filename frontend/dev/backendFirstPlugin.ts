@@ -1,14 +1,20 @@
-import { request as httpRequest, type IncomingMessage } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import type { Connect, Plugin } from 'vite';
 
 const offlineRequests = new WeakSet<IncomingMessage>();
 export const isOfflineRequest = (request: IncomingMessage) => offlineRequests.has(request);
 
+const httpKeepAliveAgent = new HttpAgent({ keepAlive: true, maxSockets: 64 });
+const httpsKeepAliveAgent = new HttpsAgent({ keepAlive: true, maxSockets: 64 });
+
 /** Never replay a request once a connection was established: it may already have written data. */
 export function createBackendMiddleware(target: string): Connect.NextHandleFunction {
   const origin = new URL(target);
   if (!['http:', 'https:'].includes(origin.protocol)) throw new Error('Backend target must use HTTP(S).');
+  const isHttps = origin.protocol === 'https:';
+  const send = isHttps ? httpsRequest : httpRequest;
+  const agent = isHttps ? httpsKeepAliveAgent : httpKeepAliveAgent;
   return (request, response, next) => {
     if (!request.url?.startsWith('/api/')) { next(); return; }
     let connected = false;
@@ -18,8 +24,7 @@ export function createBackendMiddleware(target: string): Connect.NextHandleFunct
       delete headers.authorization;
       delete headers.cookie;
     }
-    const send = origin.protocol === 'https:' ? httpsRequest : httpRequest;
-    const upstream = send(new URL(request.url, origin), { method: request.method, headers, agent: false }, incoming => {
+    const upstream = send(new URL(request.url, origin), { method: request.method, headers, agent }, incoming => {
       settled = true;
       response.writeHead(incoming.statusCode ?? 502, { ...incoming.headers, 'x-algolearner-source': 'backend' });
       incoming.pipe(response);

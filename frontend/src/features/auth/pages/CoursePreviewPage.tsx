@@ -15,7 +15,31 @@ export const CoursePreviewPage = () => {
       <h1 tabIndex={-1}>Find your starting point.</h1>
       <AuthFeedback description="A preview of the concepts you can practice." />
       <div className="auth-topic-list" role="tablist" aria-label="Learning topics">
-        {topics.map((topic, index) => <button key={topic.name} id={`topic-${index}`} type="button" role="tab" tabIndex={selected === index ? 0 : -1} aria-selected={selected === index} aria-controls="topic-example" onClick={() => setSelected(index)} onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); const next = (index + (event.key === 'ArrowRight' ? 1 : -1) + topics.length) % topics.length; setSelected(next); document.getElementById(`topic-${next}`)?.focus(); } }}>{topic.name}</button>)}
+        {topics.map((topic, index) => (
+          <button
+            key={topic.name}
+            id={`topic-${index}`}
+            type="button"
+            role="tab"
+            tabIndex={selected === index ? 0 : -1}
+            aria-selected={selected === index}
+            aria-controls="topic-example"
+            onClick={() => setSelected(index)}
+            onKeyDown={event => {
+              let next: number | null = null;
+              if (event.key === 'ArrowRight') next = (index + 1) % topics.length;
+              else if (event.key === 'ArrowLeft') next = (index - 1 + topics.length) % topics.length;
+              else if (event.key === 'Home') next = 0;
+              else if (event.key === 'End') next = topics.length - 1;
+              if (next === null) return;
+              event.preventDefault();
+              setSelected(next);
+              document.getElementById(`topic-${next}`)?.focus();
+            }}
+          >
+            {topic.name}
+          </button>
+        ))}
       </div>
       <div role="tabpanel" id="topic-example" aria-labelledby={`topic-${selected}`} tabIndex={0}>
         <pre className="auth-course-example"><code>{topics[selected].code}</code></pre>

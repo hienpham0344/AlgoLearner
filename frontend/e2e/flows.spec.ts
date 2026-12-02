@@ -159,9 +159,9 @@ test('4.3 teacher classroom prototype opens and creates a classroom', async ({ p
   await expect(page.getByRole('heading', { name: 'Classrooms & Teaching Spaces' })).toBeVisible();
   await page.getByRole('button', { name: 'Create Class', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('dialog').getByLabel('Classroom Name *').fill('E2E Graph Theory');
-  await page.getByRole('dialog').getByLabel('Description').fill('Created in browser test');
-  await page.getByRole('dialog').getByRole('button', { name: 'Create Classroom' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Classroom name' }).fill('E2E Graph Theory');
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Description' }).fill('Created in browser test');
+  await page.getByRole('dialog').getByRole('button', { name: 'Create Classroom', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'E2E Graph Theory' })).toBeVisible();
 });
 
@@ -183,7 +183,7 @@ test('4.3 uses API data and sends create request when available', async ({ page 
   const classroom = {
     id: '11111111-1111-1111-1111-111111111111', name: 'API classroom', description: 'Backend fixture',
     status: 'ACTIVE', classCode: 'ABCDEFGH', codeExpiresAt: null, codeLocked: false,
-    joiningOpen: true, joinMode: 'AUTO_JOIN', ownerId: '22222222-2222-2222-2222-222222222222',
+    joiningOpen: true, joinMode: 'AUTO_JOIN', ownerId: 'test-teacher',
     createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z',
   };
   const calls: string[] = [];
@@ -208,17 +208,17 @@ test('4.3 uses API data and sends create request when available', async ({ page 
   await signIn(page, base, 'teacher');
   await page.goto(`${base}/teacher/classrooms`);
   await expect(page.getByRole('heading', { name: 'API classroom' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Classrooms & Teaching Spaces' })).toHaveCount(0);
-  await page.getByRole('button', { name: /\+ New classroom/i }).click();
+  await expect(page.getByRole('heading', { name: 'Classrooms & Teaching Spaces' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create Class', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Classroom name' }).fill('Created via API');
-  await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create Classroom', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/teacher/classrooms/${classroom.id}$`));
   await expect(page.getByRole('heading', { name: 'Created via API' })).toBeVisible();
   expect(calls).toContain('POST /api/v1/classrooms');
 });
 
-test('4.3 minimalist table filters, searches, and creates classroom with join policy', async ({ page }) => {
+test('4.3 shared classroom cards filter, search, and create through the backend', async ({ page }) => {
   const base = 'http://127.0.0.1:3101';
   const activeClass = {
     id: '11111111-1111-1111-1111-111111111111', name: 'Algorithms K23', description: 'Graph theory',
@@ -254,7 +254,7 @@ test('4.3 minimalist table filters, searches, and creates classroom with join po
 
   await signIn(page, base, 'teacher');
   await page.goto(`${base}/teacher/classrooms`);
-  await expect(page.getByRole('table')).toBeVisible();
+  await expect(page.locator('.classroom-card')).toHaveCount(2);
   await expect(page.getByRole('heading', { name: 'Algorithms K23' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Legacy Java 101' })).toBeVisible();
 
@@ -270,13 +270,14 @@ test('4.3 minimalist table filters, searches, and creates classroom with join po
   await page.getByRole('textbox', { name: 'Search classrooms' }).fill('ALGO2026');
   await expect(page.getByRole('heading', { name: 'Algorithms K23' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Legacy Java 101' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Clear search' }).click();
+  await page.getByRole('textbox', { name: 'Search classrooms' }).fill('');
+  await page.getByRole('textbox', { name: 'Search classrooms' }).blur();
 
   await page.keyboard.press('n');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Classroom name' }).fill('New Approval Class');
-  await page.getByRole('dialog').locator('label').filter({ hasText: 'Require approval' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('dialog').getByText('Require Approval', { exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create Classroom', exact: true }).click();
   await expect(page).toHaveURL(/\/teacher\/classrooms\/44444444-4444-4444-4444-444444444444$/);
   expect(postedBody).toMatchObject({ name: 'New Approval Class', joinMode: 'REQUIRE_APPROVAL' });
 });
@@ -288,7 +289,7 @@ test('4.3 teacher can manage classroom detail through API', async ({ page }) => 
   const invitationId = '33333333-3333-3333-3333-333333333333';
   const calls: string[] = [];
   let status = 'ACTIVE';
-  const classroom = () => ({ id, name: 'Managed classroom', description: 'Teacher view', status, classCode: 'ABCDEFGH', codeExpiresAt: null, codeLocked: false, joiningOpen: true, joinMode: 'AUTO_JOIN', ownerId: '44444444-4444-4444-4444-444444444444', createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z' });
+  const classroom = () => ({ id, name: 'Managed classroom', description: 'Teacher view', status, classCode: 'ABCDEFGH', codeExpiresAt: null, codeLocked: false, joiningOpen: true, joinMode: 'AUTO_JOIN', ownerId: 'test-teacher', createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z' });
   const pageData = (items: unknown[]) => ({ items, pagination: { page: 0, size: 20, totalElements: items.length, totalPages: items.length ? 1 : 0, isFirst: true, isLast: true } });
   await page.route('**/api/v1/classrooms**', route => {
     const request = route.request();
@@ -313,28 +314,36 @@ test('4.3 teacher can manage classroom detail through API', async ({ page }) => 
   await signIn(page, base, 'teacher');
   await page.goto(`${base}/teacher/classrooms/${id}`);
   await expect(page.getByRole('heading', { name: 'Managed classroom' })).toBeVisible();
-  await page.getByRole('tab', { name: /settings/i }).click();
-  const edit = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Edit classroom' }) });
+  const nav = page.getByRole('navigation', { name: 'Classroom sections' });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Classroom Settings' });
+  const edit = settings.locator('section').filter({ has: page.getByRole('heading', { name: 'Edit classroom' }) });
   await edit.getByRole('textbox', { name: 'Classroom name' }).fill('Managed classroom');
-  await edit.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Classroom updated.');
-  await page.getByRole('button', { name: 'Regenerate code' }).click();
-  await expect(page.getByRole('status')).toContainText('Class code regenerated.');
-  await page.getByRole('tab', { name: /members/i }).click();
-  const members = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Members' }) });
-  await members.getByRole('textbox', { name: 'Student username or email' }).fill('student@example.test');
-  await members.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByRole('status')).toContainText('Student added.');
-  await page.getByRole('button', { name: 'Approve' }).click();
-  await expect(page.getByRole('status')).toContainText('Join request approved.');
-  const invite = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Invite student' }) });
-  await invite.getByRole('textbox', { name: 'Student email' }).fill('student@example.test');
-  await invite.locator('input[type="datetime-local"]').fill('2026-11-30T09:00');
-  await invite.getByRole('button', { name: 'Invite' }).click();
-  await expect(page.getByRole('status')).toContainText(invitationId);
-  await page.getByRole('tab', { name: /settings/i }).click();
-  await page.getByRole('button', { name: 'Archive classroom' }).click();
-  await expect(page.getByRole('status')).toContainText('Classroom archived.');
+  await edit.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Classroom updated.' })).toBeVisible();
+  await settings.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Regenerate Class Code?' }).getByRole('button', { name: 'Regenerate Code', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Class code regenerated.' })).toBeVisible();
+  await settings.getByRole('button', { name: /Close/i }).click();
+  await nav.getByRole('link', { name: /members/i }).click();
+  await page.getByRole('button', { name: '+ Direct Add Student' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Username or Email' }).fill('student@example.test');
+  await page.getByRole('dialog').getByRole('button', { name: 'Enroll Student' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Student added.' })).toBeVisible();
+  await page.getByRole('tab', { name: /Join Requests/ }).click();
+  await page.getByRole('button', { name: 'Approve request from waiting-student' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Join request approved.' })).toBeVisible();
+  await page.getByRole('tab', { name: /^Invitations/ }).click();
+  await page.getByRole('button', { name: 'Send Invitation', exact: true }).click();
+  const invite = page.getByRole('dialog');
+  await invite.getByRole('textbox', { name: 'Target Registered Student' }).fill('student@example.test');
+  await invite.locator('input[type="date"]').fill('2027-01-05');
+  await invite.getByRole('button', { name: 'Send Invitation', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Invitation created.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Classroom Settings' }).getByRole('button', { name: 'Archive classroom' }).click();
+  await page.getByRole('dialog', { name: 'Archive Classroom?' }).getByRole('button', { name: 'Archive Classroom', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Classroom archived.' })).toBeVisible();
   for (const expected of [
     `PATCH /api/v1/classrooms/${id}`,
     `POST /api/v1/classrooms/${id}/class-code/regenerate`,
@@ -368,10 +377,13 @@ test('4.3 student sends class code to API and sees pending approval', async ({ p
   await signIn(page, base, 'student');
   await page.goto(`${base}/student/classrooms`);
   await page.getByRole('button', { name: 'Join Class' }).click();
-  await expect(page.getByRole('heading', { name: 'Join with class code' })).toBeVisible();
-  await page.getByRole('textbox', { name: 'Class code' }).fill('CPLAB26X');
-  await page.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Request sent for teacher approval.');
+  const join = page.getByRole('dialog');
+  await expect(join.getByRole('heading', { name: 'Join Classroom' })).toBeVisible();
+  for (const [index, character] of [...'CPLAB26X'].entries()) {
+    await join.getByRole('textbox', { name: `Character ${index + 1} of 8` }).fill(character);
+  }
+  await join.getByRole('button', { name: 'Join Class', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Request sent for teacher approval.' })).toBeVisible();
   expect(submittedCode).toBe('CPLAB26X');
 });
 

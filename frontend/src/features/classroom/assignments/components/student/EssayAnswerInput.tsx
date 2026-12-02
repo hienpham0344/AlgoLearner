@@ -12,6 +12,7 @@ interface EssayAnswerInputProps {
   onTextChange: (text: string) => void;
   onFileChange: (fileId: string | null) => void;
   disabled?: boolean;
+  preview?: boolean;
 }
 
 export const EssayAnswerInput: React.FC<EssayAnswerInputProps> = ({
@@ -23,6 +24,7 @@ export const EssayAnswerInput: React.FC<EssayAnswerInputProps> = ({
   onTextChange,
   onFileChange,
   disabled = false,
+  preview = false,
 }) => {
   const showText = format !== 'FILE_ONLY';
   const showFile = format !== 'TEXT_ONLY';
@@ -31,7 +33,7 @@ export const EssayAnswerInput: React.FC<EssayAnswerInputProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [attachedFileName, setAttachedFileName] = useState<string | null>(() => {
     if (fileUrl) return fileUrl.split('/').pop() || 'Attached File';
-    if (fileId) return 'Uploaded File';
+    if (fileId) return preview ? fileId : 'Uploaded File';
     return null;
   });
 
@@ -45,6 +47,14 @@ export const EssayAnswerInput: React.FC<EssayAnswerInputProps> = ({
     const MAX_SIZE = 10 * 1024 * 1024;
     if (file.size > MAX_SIZE) {
       setUploadError('File size cannot exceed 10MB.');
+      return;
+    }
+
+    if (preview) {
+      setUploadError(null);
+      setAttachedFileName(file.name);
+      onFileChange(file.name);
+      e.target.value = '';
       return;
     }
 

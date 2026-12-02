@@ -86,6 +86,37 @@ class LocalEmailEnvironmentTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_reads_private_storage_and_scanner_settings_without_evaluating_or_logging(self):
+        marker = self.root / "storage-secret-must-not-execute"
+        service_key = f"$(touch {marker}) `touch {marker}` $OTHER # literal=secret"
+        settings = {
+            "SUPABASE_STORAGE_URL": "https://storage.fixture.supabase.co",
+            "SUPABASE_STORAGE_SERVICE_KEY": service_key,
+            "SUPABASE_STORAGE_BUCKET": "private-fixture",
+            "FILE_MAX_BYTES": "10485760",
+            "FILE_SCANNER_HOST": "scanner.fixture.test",
+            "FILE_SCANNER_PORT": "3330",
+            "FILE_SCANNER_TIMEOUT_MS": "15000",
+            "AVATAR_MAX_BYTES": "1048576",
+            "AVATAR_MAX_PIXELS": "4000000",
+            "AVATAR_ALLOWED_TYPES": "image/png",
+        }
+        contents = "MAIL_USERNAME=sender@example.test\nMAIL_PASSWORD=test-placeholder\n"
+        contents += "".join(f'{key}="{value}"\n' for key, value in settings.items())
+        result = self.run_script(contents, expected=settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(marker.exists())
+        self.assertNotIn(service_key, result.stdout + result.stderr)
+
+    def test_private_storage_process_settings_override_file(self):
+        result = self.run_script(
+            "SUPABASE_STORAGE_SERVICE_KEY=file-key\nFILE_SCANNER_HOST=file-scanner\n",
+            overrides={"MAIL_USERNAME": "sender@example.test", "MAIL_PASSWORD": "test-placeholder",
+                       "SUPABASE_STORAGE_SERVICE_KEY": "process-key", "FILE_SCANNER_HOST": "process-scanner"},
+            expected={"SUPABASE_STORAGE_SERVICE_KEY": "process-key", "FILE_SCANNER_HOST": "process-scanner"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_exported_settings_work_without_file(self):
         result = self.run_script(
             overrides={"MAIL_USERNAME": "sender@example.test", "MAIL_PASSWORD": "test-placeholder"},

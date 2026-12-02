@@ -5,6 +5,9 @@ import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
 import java.time.Clock;
 import java.sql.Timestamp;
+import java.util.Collection;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,6 +30,21 @@ public class AssignmentParticipationPolicy {
         return jdbc.query("SELECT extra_attempts, reset_baseline, unlocked_at FROM tbl_assignment_participation WHERE assignment_id=? AND student_id=?",
                 (r, n) -> new Allowance(r.getInt(1), r.getLong(2), r.getTimestamp(3).toInstant()), assignment, student)
                 .stream().findFirst().orElse(new Allowance(0, 0, java.time.Instant.EPOCH));
+    }
+    public Map<UUID, Allowance> allowances(Collection<UUID> assignmentIds, UUID studentId) {
+        if (assignmentIds == null || assignmentIds.isEmpty()) return Map.of();
+        return jdbc.query("""
+                SELECT assignment_id, extra_attempts, reset_baseline, unlocked_at
+                FROM tbl_assignment_participation WHERE assignment_id = ANY(?) AND student_id = ?
+                """, ps -> {
+                    ps.setArray(1, ps.getConnection().createArrayOf("uuid", assignmentIds.toArray(UUID[]::new)));
+                    ps.setObject(2, studentId);
+                }, rs -> {
+                    Map<UUID, Allowance> result = new HashMap<>();
+                    while (rs.next()) result.put(rs.getObject(1, UUID.class),
+                            new Allowance(rs.getInt(2), rs.getLong(3), rs.getTimestamp(4).toInstant()));
+                    return result;
+                });
     }
     @Transactional
     public void grant(UUID teacher, UUID assignment, UUID student, int extra, boolean reset, String reason, long officialCount) {

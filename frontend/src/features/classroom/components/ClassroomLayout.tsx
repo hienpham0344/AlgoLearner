@@ -5,7 +5,7 @@ import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
 import { DemoPersona, DemoRole } from '../types';
 import '../styles/classroom.css';
 
-interface ClassroomLayoutProps {
+export interface ClassroomLayoutProps {
   className?: string;
   children: ReactNode;
   breadcrumbChild?: ReactNode;

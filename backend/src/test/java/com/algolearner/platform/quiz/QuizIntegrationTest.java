@@ -404,6 +404,22 @@ class QuizIntegrationTest extends PostgresIntegrationTest {
         assertThat(mapper.readTree(replay).at("/data/submittedAt")).isEqualTo(mapper.readTree(first).at("/data/submittedAt"));
         mvc.perform(post(attempts).with(member)).andExpect(status().isConflict());
         assertThat(jdbc.queryForObject("select count(*) from tbl_quiz_attempt where quiz_id=?", Integer.class, quiz.id())).isEqualTo(1);
+
+        String snapshot = jdbc.queryForObject("select snapshot_json::text from tbl_quiz_attempt where id=?", String.class, attempt.id());
+        String publish = "/api/v1/classrooms/" + classroom.id() + "/quizzes/" + quiz.id() + "/publish";
+        mvc.perform(post(publish).with(member)).andExpect(status().isForbidden());
+        var owner = new UsernamePasswordAuthenticationToken(teacher.getId().toString(), "unused",
+                List.of(new SimpleGrantedAuthority("ROLE_TEACHER")));
+        mvc.perform(post(publish).with(authentication(owner))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PUBLISHED"));
+        assertThat(jdbc.queryForObject("select snapshot_json::text from tbl_quiz_attempt where id=?", String.class, attempt.id())).isEqualTo(snapshot);
+        var preserved = quizzes.resume(student.getId(), classroom.id(), quiz.id(), attempt.id());
+        assertThat(preserved.status()).isEqualTo("SUBMITTED");
+        assertThat(preserved.submittedAt()).isEqualTo(Instant.parse(mapper.readTree(first).at("/data/submittedAt").asText()));
+        assertThat(preserved.cutoffAt()).isEqualTo(attempt.cutoffAt());
+        assertThat(preserved.score()).isEqualByComparingTo(mapper.readTree(first).at("/data/score").decimalValue());
+        mvc.perform(post(attempts).with(member)).andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("select count(*) from tbl_quiz_attempt where quiz_id=?", Integer.class, quiz.id())).isEqualTo(2);
     }
 
     @Test

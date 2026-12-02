@@ -1,8 +1,9 @@
 import React from 'react';
 import type { QuestionView } from '../../types';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 
 interface QuestionRendererProps {
-  question: QuestionView;
+  question?: QuestionView;
   questionNumber: number;
   totalQuestions: number;
   selectedOptionIds: string[];
@@ -20,42 +21,43 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
   onSelectOption,
   className = '',
 }) => {
-  const isMultiple = question.type === 'MULTIPLE_CHOICE';
+  const isMultiple = question?.type === 'MULTIPLE_CHOICE';
 
   const typeLabel =
-    question.type === 'SINGLE_CHOICE'
+    question?.type === 'SINGLE_CHOICE'
       ? 'Single Choice (Select 1)'
-      : question.type === 'MULTIPLE_CHOICE'
+      : question?.type === 'MULTIPLE_CHOICE'
         ? 'Multiple Choice (Select all that apply)'
         : 'True / False';
 
   return (
-    <div className={`rounded-xl border border-slate-200 bg-white p-6 shadow-xs ${className}`}>
+    <div className={`rounded-xl border border-slate-200 bg-white p-6 shadow-xs ${className}`} aria-busy={!question}>
+      {!question && <span className="sr-only" role="status">Loading quiz question…</span>}
       {/* Question Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
-            {questionNumber}
+            {question ? questionNumber : <LoadingValue width="1ch" />}
           </span>
-          <span className="text-xs font-bold text-slate-500">of {totalQuestions}</span>
+          <span className="text-xs font-bold text-slate-500">of {question ? totalQuestions : <LoadingValue width="2ch" />}</span>
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-            {typeLabel}
+            {question ? typeLabel : <LoadingValue width="16ch" />}
           </span>
         </div>
         <span className="text-xs font-bold text-slate-900">
-          {question.points} {question.points === 1 ? 'point' : 'points'}
+          {question ? <>{question.points} {question.points === 1 ? 'point' : 'points'}</> : <LoadingValue width="7ch" />}
         </span>
       </div>
 
       {/* Question Text */}
       <div className="mt-4">
         <p className="text-base font-semibold leading-relaxed text-slate-900 whitespace-pre-wrap">
-          {question.text}
+          {question ? question.text : <LoadingValue width="85%" />}
         </p>
       </div>
 
       {/* Options */}
-      <fieldset className="mt-6 space-y-3" disabled={disabled}>
+      {question && <fieldset className="mt-6 space-y-3" disabled={disabled}>
         <legend className="sr-only">Answer options for question {questionNumber}</legend>
 
         {question.options.map((option, idx) => {
@@ -100,7 +102,7 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
             </label>
           );
         })}
-      </fieldset>
+      </fieldset>}
     </div>
   );
 };

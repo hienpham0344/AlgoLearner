@@ -35,6 +35,7 @@ export function getWorkspaceNavItems(
       { label: 'Assignments', href: '/teacher/assignments', iconKey: 'assignments', isCurrent: pathname === '/teacher/assignments' },
       { label: 'Course authoring', href: '/teacher/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/teacher/courses') },
       { label: 'Public courses', href: '/student/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/student/courses') },
+      { label: 'Assessments', href: '/teacher/assessments', iconKey: 'assignments', isCurrent: pathname === '/teacher/assessments' || pathname === '/teacher/assignments' },
       { label: 'Review queue', href: '/teacher/review-queue', iconKey: 'review', isCurrent: pathname === '/teacher/review-queue' },
     ];
   }

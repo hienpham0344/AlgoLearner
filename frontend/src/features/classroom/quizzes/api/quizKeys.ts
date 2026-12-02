@@ -8,6 +8,7 @@ export const quizKeys = {
 
   // Lists by classroom and role
   lists: () => [...quizKeys.all, 'list'] as const,
+  classroomList: (classroomId: string) => [...quizKeys.lists(), classroomId, 'all'] as const,
   list: (classroomId: string, page: number = 0, size: number = 20) =>
     [...quizKeys.lists(), classroomId, { page, size }] as const,
 

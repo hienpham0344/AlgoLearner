@@ -116,33 +116,35 @@ export const AdminClassroomListPage: React.FC = () => {
       {/* 03 / Filter Toolbar */}
       <div className="classroom-toolbar">
         <div className="classroom-tabs" role="tablist" aria-label="Classroom status filter">
-          <button
-            type="button"
-            className="classroom-tab-btn"
-            data-active={tab === 'ALL'}
-            onClick={() => setTab('ALL')}
-            role="tab"
-          >
-            All Classrooms ({classrooms.length})
-          </button>
-          <button
-            type="button"
-            className="classroom-tab-btn"
-            data-active={tab === 'ACTIVE'}
-            onClick={() => setTab('ACTIVE')}
-            role="tab"
-          >
-            Active ({classrooms.filter(c => c.status === 'ACTIVE').length})
-          </button>
-          <button
-            type="button"
-            className="classroom-tab-btn"
-            data-active={tab === 'ARCHIVED'}
-            onClick={() => setTab('ARCHIVED')}
-            role="tab"
-          >
-            Archived ({classrooms.filter(c => c.status === 'ARCHIVED').length})
-          </button>
+          {([
+            { id: 'ALL', label: `All Classrooms (${classrooms.length})` },
+            { id: 'ACTIVE', label: `Active (${activeCount})` },
+            { id: 'ARCHIVED', label: `Archived (${archivedCount})` },
+          ] as const).map((tabItem, index, listTabs) => (
+            <button
+              key={tabItem.id}
+              type="button"
+              className="classroom-tab-btn"
+              tabIndex={tab === tabItem.id ? 0 : -1}
+              aria-selected={tab === tabItem.id}
+              data-active={tab === tabItem.id}
+              onClick={() => setTab(tabItem.id)}
+              onKeyDown={event => {
+                let nextIndex: number | null = null;
+                if (event.key === 'ArrowRight') nextIndex = (index + 1) % listTabs.length;
+                else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + listTabs.length) % listTabs.length;
+                else if (event.key === 'Home') nextIndex = 0;
+                else if (event.key === 'End') nextIndex = listTabs.length - 1;
+                if (nextIndex === null) return;
+                event.preventDefault();
+                setTab(listTabs[nextIndex].id);
+                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
+              }}
+              role="tab"
+            >
+              {tabItem.label}
+            </button>
+          ))}
         </div>
 
         <div className="classroom-search-box">
