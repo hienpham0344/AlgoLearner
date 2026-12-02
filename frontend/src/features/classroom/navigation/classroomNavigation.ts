@@ -1,6 +1,6 @@
 import type { DemoRole } from '../types';
 
-export type ClassroomSection = 'overview' | 'lessons' | 'assignments' | 'quizzes' | 'practice' | 'announcements' | 'members' | 'classmates' | 'settings' | 'security' | 'analytics';
+export type ClassroomSection = 'overview' | 'lessons' | 'assignments' | 'quizzes' | 'practice' | 'announcements' | 'members' | 'classmates' | 'settings' | 'security' | 'analytics' | 'inspect';
 export type ClassroomSearch = string | URLSearchParams;
 
 interface SectionLocation {
@@ -10,16 +10,16 @@ interface SectionLocation {
 }
 
 const modules = new Set<ClassroomSection>(['lessons', 'assignments', 'quizzes', 'practice']);
-const sections = new Set<string>(['overview', ...modules, 'announcements', 'members', 'classmates', 'settings', 'security', 'analytics']);
+const sections = new Set<string>(['overview', ...modules, 'announcements', 'members', 'classmates', 'settings', 'security', 'analytics', 'inspect']);
 
 export function resolveClassroomSection({ pathname, search, role }: SectionLocation): ClassroomSection {
   const pathSection = pathname.match(/^\/(?:teacher|student|admin)\/classrooms\/[^/]+\/(lessons|assignments|quizzes|practice)(?:\/|$)/)?.[1];
-  if (pathSection) return pathSection as ClassroomSection;
+  if (pathSection) return role === 'ADMIN' ? 'overview' : pathSection as ClassroomSection;
   const params = new URLSearchParams(search);
-  const tab = params.get('tab')?.toLowerCase();
+  const tab = params.get('tab')?.toLowerCase() ?? params.get('section')?.toLowerCase();
   if (role === 'TEACHER' && (tab === 'code' || tab === 'security')) return 'settings';
-  if (role === 'ADMIN' && tab === 'settings') return 'security';
-  if (tab === 'analytics') return role === 'ADMIN' ? 'analytics' : 'overview';
+  if (role === 'ADMIN') return tab === 'members' || tab === 'inspect' || tab === 'analytics' ? tab : 'overview';
+  if (tab === 'analytics' || tab === 'inspect') return 'overview';
   if (tab && sections.has(tab)) return tab as ClassroomSection;
   return params.has('announcementId') ? 'announcements' : 'overview';
 }
@@ -31,8 +31,10 @@ export function normalizeClassroomSearch({ pathname, search, role, section, prev
   announcementId?: string;
 }): URLSearchParams {
   const params = new URLSearchParams(search);
-  const active = section ?? resolveClassroomSection({ pathname, search, role });
+  const requested = section ?? resolveClassroomSection({ pathname, search, role });
+  const active = role !== 'ADMIN' && requested === 'inspect' ? 'overview' : requested;
   params.delete('tab');
+  params.delete('section');
   if (active !== 'overview' && !modules.has(active)) params.set('tab', active);
   const keepPreview = role === 'TEACHER' && (preview === undefined ? params.get('preview') === 'student' : Boolean(preview));
   params.delete('preview');

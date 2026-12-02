@@ -1,166 +1,148 @@
-import React from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Classroom, DemoRole, DemoPersona } from '../types';
-import {
-  ArrowLeft,
-  Users,
-  Calendar,
-  Lock,
-  Archive,
-  LogOut,
-  Share2,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { adminAccountsApi, adminAccountKeys } from '@/features/admin/api/adminAccountsApi';
+import { formatUtcToVn } from '@/features/admin/utils/adminFormatters';
+import { AdminStatusPill } from '@/features/admin/components/AdminEditorialPrimitives';
+import type { ClassroomShellModel } from '../hooks/useClassroomShellData';
+import { ClassroomHeaderActions } from './ClassroomHeaderActions';
 
-interface ClassroomHeaderProps {
-  classroom: Classroom;
-  currentRole: DemoRole;
-  currentPersona: DemoPersona;
-  onArchive: () => void;
-  onLeave: () => void;
-  onOpenTransferModal: () => void;
-  onOpenDirectAddModal: () => void;
-}
+export function AdminClassroomGovernanceHeader({ model }: { model: ClassroomShellModel }) {
+  const { classroom, classId, counts, isLoading } = model;
+  const [copyState, setCopyState] = useState<'copied' | 'failed'>();
+  const teacherDirectory = useQuery({
+    queryKey: [...adminAccountKeys.all, 'classroom-teacher-directory'],
+    enabled: Boolean(model.canAccess && classroom && !('ownerName' in classroom)),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const params = { role: 'TEACHER', size: 100 } as const;
+      const first = await adminAccountsApi.list(params);
+      const teachers = [...first.items];
+      for (let page = 1; page < first.pagination.totalPages; page += 1) {
+        const next = await adminAccountsApi.list({ ...params, page });
+        teachers.push(...next.items);
+      }
+      return teachers;
+    },
+  });
 
-export const ClassroomHeader: React.FC<ClassroomHeaderProps> = ({
-  classroom,
-  currentRole,
-  currentPersona,
-  onArchive,
-  onLeave,
-  onOpenTransferModal,
-  onOpenDirectAddModal,
-}) => {
-  const isOwner = classroom.ownerId === currentPersona.id;
-  const isEnrolled = classroom.members.some(
-    m => m.studentId === currentPersona.id && m.status === 'ACTIVE',
-  );
-  const activeMembersCount = classroom.members.filter(m => m.status === 'ACTIVE').length;
+  if (!classroom) return isLoading ? (
+    <header className="admin-card space-y-3" role="status" aria-busy="true">
+      <span className="sr-only">Loading classroom…</span>
+      <div className="h-3 w-28 animate-pulse rounded bg-slate-200" />
+      <div className="h-7 w-52 max-w-full animate-pulse rounded bg-slate-200" />
+      <div className="h-5 w-80 max-w-full animate-pulse rounded bg-slate-200" />
+    </header>
+  ) : null;
 
-  const formatDate = (iso: string) => {
+  const { classCode } = classroom;
+  const owner = teacherDirectory.data?.find(teacher => teacher.id === classroom.ownerId);
+  const ownerName = 'ownerName' in classroom ? classroom.ownerName : owner?.fullName || owner?.username;
+  const ownerEmail = 'ownerEmail' in classroom ? classroom.ownerEmail : owner?.email;
+  const joinPolicy = classroom.codeLocked ? 'Code Locked'
+    : !classroom.joiningOpen ? 'Joining Closed'
+      : classroom.joinMode === 'REQUIRE_APPROVAL' ? 'Approval Required' : 'Open';
+
+  async function copyCode() {
+    if (!classCode) return;
     try {
-      return new Intl.DateTimeFormat('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }).format(new Date(iso));
+      await navigator.clipboard.writeText(classCode);
+      setCopyState('copied');
     } catch {
-      return iso;
+      setCopyState('failed');
     }
-  };
+  }
 
   return (
-    <div className="classroom-intro-header border-b border-[#e7e7e5] pb-6 mb-6">
-      <div className="space-y-3 max-w-3xl">
-        <Link
-          to="/classrooms"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors"
-        >
-          <ArrowLeft size={14} aria-hidden="true" />
-          <span>Back to All Classrooms</span>
-        </Link>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <Badge variant={classroom.status === 'ACTIVE' ? 'success' : 'default'} size="sm">
-            {classroom.status}
-          </Badge>
-
-          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
-            {classroom.joinMode === 'AUTO_JOIN' ? 'Auto Join' : 'Require Approval'}
-          </span>
-
-          {classroom.codeLocked && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
-              <Lock size={11} aria-hidden="true" />
-              Code Locked
-            </span>
-          )}
-
-          {!classroom.joiningOpen && (
-            <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-              Joining Closed
-            </span>
-          )}
-        </div>
-
-        <h1 className="classroom-title">{classroom.name}</h1>
-
-        <p className="classroom-subtitle">{classroom.description}</p>
-
-        <div className="flex items-center gap-4 text-xs text-slate-500 flex-wrap pt-1">
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400">Instructor:</span>
-            <strong className="text-slate-800 font-semibold">{classroom.ownerName}</strong>
-            <span className="text-slate-400 font-mono">({classroom.ownerEmail})</span>
-          </div>
-
-          <span className="text-slate-300">·</span>
-
-          <div className="flex items-center gap-1.5">
-            <Users size={14} className="text-slate-400" aria-hidden="true" />
-            <span>{activeMembersCount} {activeMembersCount === 1 ? 'student enrolled' : 'students enrolled'}</span>
-          </div>
-
-          <span className="text-slate-300">·</span>
-
-          <div className="flex items-center gap-1.5">
-            <Calendar size={14} className="text-slate-400" aria-hidden="true" />
-            <span>Created {formatDate(classroom.createdAt)}</span>
-          </div>
-        </div>
+    <header className="admin-card space-y-3">
+      <nav aria-label="Classroom governance breadcrumb" className="flex flex-wrap items-center gap-2 text-sm">
+        <Link to="/admin/classrooms" className="font-semibold underline">Classrooms</Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" className="break-all font-mono">{classCode || classId}</span>
+      </nav>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="min-w-0 break-words text-2xl font-bold tracking-tight">{classroom.name}</h1>
+        <AdminStatusPill tone={classroom.status === 'ACTIVE' ? 'sage' : 'amber'} dot>{classroom.status}</AdminStatusPill>
       </div>
-
-      {/* Role-gated Header Actions */}
-      <div className="flex items-center gap-2.5 self-start">
-        {currentRole === 'STUDENT' && isEnrolled && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onLeave}
-            className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
-          >
-            <LogOut size={14} className="mr-1.5 shrink-0" aria-hidden="true" />
-            Leave Classroom
-          </Button>
-        )}
-
-        {(isOwner || currentRole === 'ADMIN') && classroom.status === 'ACTIVE' && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenDirectAddModal}
-            className="text-slate-700"
-          >
-            + Direct Add Student
-          </Button>
-        )}
-
-        {currentRole === 'ADMIN' && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenTransferModal}
-            className="text-indigo-600 hover:bg-indigo-50 border-indigo-200"
-            title="Transfer classroom ownership to another Teacher"
-          >
-            <Share2 size={14} className="mr-1.5 shrink-0" aria-hidden="true" />
-            Transfer Ownership
-          </Button>
-        )}
-
-        {(isOwner || currentRole === 'ADMIN') && classroom.status === 'ACTIVE' && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onArchive}
-            className="text-slate-600 hover:text-slate-900"
-          >
-            <Archive size={14} className="mr-1.5 shrink-0" aria-hidden="true" />
-            Archive
-          </Button>
-        )}
+      <dl className="flex flex-wrap items-start gap-x-8 gap-y-3 text-sm">
+        <div className="min-w-0">
+          <dt className="text-xs text-slate-600">Owner Teacher</dt>
+          <dd className="break-all">
+            <strong>{ownerName || classroom.ownerId}</strong>
+            {ownerEmail && <span className="ml-2 text-slate-700">{ownerEmail}</span>}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-600">Class Code</dt>
+          <dd className="flex flex-wrap items-center gap-2">
+            <code>{classCode || '—'}</code>
+            {classCode && <button type="button" className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold" aria-label="Copy class code" onClick={copyCode}>
+              {copyState === 'copied' ? 'Copied' : 'Copy'}
+            </button>}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-600">Active Students</dt>
+          <dd className="font-semibold tabular-nums" aria-busy={counts.members.status === 'loading'}>
+            {counts.members.status === 'loading' ? <span role="status">Loading…</span> : counts.members.value ?? '—'}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-600">Join Policy</dt>
+          <dd className="font-semibold">{joinPolicy}</dd>
+        </div>
+      </dl>
+      <span role="status" className={copyState === 'failed' ? 'block text-sm text-rose-800' : 'sr-only'}>
+        {copyState === 'copied' ? 'Class code copied.' : copyState === 'failed' ? 'Copy failed. Select the code to copy it manually.' : ''}
+      </span>
+      {classroom.description && <p className="break-words text-sm text-slate-700">{classroom.description}</p>}
+      <div className="border-t border-slate-200 pt-3">
+        <ClassroomHeaderActions key={classId} model={model} showPreviewExit={false} teacherDirectory={teacherDirectory} />
       </div>
-    </div>
+    </header>
   );
+}
+
+type AuditSummary = {
+  id: string;
+  action: string;
+  actor: string;
+  outcome: 'SUCCESS' | 'FAILURE';
+  reason: string;
+  target: string;
+  createdAt: string;
 };
+
+export function RecentClassroomAuditTrail({ entries, href, loading, onRetry, demo }: {
+  entries: AuditSummary[];
+  href: string;
+  loading?: boolean;
+  onRetry?: () => void;
+  demo?: boolean;
+}) {
+  return (
+    <section className="admin-card space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="admin-card-title">Recent Classroom Audit Trail</h2>
+        <Link className="text-sm font-semibold underline" to={href}>View audit logs</Link>
+      </div>
+      {demo && <p className="text-xs text-slate-600">Sample audit entries</p>}
+      {loading ? <p role="status" aria-busy="true" className="text-sm text-slate-700">Loading classroom audit entries…</p>
+        : onRetry ? <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-800">
+          Could not load the classroom audit trail. <button className="font-semibold underline" type="button" onClick={onRetry}>Retry</button>
+        </p>
+          : entries.length ? <ol className="divide-y divide-slate-200">
+            {entries.map(entry => <li key={entry.id} className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
+              <div className="min-w-0">
+                <strong className="break-words">{entry.action.replace(/_/g, ' ')}</strong>
+                <p className="break-words text-slate-700">{entry.actor} · {entry.reason || entry.target}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <AdminStatusPill tone={entry.outcome === 'SUCCESS' ? 'sage' : 'crimson'}>{entry.outcome}</AdminStatusPill>
+                <time dateTime={entry.createdAt} className="text-xs tabular-nums text-slate-700">{formatUtcToVn(entry.createdAt)} (UTC+7)</time>
+              </div>
+            </li>)}
+          </ol> : <p className="text-sm text-slate-700">No classroom audit entries yet.</p>}
+    </section>
+  );
+}

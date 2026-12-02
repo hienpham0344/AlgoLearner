@@ -70,3 +70,19 @@ test('analytics tab canonicalizes cleanly for ADMIN and falls back to overview f
     );
   }
 });
+
+test('inspect belongs to Admin and the section alias canonicalizes without dropping other parameters', () => {
+  const pathname = '/admin/classrooms/c1';
+  const role = 'ADMIN';
+  assert.equal(classroomHref({ role, classId: 'c1', section: 'inspect' }), pathname + '?tab=inspect');
+  for (const search of ['?tab=inspect', '?section=Inspect']) {
+    assert.equal(resolveClassroomSection({ pathname, search, role }), 'inspect');
+    assert.equal(normalizeClassroomSearch({ pathname, search, role }).toString(), 'tab=inspect');
+  }
+  assert.equal(normalizeClassroomSearch({ pathname, search: '?section=members&tab=inspect&x=1', role }).toString(), 'x=1&tab=inspect');
+  for (const otherRole of ['TEACHER', 'STUDENT']) {
+    const path = `/${otherRole.toLowerCase()}/classrooms/c1`;
+    assert.equal(resolveClassroomSection({ pathname: path, search: '?section=inspect', role: otherRole }), 'overview');
+    assert.equal(classroomHref({ role: otherRole, classId: 'c1', section: 'inspect' }), path);
+  }
+});

@@ -36,6 +36,9 @@ import {
 import { ClassroomAnnouncementsList } from '../components/ClassroomAnnouncementsList';
 import { ClassroomPolicyOverview } from '../components/ClassroomPolicyOverview';
 import { ClassroomTeacherOverview } from '../components/ClassroomTeacherOverview';
+import { adminAuditApi, adminAuditKeys } from '@/features/admin/api/adminAuditApi';
+import { AdminClassroomInspectPanel } from '@/features/admin/components/AdminClassroomInspectPanel';
+import { RecentClassroomAuditTrail } from '../components/ClassroomHeader';
 import { AdminClassAnalyticsPanel } from '@/features/admin/components/AdminClassAnalyticsPanel';
 import type { DemoPersona, DemoRole } from '../types';
 
@@ -103,7 +106,7 @@ function BackendClassroomDetail({ role, id, outletModel }: {
   const location = useLocation();
   const navigate = useNavigate();
   const requested = resolveClassroomSection({ ...location, role });
-  const allowed = role === 'ADMIN' ? ['overview', 'members', 'analytics']
+  const allowed = role === 'ADMIN' ? ['overview', 'members', 'inspect', 'analytics']
     : source.effectiveRole === 'STUDENT' ? ['overview', 'announcements', 'classmates', 'lessons', 'assignments', 'quizzes']
       : ['overview', 'announcements', 'members', 'lessons', 'assignments', 'quizzes'];
   const section = allowed.includes(requested) ? requested : 'overview';
@@ -381,9 +384,8 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
       {content && <>
           {/* Tab 1: OVERVIEW */}
           {section === 'overview' && role === 'ADMIN' && (
-            <div className="classroom-content-reveal">
-              <ClassroomPolicyOverview />
-            </div>
+            <BackendAdminOverview classId={id}
+              activeMembersCount={model?.counts.members.status === 'ready' ? model.counts.members.value : undefined} />
           )}
           {section === 'overview' && role === 'TEACHER' && !isPreview && (
             <div className={model?.lessonsPending ? undefined : 'classroom-content-reveal'}>
@@ -584,6 +586,9 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
             </div>
           )}
 
+          {section === 'inspect' && role === 'ADMIN' && (
+            <AdminClassroomInspectPanel mode="backend" classroomId={id} classroomStatus={content.status} classroomName={content.name} />
+          )}
           {section === 'analytics' && role === 'ADMIN' && (
             <div className="classroom-content-reveal">
               <AdminClassAnalyticsPanel
@@ -611,4 +616,32 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
       onCancel={() => { setConfirmation(null); setError(''); }}
     />}
   </>;
+}
+
+
+function BackendAdminOverview({ classId, activeMembersCount }: { classId: string; activeMembersCount?: number }) {
+  const params = { classroomId: classId, page: 0, size: 5 };
+  const trail = useQuery({
+    queryKey: adminAuditKeys.list(params),
+    queryFn: ({ signal }) => adminAuditApi.list(params, signal),
+    retry: false,
+  });
+
+  return <div className="classroom-content-reveal space-y-4">
+    <ClassroomPolicyOverview canHardDelete={(activeMembersCount ?? 0) > 0 ? false : undefined} />
+    <RecentClassroomAuditTrail
+      href={`/admin/audit-logs?classroomId=${encodeURIComponent(classId)}`}
+      loading={trail.isPending}
+      onRetry={trail.isError ? () => void trail.refetch() : undefined}
+      entries={(trail.data?.items ?? []).map(entry => ({
+        id: entry.id,
+        action: entry.action,
+        actor: `${entry.actorUsername || entry.actorId || 'System'}${entry.actorRole ? ` (${entry.actorRole})` : ''}`,
+        outcome: entry.outcome,
+        reason: entry.reason,
+        target: [entry.targetType, entry.targetId].filter(Boolean).join(' · '),
+        createdAt: entry.createdAt,
+      }))}
+    />
+  </div>;
 }
