@@ -3,11 +3,15 @@ import { ClassroomAnnouncement } from '../types';
 import { UserAvatar } from './UserAvatar';
 import { Pin, Pencil, Trash2, Calendar } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/LoadingScreen';
+import { ClassroomPendingText } from './ClassroomContentSkeletons';
 
 interface AnnouncementCardProps {
   announcement: ClassroomAnnouncement;
   isTeacherOrAdmin: boolean;
   isHighlighted?: boolean;
+  isPinPending?: boolean;
+  isBusy?: boolean;
   onEdit?: (announcement: ClassroomAnnouncement) => void;
   onDelete?: (announcement: ClassroomAnnouncement) => void;
   onTogglePin?: (announcementId: string) => void;
@@ -124,25 +128,29 @@ function formatInlineFormatting(str: string): React.ReactNode {
   });
 }
 
+const VIETNAM_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 function formatUtcTimestamp(isoString: string): string {
-  try {
-    const d = new Date(isoString);
-    return d.toLocaleDateString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) {
     return isoString;
   }
+  return VIETNAM_TIME_FORMATTER.format(parsed);
 }
 
 export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
   announcement,
   isTeacherOrAdmin,
   isHighlighted = false,
+  isPinPending = false,
+  isBusy = false,
   onEdit,
   onDelete,
   onTogglePin,
@@ -159,16 +167,7 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
   const isEdited = announcement.updatedAt !== announcement.createdAt;
 
   return (
-    <article
-      ref={cardRef}
-      id={`announcement-${announcement.id}`}
-      data-pinned={announcement.isPinned}
-      className={`announcement-card classroom-glass-card p-6 relative transition-all duration-300 ${
-        announcement.isPinned ? 'announcement-card-pinned border-amber-300/60' : ''
-      } ${
-        isHighlighted ? 'announcement-card-highlighted ring-2 ring-blue-500/80 bg-blue-50/20' : ''
-      }`}
-    >
+    <AnnouncementCardFrame articleRef={cardRef} id={`announcement-${announcement.id}`} isPinned={announcement.isPinned} isHighlighted={isHighlighted}>
       {/* Pinned Marker / Header Row */}
       <div className="flex items-center justify-between gap-4 mb-4">
         <div className="flex items-center gap-3">
@@ -176,9 +175,11 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold text-slate-900">{announcement.authorName}</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200/60 uppercase tracking-wider">
-                {announcement.authorRole === 'ADMIN' ? 'Administrator' : 'Instructor'}
-              </span>
+              {announcement.authorRole && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200/60 uppercase tracking-wider">
+                  {announcement.authorRole === 'ADMIN' ? 'Administrator' : 'Instructor'}
+                </span>
+              )}
               {announcement.isPinned && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80">
                   <Pin size={11} className="shrink-0 fill-amber-500 text-amber-600 rotate-45" />
@@ -208,6 +209,8 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
+                isLoading={isPinPending}
+                disabled={isBusy}
                 onClick={() => onTogglePin(announcement.id)}
                 title={announcement.isPinned ? 'Unpin this announcement' : 'Pin this announcement to top'}
                 className={`h-8 px-2.5 text-xs font-semibold rounded-lg transition-colors ${
@@ -217,11 +220,14 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
                 }`}
                 aria-label={announcement.isPinned ? 'Unpin announcement' : 'Pin announcement'}
               >
-                <Pin
-                  size={14}
-                  className={`mr-1 shrink-0 ${announcement.isPinned ? 'fill-amber-500 text-amber-600 rotate-45' : ''}`}
-                />
-                <span>{announcement.isPinned ? 'Unpin' : 'Pin'}</span>
+                {!isPinPending && (
+                  <Pin
+                    size={14}
+                    aria-hidden="true"
+                    className={`mr-1 shrink-0 ${announcement.isPinned ? 'fill-amber-500 text-amber-600 rotate-45' : ''}`}
+                  />
+                )}
+                <span>{isPinPending ? 'Updating…' : announcement.isPinned ? 'Unpin' : 'Pin'}</span>
               </Button>
             )}
 
@@ -229,12 +235,13 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={isBusy}
                 onClick={() => onEdit(announcement)}
                 title="Edit announcement"
                 className="h-8 px-2 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
                 aria-label="Edit announcement"
               >
-                <Pencil size={13} className="mr-1 shrink-0" />
+                <Pencil size={13} aria-hidden="true" className="mr-1 shrink-0" />
                 <span>Edit</span>
               </Button>
             )}
@@ -243,12 +250,13 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={isBusy}
                 onClick={() => onDelete(announcement)}
                 title="Delete announcement"
                 className="h-8 px-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg"
                 aria-label="Delete announcement"
               >
-                <Trash2 size={13} className="mr-1 shrink-0" />
+                <Trash2 size={13} aria-hidden="true" className="mr-1 shrink-0" />
                 <span>Delete</span>
               </Button>
             )}
@@ -265,6 +273,36 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
       <div className="announcement-content space-y-1 text-slate-700">
         {renderSafeContent(announcement.content)}
       </div>
-    </article>
+    </AnnouncementCardFrame>
   );
 };
+
+function AnnouncementCardFrame({ articleRef, id, isPinned = false, isHighlighted = false, loading = false, children }: {
+  articleRef?: React.RefObject<HTMLElement | null>;
+  id?: string;
+  isPinned?: boolean;
+  isHighlighted?: boolean;
+  loading?: boolean;
+  children: React.ReactNode;
+}) {
+  return <article ref={articleRef} id={id} data-pinned={isPinned} aria-hidden={loading || undefined}
+    className={`announcement-card classroom-glass-card p-6 relative transition-all duration-300 ${isPinned ? 'announcement-card-pinned border-amber-300/60' : ''} ${isHighlighted ? 'announcement-card-highlighted ring-2 ring-blue-500/80 bg-blue-50/20' : ''}`}>
+    {children}
+  </article>;
+}
+
+export function AnnouncementCardSkeleton() {
+  return <AnnouncementCardFrame loading>
+    <div className="flex items-center justify-between gap-4 mb-4">
+      <div className="flex items-center gap-3">
+        <Skeleton className="w-9 h-9! rounded-xl!" />
+        <div>
+          <div className="text-sm font-bold"><ClassroomPendingText className="w-32" /></div>
+          <div className="flex items-center gap-1.5 text-xs mt-0.5"><Calendar size={12} /><ClassroomPendingText className="w-36" /></div>
+        </div>
+      </div>
+    </div>
+    <h3 className="text-base sm:text-lg font-bold mb-3 tracking-tight"><ClassroomPendingText className="w-64 max-w-full" /></h3>
+    <div className="announcement-content space-y-1 text-slate-700"><p className="text-sm leading-relaxed"><ClassroomPendingText className="w-96 max-w-full" /></p></div>
+  </AnnouncementCardFrame>;
+}

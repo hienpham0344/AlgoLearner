@@ -28,7 +28,7 @@ public class InternalAuthConfiguration {
     }
 
     @Bean JwtDecoder internalJwtDecoder(@Value("${app.security.jwt-secret}") String secret,
-            @Value("${app.security.internal-issuer}") String issuer, Clock clock, AuthSessionRepository sessions) {
+            @Value("${app.security.internal-issuer}") String issuer, Clock clock) {
         var decoder = NimbusJwtDecoder.withSecretKey(new SecretKeySpec(keyBytes(secret), "HmacSHA256"))
                 .macAlgorithm(MacAlgorithm.HS256).build();
         decoder.setJwtValidator(jwt -> {
@@ -45,8 +45,7 @@ public class InternalAuthConfiguration {
                 if (!java.util.UUID.fromString(jwt.getSubject()).toString().equalsIgnoreCase(jwt.getSubject()))
                     return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
                 String sid = jwt.getClaimAsString("sid");
-                if (sid == null || !sessions.existsByIdAndAccountIdAndRevokedAtIsNullAndExpiresAtAfter(
-                        java.util.UUID.fromString(sid), java.util.UUID.fromString(jwt.getSubject()), now))
+                if (sid == null || !java.util.UUID.fromString(sid).toString().equalsIgnoreCase(sid))
                     return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
             } catch (IllegalArgumentException ex) {
                 return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));

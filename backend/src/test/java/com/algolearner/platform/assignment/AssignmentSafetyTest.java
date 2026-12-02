@@ -103,7 +103,7 @@ class AssignmentSafetyTest {
                 .content("Original incorrect").isCorrect(false).build();
         when(accounts.findById(student.getId())).thenReturn(Optional.of(student));
         when(questions.findByAssignmentIdOrderByDisplayOrderAsc(assignment.getId())).thenReturn(List.of(question));
-        when(options.findByQuestionIdOrderByDisplayOrderAsc(question.getId())).thenReturn(List.of(correct, incorrect));
+        when(options.findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(List.of(question.getId()))).thenReturn(List.of(correct, incorrect));
         service.startAttempt(student.getId(), classroom.getId(), assignment.getId());
         var saved = org.mockito.ArgumentCaptor.forClass(AssignmentAttemptEntity.class);
         verify(attempts).save(saved.capture());
@@ -177,8 +177,10 @@ class AssignmentSafetyTest {
         var correct=AssignmentQuestionOptionEntity.builder().id(UUID.randomUUID()).question(first).content("A").isCorrect(true).build();
         when(accounts.findById(student.getId())).thenReturn(Optional.of(student));
         when(questions.findByAssignmentIdOrderByDisplayOrderAsc(assignment.getId())).thenReturn(List.of(first,second));
-        when(options.findByQuestionIdOrderByDisplayOrderAsc(first.getId())).thenReturn(List.of(correct));
+        when(options.findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(List.of(first.getId(), second.getId()))).thenReturn(List.of(correct));
         service.startAttempt(student.getId(),classroom.getId(),assignment.getId());
+        verify(options).findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(List.of(first.getId(), second.getId()));
+        verify(options, never()).findByQuestionIdOrderByDisplayOrderAsc(any());
         var captured=org.mockito.ArgumentCaptor.forClass(AssignmentAttemptEntity.class);verify(attempts).save(captured.capture());
         var started=captured.getValue();
         when(attempts.findForUpdateById(started.getId())).thenReturn(Optional.of(started));
@@ -448,4 +450,86 @@ class AssignmentSafetyTest {
     private void submit() {
         service.submitAttempt(student.getId(), classroom.getId(), assignment.getId(), attempt.getId());
     }
+    @Test
+    void emptyAssignmentBatchLookupsNeverTouchJdbc() {
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        var participation = new AssignmentParticipationPolicy(jdbc, null, Clock.fixed(now, ZoneOffset.UTC));
+        var evaluations = new AssignmentEvaluationHistory(jdbc, null, Clock.fixed(now, ZoneOffset.UTC), null, null);
+        assertThat(participation.allowances(null, student.getId())).isEmpty();
+        assertThat(participation.allowances(List.of(), student.getId())).isEmpty();
+        assertThat(evaluations.publishedBatch(null)).isEmpty();
+        assertThat(evaluations.publishedBatch(List.of())).isEmpty();
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void participationBatchBindsUuidArrayAndMapsAllowanceByAssignment() throws Exception {
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        var ps = mock(java.sql.PreparedStatement.class);
+        var connection = mock(java.sql.Connection.class);
+        var array = mock(java.sql.Array.class);
+        var rows = mock(java.sql.ResultSet.class);
+        var ids = List.of(assignment.getId(), UUID.randomUUID());
+        when(ps.getConnection()).thenReturn(connection);
+        when(connection.createArrayOf(eq("uuid"), any(Object[].class))).thenReturn(array);
+        when(rows.next()).thenReturn(true, false);
+        when(rows.getObject(1, UUID.class)).thenReturn(assignment.getId());
+        when(rows.getInt(2)).thenReturn(2);
+        when(rows.getLong(3)).thenReturn(4L);
+        when(rows.getTimestamp(4)).thenReturn(java.sql.Timestamp.from(now));
+        doAnswer(call -> {
+            call.getArgument(1, org.springframework.jdbc.core.PreparedStatementSetter.class).setValues(ps);
+            org.springframework.jdbc.core.ResultSetExtractor<java.util.Map<UUID, AssignmentParticipationPolicy.Allowance>> extractor = call.getArgument(2);
+            return extractor.extractData(rows);
+        }).when(jdbc).query(contains("WHERE assignment_id = ANY(?) AND student_id = ?"),
+                any(org.springframework.jdbc.core.PreparedStatementSetter.class), any(org.springframework.jdbc.core.ResultSetExtractor.class));
+        var participation = new AssignmentParticipationPolicy(jdbc, null, Clock.fixed(now, ZoneOffset.UTC));
+
+        var result = participation.allowances(ids, student.getId());
+
+        assertThat(result).containsOnlyKeys(assignment.getId());
+        assertThat(result.get(assignment.getId())).isEqualTo(new AssignmentParticipationPolicy.Allowance(2, 4, now));
+        verify(connection).createArrayOf(eq("uuid"), org.mockito.AdditionalMatchers.aryEq(ids.toArray(UUID[]::new)));
+        verify(ps).setArray(1, array);
+        verify(ps).setObject(2, student.getId());
+    }
+
+    @Test
+    void publishedBatchBindsUuidArrayAndMapsEvaluationById() throws Exception {
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        var ps = mock(java.sql.PreparedStatement.class);
+        var connection = mock(java.sql.Connection.class);
+        var array = mock(java.sql.Array.class);
+        var rows = mock(java.sql.ResultSet.class);
+        var id = UUID.randomUUID();
+        when(ps.getConnection()).thenReturn(connection);
+        when(connection.createArrayOf(eq("uuid"), any(Object[].class))).thenReturn(array);
+        when(rows.next()).thenReturn(true, false);
+        when(rows.getObject(1, UUID.class)).thenReturn(id);
+        when(rows.getString(2)).thenReturn("OVERRIDE");
+        when(rows.getBigDecimal(3)).thenReturn(java.math.BigDecimal.ONE);
+        when(rows.getBigDecimal(4)).thenReturn(java.math.BigDecimal.valueOf(2));
+        when(rows.getBigDecimal(5)).thenReturn(java.math.BigDecimal.TEN);
+        when(rows.getBigDecimal(6)).thenReturn(java.math.BigDecimal.TEN);
+        when(rows.getBoolean(7)).thenReturn(true);
+        when(rows.getString(8)).thenReturn("Correction");
+        when(rows.getString(9)).thenReturn("[]");
+        doAnswer(call -> {
+            call.getArgument(1, org.springframework.jdbc.core.PreparedStatementSetter.class).setValues(ps);
+            org.springframework.jdbc.core.ResultSetExtractor<java.util.Map<UUID, AssignmentEvaluationHistory.Evaluation>> extractor = call.getArgument(2);
+            return extractor.extractData(rows);
+        }).when(jdbc).query(contains("WHERE id = ANY(?)"), any(org.springframework.jdbc.core.PreparedStatementSetter.class),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class));
+        var evaluations = new AssignmentEvaluationHistory(jdbc, null, Clock.fixed(now, ZoneOffset.UTC), null, null);
+
+        var result = evaluations.publishedBatch(List.of(id));
+
+        assertThat(result).containsOnlyKeys(id);
+        assertThat(result.get(id)).isEqualTo(new AssignmentEvaluationHistory.Evaluation(id, "OVERRIDE",
+                java.math.BigDecimal.ONE, java.math.BigDecimal.valueOf(2), java.math.BigDecimal.TEN, java.math.BigDecimal.TEN,
+                true, "Correction", "[]"));
+        verify(connection).createArrayOf(eq("uuid"), org.mockito.AdditionalMatchers.aryEq(new UUID[]{id}));
+        verify(ps).setArray(1, array);
+    }
+
 }

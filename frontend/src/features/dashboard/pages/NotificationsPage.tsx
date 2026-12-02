@@ -1,15 +1,20 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Bell } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, CheckCheck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
-import { dashboardApi, dashboardKeys } from '../api/dashboardApi';
-import { mapStudentDashboard } from '../mapStudentDashboard';
 import { dashboardDemoData } from '../dashboardDemoData';
 import '../styles/dashboard.css';
+import {
+  useMarkAllNotificationsRead,
+  useMarkNotificationRead,
+  useNotifications,
+} from '@/features/notification/hooks/useNotifications';
+import { notificationHref } from '@/features/notification/notificationLinks';
+import './notification-page.css';
+import { ClassroomPendingText } from '@/features/classroom/components/ClassroomContentSkeletons';
 
-const DISPLAY_TIME_ZONE = 'Asia/Bangkok';
+const DISPLAY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 
 const shortDateFormatter = new Intl.DateTimeFormat('en', {
   timeZone: DISPLAY_TIME_ZONE,
@@ -28,52 +33,64 @@ const formatTimestamp = (iso: string): string => {
 export const NotificationsPage: React.FC = () => {
   const { user } = useAuth();
   const isDemo = useIsDemoMode();
-
-  const studentQuery = useQuery({
-    queryKey: dashboardKeys.student(),
-    queryFn: ({ signal }) => dashboardApi.student(signal),
-    enabled: user?.role === 'STUDENT' && !isDemo,
-    retry: false,
-  });
-
-  const teacherQuery = useQuery({
-    queryKey: dashboardKeys.teacher(),
-    queryFn: ({ signal }) => dashboardApi.teacher(signal),
-    enabled: user?.role === 'TEACHER',
-    retry: false,
-  });
+  const [pageNumber, setPageNumber] = useState(0);
+  const [readError, setReadError] = useState('');
+  const [demoReadIds, setDemoReadIds] = useState<Set<string>>(() => new Set());
+  const query = useNotifications(pageNumber);
+  const markRead = useMarkNotificationRead();
+  const markAllRead = useMarkAllNotificationsRead();
 
   if (!user) return <Navigate to="/login" replace />;
   if (user.role === 'ADMIN') return <Navigate to="/dashboard" replace />;
 
-  const studentNotifications =
-    user.role === 'STUDENT'
-      ? isDemo
-        ? dashboardDemoData.notifications
-        : studentQuery.data
-          ? mapStudentDashboard(studentQuery.data).notifications
-          : []
-      : [];
+  const items = isDemo
+    ? dashboardDemoData.notifications.map(item => ({
+        id: item.id,
+        title: item.title,
+        content: [item.content, item.course].filter(Boolean).join(' · '),
+        createdAt: item.createdAt,
+        read: item.read || demoReadIds.has(item.id),
+        href: item.href,
+      }))
+    : (query.data?.items ?? []).map(item => ({
+        id: item.id,
+        title: item.title,
+        content: item.message ?? '',
+        createdAt: item.createdAt,
+        read: item.readAt !== null,
+        href: item.actionUrl,
+      }));
+  const loading = query.isPending && !isDemo;
+  const canMarkRead = user.role === 'STUDENT' || user.role === 'TEACHER';
+  const pagination = !isDemo ? query.data?.pagination : undefined;
+  const unreadCount = items.filter(item => !item.read).length;
 
-  const teacherNotifications =
-    user.role === 'TEACHER' && teacherQuery.data
-      ? teacherQuery.data.recentNotifications.items.map(n => ({
-          id: n.notificationId,
-          title: n.title,
-          content: '',
-          course: '',
-          createdAt: n.createdAt,
-          read: n.readAt !== null,
-          href: '/teacher/classrooms',
-        }))
-      : [];
+  const markAsRead = (id: string) => {
+    if (!canMarkRead || markAllRead.isPending) return;
+    setReadError('');
+    if (isDemo) {
+      setDemoReadIds(previous => new Set([...previous, id]));
+      return;
+    }
+    markRead.mutate(id, { onError: () => setReadError('Could not mark this notification as read. Please try again.') });
+  };
 
-  const items = user.role === 'STUDENT' ? studentNotifications : teacherNotifications;
+  const markAllAsRead = () => {
+    if (!canMarkRead || unreadCount === 0 || markAllRead.isPending) return;
+    setReadError('');
+    if (isDemo) {
+      setDemoReadIds(previous => new Set([...previous, ...items.map(item => item.id)]));
+      return;
+    }
+    markAllRead.mutate(undefined, {
+      onError: () => setReadError('Could not mark all notifications as read. Please try again.'),
+    });
+  };
 
   return (
     <main className="min-h-screen bg-[#f6f6f4] text-[#222427] px-6 py-8">
       <div className="mx-auto max-w-3xl space-y-6">
-        <header className="flex items-center justify-between border-b border-[#e7e7e5] pb-4">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e7e7e5] pb-4">
           <Link
             to="/dashboard"
             className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 hover:text-slate-900"
@@ -91,55 +108,86 @@ export const NotificationsPage: React.FC = () => {
             <span className="dashboard-eyebrow">STAY IN THE LOOP</span>
             <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Notifications.</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Updates across your enrolled classrooms, deadlines, and submissions.
+              Updates across your classrooms, deadlines, and submissions.
             </p>
           </div>
-          <Link
-            to={`/${user.role.toLowerCase()}/classrooms`}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
-          >
-            <Bell size={15} aria-hidden="true" />
-            <span>Open classrooms</span>
-            <ArrowRight size={14} aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {canMarkRead && (
+              <button
+                type="button"
+                disabled={unreadCount === 0 || markAllRead.isPending}
+                onClick={markAllAsRead}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <CheckCheck size={15} aria-hidden="true" />
+                <span>{markAllRead.isPending ? 'Marking all as read…' : 'Mark all as read'}</span>
+              </button>
+            )}
+            <Link
+              to={`/${user.role.toLowerCase()}/classrooms`}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+            >
+              <Bell size={15} aria-hidden="true" />
+              <span>Open classrooms</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
-        <section className="dashboard-notifications" aria-label="All notifications">
-          {items.length ? (
-            <div className="dashboard-notification-list" role="list">
+        <section className="notification-page-section" aria-label="All notifications">
+          {readError && <p className="notification-page-error" role="alert">{readError}</p>}
+          {loading ? <div role="status">
+            <span className="sr-only">Loading notifications…</span>
+            <ul className="notification-page-list" aria-busy="true" aria-hidden="true">
+              {[0, 1, 2].map(row => <li className="notification-page-row" key={row}>
+                <span className="notification-page-indicator" />
+                <div className="notification-page-body">
+                  <div className="notification-page-head"><strong><ClassroomPendingText className="w-64 max-w-full" /></strong><time><ClassroomPendingText className="w-16" /></time></div>
+                  <p className="notification-page-message"><ClassroomPendingText className="w-80 max-w-full" /></p>
+                </div>
+              </li>)}
+            </ul>
+          </div> : query.isError && !query.data && !isDemo ? (
+            <div className="dashboard-empty dashboard-empty-notifications" role="alert"><strong>Could not load notifications.</strong><button type="button" onClick={() => void query.refetch()}>Try again</button></div>
+          ) : items.length ? (
+            <ul className="notification-page-list">
               {items.map(item => (
-                <Link
-                  className="dashboard-notification-row"
-                  key={item.id}
-                  to={item.href && item.href.startsWith('/') ? item.href : `/${user.role.toLowerCase()}/classrooms`}
-                  role="listitem"
-                  data-unread={!item.read}
-                >
-                  <span
-                    className="dashboard-notification-indicator"
-                    data-unread={!item.read}
-                    aria-label={item.read ? 'Read' : 'Unread'}
-                  />
-                  <div className="dashboard-notification-body">
-                    <div className="dashboard-notification-head">
-                      <strong>{item.title}</strong>
+                <li className="notification-page-row" key={item.id} data-unread={!item.read} data-notification-id={item.id}>
+                  <span className="notification-page-indicator" aria-hidden="true" />
+                  <div className="notification-page-body">
+                    <div className="notification-page-head">
+                      <Link className="notification-page-title" to={notificationHref(item.href, user.role)}
+                        onClick={() => { if (canMarkRead && !item.read) markAsRead(item.id); }}>
+                        <span className="sr-only">{item.read ? 'Read notification: ' : 'Unread notification: '}</span>
+                        <strong>{item.title}</strong>
+                      </Link>
                       <time dateTime={item.createdAt}>{formatTimestamp(item.createdAt)}</time>
                     </div>
-                    {(item.content || item.course) && (
-                      <p className="dashboard-notification-sub">
-                        {item.content && <span className="dashboard-notification-topic">{item.content}</span>}
-                        {item.course && <span className="dashboard-notification-course">{item.course}</span>}
-                      </p>
-                    )}
+                    {item.content && item.content !== item.title && <p className="notification-page-message">{item.content}</p>}
+                    <div className="notification-page-actions">
+                      {item.read ? <span className="notification-page-read">Read</span> : canMarkRead && (
+                        <button
+                          type="button"
+                          disabled={markAllRead.isPending || (markRead.isPending && markRead.variables === item.id)}
+                          onClick={() => markAsRead(item.id)}
+                        >
+                          Mark as read
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <div className="dashboard-empty dashboard-empty-notifications">
-              <strong>All caught up.</strong>
-              <p>New lessons and classroom updates will appear here.</p>
-            </div>
+            <div className="dashboard-empty dashboard-empty-notifications"><strong>All caught up.</strong><p>New lessons and classroom updates will appear here.</p></div>
+          )}
+          {pagination && pagination.totalPages > 1 && (
+            <nav className="notification-page-pagination" aria-label="Notification pages">
+              <button type="button" disabled={pagination.isFirst} onClick={() => setPageNumber(page => Math.max(0, page - 1))}>Previous</button>
+              <span>Page {pageNumber + 1} of {pagination.totalPages}</span>
+              <button type="button" disabled={pagination.isLast} onClick={() => setPageNumber(page => page + 1)}>Next</button>
+            </nav>
           )}
         </section>
       </div>

@@ -47,12 +47,17 @@ public class SecurityConfig {
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
                     try {
                         UUID accountId = UUID.fromString(token.getSubject());
-                        String role = accounts.activeRole(accountId);
                         var sessionAccess = internalSessions.getIfAvailable();
+                        String role;
                         if (sessionAccess != null) {
                             String sid = token.getClaimAsString("sid");
-                            if (sid == null || !sessionAccess.active(accountId, UUID.fromString(sid)))
+                            if (sid == null) {
                                 throw new ApiException(ErrorCode.UNAUTHORIZED_ACCESS);
+                            }
+                            role = sessionAccess.resolveActiveRole(accountId, UUID.fromString(sid))
+                                    .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED_ACCESS));
+                        } else {
+                            role = accounts.activeRole(accountId);
                         }
                         return new JwtAuthenticationToken(token, List.of(new SimpleGrantedAuthority("ROLE_" + role)), token.getSubject());
                     } catch (ApiException | IllegalArgumentException ex) {

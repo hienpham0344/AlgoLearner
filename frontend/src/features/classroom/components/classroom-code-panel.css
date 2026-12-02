@@ -1,0 +1,68 @@
+.class-access-panel {
+  min-width: 0;
+  padding: 28px 32px 24px;
+  border: 1px solid #e5e5e0;
+  border-radius: 8px;
+  background: #fbfbfa;
+  color: #242624;
+}
+
+.class-access-header { margin-bottom: 26px; }
+.class-access-header h2 { margin: 0 0 6px; font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -.04em; }
+.class-access-header p { margin: 0; color: #62665f; font-size: 13px; line-height: 1.5; }
+.class-access-error { margin: 0 0 18px; color: #9f2f2d; font-size: 13px; line-height: 1.5; }
+
+.class-access-code { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 24px; margin-bottom: 8px; border-radius: 8px; background: #111215; color: #f9f9f7; }
+.class-access-code-main { min-width: 0; }
+.class-access-eyebrow { display: block; margin-bottom: 8px; color: #a4a8ae; font-size: 11px; line-height: 1.5; }
+.class-access-code-line { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 20px; }
+.class-access-code code { color: #f9f9f7; font: 500 29px/1.25 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .1em; overflow-wrap: anywhere; }
+.class-access-panel button { font: inherit; cursor: pointer; }
+.class-access-panel button:disabled { opacity: .5; cursor: not-allowed; }
+.class-access-panel :is(button, input):focus-visible { outline: 2px solid #444840; outline-offset: 3px; }
+.class-access-code button:focus-visible { outline-color: #f9f9f7; }
+.class-access-panel .class-access-copy { display: inline-flex; align-items: center; flex-shrink: 0; gap: 7px; padding: 7px 10px; border: 1px solid #45474a; border-radius: 5px; background: transparent; color: #eee; font-size: 12px; line-height: 1.5; }
+.class-access-copy:hover { background: #292b2e; }
+.class-access-panel .class-access-regenerate { flex-shrink: 0; padding: 8px 0 8px 12px; border: 0; background: transparent; color: #c4c7cb; font-size: 12px; line-height: 1.5; text-decoration: underline; text-decoration-color: #55585e; text-underline-offset: 4px; }
+.class-access-regenerate:not(:disabled):hover { color: #fff; }
+.class-access-status { display: flex; flex-wrap: wrap; gap: 3px 0; list-style: none; padding: 0; margin: 12px 0 0; color: #a4a8ae; font-size: 12px; line-height: 1.5; }
+.class-access-status li:first-child { color: #e0e2dd; }
+.class-access-status li + li::before { content: '·'; margin: 0 9px; color: #92969c; }
+
+.class-access-form { margin: 0; }
+.class-access-settings { min-width: 0; border: 0; margin: 0; padding: 0; }
+.class-access-row { display: flex; align-items: center; justify-content: space-between; gap: 30px; min-height: 82px; padding: 17px 0; border-bottom: 1px solid #e5e5e0; }
+.class-access-row-copy { min-width: 0; }
+.class-access-label { display: block; margin-bottom: 3px; font-size: 13px; line-height: 1.5; font-weight: 600; }
+.class-access-hint { margin: 0; color: #62665f; font-size: 12px; line-height: 1.5; }
+.class-access-choices { display: inline-flex; flex-shrink: 0; gap: 3px; padding: 3px; border: 1px solid #dedfd9; border-radius: 6px; }
+.class-access-choices label { position: relative; cursor: pointer; }
+.class-access-choices input { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.class-access-choices span { display: block; padding: 6px 12px; border-radius: 3px; color: #62665f; font-size: 12px; line-height: 1.5; white-space: nowrap; }
+.class-access-choices input:checked + span { background: #eaece5; color: #292d25; }
+.class-access-choices input:focus-visible + span { outline: 2px solid #444840; outline-offset: 1px; }
+.class-access-choices input:disabled + span { opacity: .5; cursor: not-allowed; }
+.class-access-date-controls { display: flex; align-items: center; flex-shrink: 0; gap: 10px; }
+.class-access-date-controls input { width: 182px; min-width: 0; padding: 7px 10px; border: 1px solid #dadbd5; border-radius: 5px; background: transparent; color: #4e5549; font: inherit; font-size: 12px; line-height: 1.5; }
+.class-access-date-controls input:disabled { opacity: .5; cursor: not-allowed; }
+.class-access-panel .class-access-clear { padding: 7px 0; border: 0; background: transparent; color: #62665f; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.class-access-switch { appearance: none; position: relative; flex: 0 0 auto; width: 30px; height: 18px; margin: 0; border: 1px solid #858a7e; border-radius: 12px; background: #dedfd8; cursor: pointer; }
+.class-access-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fbfbfa; }
+.class-access-switch:checked { background: #343b2e; border-color: #343b2e; }
+.class-access-switch:checked::after { left: 14px; }
+.class-access-switch:disabled { opacity: .5; cursor: not-allowed; }
+.class-access-footer { display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding-top: 20px; }
+.class-access-feedback { color: #62665f; font-size: 12px; line-height: 1.5; }
+.class-access-panel .class-access-save { flex-shrink: 0; padding: 9px 16px; border: 1px solid #292d27; border-radius: 5px; background: #292d27; color: #fbfbfa; font-size: 12px; font-weight: 500; line-height: 1.5; }
+.class-access-save:not(:disabled):hover { background: #3b4037; }
+
+@media (max-width: 620px) {
+  .class-access-panel { padding: 24px 20px 20px; }
+  .class-access-code { align-items: flex-start; flex-wrap: wrap; gap: 12px; padding: 20px 16px; }
+  .class-access-panel .class-access-regenerate { padding-left: 0; }
+  .class-access-code-line { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .class-access-code code { font-size: 26px; }
+  .class-access-row { gap: 16px; }
+  .class-access-row--options, .class-access-row--expiry { align-items: flex-start; flex-direction: column; }
+  .class-access-footer { align-items: flex-end; }
+}

@@ -6,16 +6,53 @@ import { authApi } from '@/features/auth/api/authApi';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { clearSession } from '@/services/apiClient';
 import type { ApiErrorResponse } from '@/types/api';
+import { parseSessionDevice, type DeviceCategory } from '../parseSessionDevice';
+import { LoadingValue } from '@/components/ui/LoadingScreen';
 
 const sessionKeys = { all: ['auth', 'sessions'] as const };
-const dateTime = new Intl.DateTimeFormat('vi-VN', {
+const dateTime = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
 });
 const message = (error: unknown) => isAxiosError<ApiErrorResponse>(error)
-  ? error.response?.data?.message || 'Không thể hoàn tất thao tác.'
-  : 'Không thể kết nối với máy chủ.';
+  ? error.response?.data?.message || 'Unable to complete this action.'
+  : 'Unable to connect to the server.';
 
-export function SessionManager() {
+function SessionDeviceIcon({ category }: { category: DeviceCategory }) {
+  if (category === 'mobile') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="7" y="2.5" width="10" height="19" rx="2.2" />
+        <line x1="11" y1="18" x2="13" y2="18" />
+      </svg>
+    );
+  }
+  if (category === 'tablet') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4.5" y="3" width="15" height="18" rx="2.2" />
+        <line x1="11" y1="17.5" x2="13" y2="17.5" />
+      </svg>
+    );
+  }
+  if (category === 'desktop') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="2.75" y="4" width="18.5" height="12.5" rx="2" />
+        <line x1="8.5" y1="20" x2="15.5" y2="20" />
+        <line x1="12" y1="16.5" x2="12" y2="20" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3.6 9h16.8M3.6 15h16.8" />
+      <path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+    </svg>
+  );
+}
+
+export function SessionManager({ pendingOnly = false }: { pendingOnly?: boolean }) {
   const isDemoMode = useIsDemoMode();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -24,7 +61,7 @@ export function SessionManager() {
   const sessions = useQuery({
     queryKey: sessionKeys.all,
     queryFn: authApi.sessions,
-    enabled: !isDemoMode,
+    enabled: !isDemoMode && !pendingOnly,
     retry: false,
   });
 
@@ -33,7 +70,7 @@ export function SessionManager() {
     try {
       await authApi.revokeSession(id);
       await queryClient.invalidateQueries({ queryKey: sessionKeys.all });
-      setFeedback({ error: false, text: 'Đã đăng xuất thiết bị.' });
+      setFeedback({ error: false, text: 'Device signed out.' });
     } catch (error) { setFeedback({ error: true, text: message(error) }); }
     finally { setBusyId(null); }
   };
@@ -47,65 +84,126 @@ export function SessionManager() {
     } catch (error) { setFeedback({ error: true, text: message(error) }); setBusyId(null); }
   };
 
+  const orderedSessions = !pendingOnly && sessions.data
+    ? [...sessions.data].sort((a, b) => Number(b.current) - Number(a.current))
+    : [];
+
   return (
-    <section className="security-sessions-section" aria-label="Thiết bị đăng nhập">
+    <section className="security-sessions-section" aria-label="Signed-in devices">
       <div className="security-sessions-header">
-        <strong className="security-sessions-title">Thiết bị đăng nhập</strong>
-        {!isDemoMode && sessions.data && sessions.data.length > 0 && (
+        <div className="security-sessions-heading">
+          <div className="security-sessions-title-row">
+            <h3 className="security-sessions-title">Signed-in devices</h3>
+            {!isDemoMode && orderedSessions.length > 0 && (
+              <span className="security-sessions-count" aria-label={`${orderedSessions.length} active sessions`}>
+                {orderedSessions.length}
+              </span>
+            )}
+          </div>
+          <p className="security-sessions-subtitle">
+            Review active browser sessions and sign out devices you do not recognize.
+          </p>
+        </div>
+        {!isDemoMode && orderedSessions.length > 0 && (
           <button
             type="button"
             className="security-btn-secondary"
             disabled={busyId !== null}
             onClick={() => void logoutAll()}
           >
-            Đăng xuất tất cả thiết bị
+            {busyId === 'all' ? 'Signing out…' : 'Sign out all devices'}
           </button>
         )}
       </div>
 
-      {isDemoMode ? (
-        <p role="status" className="security-empty-text">Cần kết nối backend để quản lý phiên.</p>
-      ) : sessions.isPending ? (
-        <p role="status" className="security-empty-text">Đang tải phiên đăng nhập…</p>
+      {isDemoMode && !pendingOnly ? (
+        <p role="status" className="security-empty-text">Backend connection is required to manage sessions.</p>
+      ) : pendingOnly || sessions.isPending ? (
+        <div role="status">
+          <span className="sr-only">Loading signed-in sessions…</span>
+          <div className="security-sessions-list" aria-busy="true">
+            {[0, 1].map(row => (
+              <div className="security-session-row" key={row}>
+                <div className="security-session-main">
+                  <span className="security-session-icon" aria-hidden="true"><SessionDeviceIcon category="desktop" /></span>
+                  <div className="security-session-body">
+                    <div className="security-session-title-row"><strong className="security-session-device"><LoadingValue width="16ch" /></strong></div>
+                    <div className="security-session-meta">
+                      <span>Signed in <LoadingValue width="14ch" /></span>
+                      <span className="security-session-sep" aria-hidden="true">·</span>
+                      <span>Expires <LoadingValue width="14ch" /></span>
+                    </div>
+                  </div>
+                </div>
+                <div className="security-session-action"><LoadingValue width="12ch" /></div>
+              </div>
+            ))}
+          </div>
+        </div>
       ) : sessions.isError ? (
         <p role="alert" className="security-status-badge is-error">{message(sessions.error)}</p>
-      ) : sessions.data.length === 0 ? (
-        <p className="security-empty-text">Không có phiên đang hoạt động.</p>
+      ) : orderedSessions.length === 0 ? (
+        <p className="security-empty-text">No active sessions.</p>
       ) : (
         <div className="security-sessions-list" role="list">
-          {sessions.data.map(session => (
-            <div key={session.id} className="security-session-row" role="listitem">
-              <div className="security-session-info">
-                <div className="security-session-headline">
-                  <span className={`security-mono-tag ${session.current ? 'is-current' : ''}`}>
-                    {session.current ? 'CURRENT' : 'SESSION'}
+          {orderedSessions.map(session => {
+            const parsed = parseSessionDevice(session.userAgent);
+            const rawTooltip = parsed.isParsedUserAgent && parsed.rawUserAgent ? parsed.rawUserAgent : undefined;
+            const titleText = session.current ? 'Current device' : parsed.label;
+            return (
+              <div
+                key={session.id}
+                className={`security-session-row ${session.current ? 'is-current' : ''}`}
+                role="listitem"
+              >
+                <div className="security-session-main">
+                  <span
+                    className={`security-session-icon ${session.current ? 'is-current' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <SessionDeviceIcon category={parsed.category} />
                   </span>
-                  <strong className="security-session-device">
-                    {session.current ? 'Thiết bị hiện tại' : session.userAgent || 'Thiết bị khác'}
-                  </strong>
-                  <span className="security-session-meta">
-                    · Đăng nhập: {dateTime.format(new Date(session.createdAt))} · Hết hạn: {dateTime.format(new Date(session.expiresAt))}
-                  </span>
+                  <div className="security-session-body">
+                    <div className="security-session-title-row">
+                      <strong className="security-session-device" title={rawTooltip}>
+                        {titleText}
+                      </strong>
+                      {session.current && parsed.isParsedUserAgent && (
+                        <span className="security-session-browser" title={rawTooltip}>
+                          {parsed.label}
+                        </span>
+                      )}
+                      {session.rememberMe && (
+                        <span className="security-mono-tag">Remembered</span>
+                      )}
+                    </div>
+                    <div className="security-session-meta">
+                      <span>Signed in {dateTime.format(new Date(session.createdAt))}</span>
+                      <span className="security-session-sep" aria-hidden="true">·</span>
+                      <span>Expires {dateTime.format(new Date(session.expiresAt))}</span>
+                    </div>
+                  </div>
                 </div>
-                {session.current && (
-                  <span className="security-session-status">
-                    <span className="security-status-dot" aria-hidden="true" />
-                    Active now
-                  </span>
-                )}
+                <div className="security-session-action">
+                  {session.current ? (
+                    <span className="security-session-status">
+                      <span className="security-status-dot" aria-hidden="true" />
+                      Active now
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="security-btn-danger"
+                      disabled={busyId !== null}
+                      onClick={() => void revoke(session.id)}
+                    >
+                      {busyId === session.id ? 'Signing out…' : 'Sign out this device'}
+                    </button>
+                  )}
+                </div>
               </div>
-              {!session.current && (
-                <button
-                  type="button"
-                  className="security-btn-danger"
-                  disabled={busyId !== null}
-                  onClick={() => void revoke(session.id)}
-                >
-                  Đăng xuất thiết bị này
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -122,7 +220,7 @@ export function SessionManager() {
   );
 }
 
-export function DeactivateAccountForm() {
+export function DeactivateAccountForm({ disabled = false }: { disabled?: boolean }) {
   const isDemoMode = useIsDemoMode();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
@@ -133,7 +231,7 @@ export function DeactivateAccountForm() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || !confirmed || !password || isDemoMode) return;
+    if (pending || disabled || !confirmed || !password || isDemoMode) return;
     setPending(true);
     setError('');
     try {
@@ -160,7 +258,7 @@ export function DeactivateAccountForm() {
 
       {isDemoMode && (
         <p className="account-danger-status" role="status">
-          Cần kết nối backend để vô hiệu hóa tài khoản.
+          Backend connection is required to deactivate your account.
         </p>
       )}
 
@@ -171,7 +269,7 @@ export function DeactivateAccountForm() {
       >
         <div className="account-danger-field">
           <label className="account-danger-label" htmlFor="deactivate-password">
-            Mật khẩu hiện tại
+            Account password
           </label>
           <div className="account-danger-input-wrap">
             <input
@@ -182,14 +280,14 @@ export function DeactivateAccountForm() {
               placeholder="Enter your current password"
               value={password}
               onChange={event => setPassword(event.target.value)}
-              disabled={pending || isDemoMode}
+              disabled={disabled || pending || isDemoMode}
               required
             />
             <button
               type="button"
               className="account-danger-toggle-pw"
               onClick={() => setShowPassword(prev => !prev)}
-              disabled={pending || isDemoMode}
+              disabled={disabled || pending || isDemoMode}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
               {showPassword ? 'Hide' : 'Show'}
@@ -202,7 +300,7 @@ export function DeactivateAccountForm() {
             type="checkbox"
             checked={confirmed}
             onChange={event => setConfirmed(event.target.checked)}
-            disabled={pending || isDemoMode}
+            disabled={disabled || pending || isDemoMode}
           />
           <span>I understand that my account will be deactivated until an Admin restores it.</span>
         </label>
@@ -217,7 +315,7 @@ export function DeactivateAccountForm() {
           <button
             type="submit"
             className="account-danger-btn-solid"
-            disabled={pending || !confirmed || !password || isDemoMode}
+            disabled={disabled || pending || !confirmed || !password || isDemoMode}
           >
             {pending ? 'Deactivating…' : 'Deactivate account'}
           </button>

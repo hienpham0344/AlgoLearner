@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios';
 import { authApi } from '@/features/auth/api/authApi';
 import type { ApiErrorResponse } from '@/types/api';
 
-export function ChangePasswordForm() {
+export function ChangePasswordForm({ disabled = false }: { disabled?: boolean }) {
   const [currentPassword, setCurrent] = useState('');
   const [newPassword, setNew] = useState('');
   const [confirmPassword, setConfirm] = useState('');
@@ -12,7 +12,7 @@ export function ChangePasswordForm() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
+    if (pending || disabled) return;
     setFeedback(null);
     if (
       newPassword.length < 8 ||
@@ -64,7 +64,7 @@ export function ChangePasswordForm() {
           value={currentPassword}
           onChange={e => setCurrent(e.target.value)}
           required
-          disabled={pending}
+          disabled={pending || disabled}
         />
       </div>
 
@@ -83,7 +83,7 @@ export function ChangePasswordForm() {
           value={newPassword}
           onChange={e => setNew(e.target.value)}
           required
-          disabled={pending}
+          disabled={pending || disabled}
         />
       </div>
 
@@ -99,7 +99,7 @@ export function ChangePasswordForm() {
           value={confirmPassword}
           onChange={e => setConfirm(e.target.value)}
           required
-          disabled={pending}
+          disabled={pending || disabled}
         />
       </div>
 
@@ -115,7 +115,7 @@ export function ChangePasswordForm() {
             </div>
           )}
         </div>
-        <button className="folder-btn-save" type="submit" disabled={pending}>
+        <button className="folder-btn-save" type="submit" disabled={pending || disabled}>
           {pending ? 'Updating…' : 'Change password'}
         </button>
       </div>

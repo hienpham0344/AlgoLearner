@@ -11,6 +11,7 @@ import type {
   LessonCapabilities,
   LessonInput,
   LessonProgress,
+  LessonRole,
   LessonStatus,
   StudentLessonProgress,
 } from '../types';
@@ -371,6 +372,20 @@ async function fetchExistingCompletionRule(
   }
 }
 
+async function linkLessonItems(
+  classId: string,
+  lessonId: string,
+  itemIds: string[],
+  typeMap: Map<string, LessonActivity['type']>,
+  linkedIds: string[],
+): Promise<void> {
+  for (const itemId of itemIds) {
+    const itemType = typeMap.get(itemId)!;
+    await apiClient.post(`${resource(classId, lessonId)}/items`, { itemType, itemId });
+    linkedIds.push(itemId);
+  }
+}
+
 export const lessonKeys = {
   root: (userId: string, classId: string) => ['lessons', userId, classId] as const,
   list: (userId: string, classId: string, page: number) => [...lessonKeys.root(userId, classId), 'list', page] as const,
@@ -379,6 +394,19 @@ export const lessonKeys = {
   activities: (userId: string, classId: string) => [...lessonKeys.root(userId, classId), 'activities'] as const,
   progress: (userId: string, classId: string, lessonId: string, page: number) => [...lessonKeys.root(userId, classId), 'progress', lessonId, page] as const,
 };
+
+/** Match the shell's list cache, isolating prototype and student-preview data. */
+export function lessonListQueryKey({ userId, classId, page = 0, source, viewRole, preview }: {
+  userId: string;
+  classId: string;
+  page?: number;
+  source: 'backend' | 'mock' | 'lessons-demo';
+  viewRole: LessonRole;
+  preview: boolean;
+}) {
+  const key = lessonKeys.list(userId, classId, page);
+  return source === 'mock' || preview ? [...key, source, viewRole] as const : key;
+}
 
 // Adapter aligned with backend LessonController & FileController contracts.
 export const lessonApi = {
@@ -427,22 +455,18 @@ export const lessonApi = {
 
     const linkedIds: string[] = [];
     try {
-      for (const itemId of input.activityIds) {
-        const itemType = typeMap.get(itemId)!;
-        await apiClient.post(`${resource(classId, created.id)}/items`, { itemType, itemId });
-        linkedIds.push(itemId);
+      if (input.activityIds.length > 0) {
+        await linkLessonItems(classId, created.id, input.activityIds, typeMap, linkedIds);
       }
       if (rule) {
         await apiClient.put<ApiResponse<null>>(`${resource(classId, created.id)}/completion-rule`, rule);
       }
     } catch (error) {
-      for (const itemId of [...linkedIds].reverse()) {
-        try {
-          await apiClient.delete(`${resource(classId, created.id)}/items/${encodeURIComponent(itemId)}`);
-        } catch {
-          // Best-effort cleanup before deleting the draft lesson.
-        }
-      }
+      await Promise.allSettled(
+        [...linkedIds].reverse().map(itemId =>
+          apiClient.delete(`${resource(classId, created.id)}/items/${encodeURIComponent(itemId)}`),
+        ),
+      );
       try {
         await apiClient.delete(resource(classId, created.id));
       } catch {
@@ -452,8 +476,8 @@ export const lessonApi = {
     }
     return lessonApi.get(classId, created.id);
   },
-  update: async (classId: string, lessonId: string, input: LessonInput): Promise<Lesson> => {
-    const current = await lessonApi.get(classId, lessonId);
+  update: async (classId: string, lessonId: string, input: LessonInput, existingLesson?: Lesson): Promise<Lesson> => {
+    const current = existingLesson ?? (await lessonApi.get(classId, lessonId));
     const currentIds = new Set(current.activities.map(activity => activity.id));
     const nextIds = new Set(input.activityIds);
     const addedIds = input.activityIds.filter(id => !currentIds.has(id));
@@ -494,10 +518,8 @@ export const lessonApi = {
     let updated: BackendLessonRaw;
 
     try {
-      for (const itemId of addedIds) {
-        const itemType = typeMap.get(itemId)!;
-        await apiClient.post(`${resource(classId, lessonId)}/items`, { itemType, itemId });
-        linkedAddedIds.push(itemId);
+      if (addedIds.length > 0) {
+        await linkLessonItems(classId, lessonId, addedIds, typeMap, linkedAddedIds);
       }
 
       if (rule !== null) {
@@ -513,20 +535,28 @@ export const lessonApi = {
       );
       lessonUpdated = true;
 
-      for (const itemId of removedIds) {
-        await apiClient.delete(`${resource(classId, lessonId)}/items/${encodeURIComponent(itemId)}`);
-        unlinkedRemovedIds.push(itemId);
+      if (removedIds.length > 0) {
+        const unlinkResults = await Promise.allSettled(
+          removedIds.map(async itemId => {
+            await apiClient.delete(`${resource(classId, lessonId)}/items/${encodeURIComponent(itemId)}`);
+            return itemId;
+          }),
+        );
+        for (const result of unlinkResults) {
+          if (result.status === 'fulfilled') unlinkedRemovedIds.push(result.value);
+        }
+        const firstFailure = unlinkResults.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (firstFailure) throw firstFailure.reason;
       }
     } catch (error) {
-      for (const itemId of [...unlinkedRemovedIds].reverse()) {
-        const itemType = removedTypeMap.get(itemId);
-        if (!itemType) continue;
-        try {
-          await apiClient.post(`${resource(classId, lessonId)}/items`, { itemType, itemId });
-        } catch {
-          // Best-effort rollback of unlinked items.
-        }
-      }
+      await Promise.allSettled(
+        [...unlinkedRemovedIds].reverse().flatMap(itemId => {
+          const itemType = removedTypeMap.get(itemId);
+          return itemType
+            ? [apiClient.post(`${resource(classId, lessonId)}/items`, { itemType, itemId })]
+            : [];
+        }),
+      );
 
       const shouldRestoreLesson = lessonUpdated || (ruleUpdated && current.completionMode === 'MANUAL');
       if (shouldRestoreLesson) {
@@ -549,13 +579,11 @@ export const lessonApi = {
         }
       }
 
-      for (const itemId of [...linkedAddedIds].reverse()) {
-        try {
-          await apiClient.delete(`${resource(classId, lessonId)}/items/${encodeURIComponent(itemId)}`);
-        } catch {
-          // Best-effort rollback of newly linked items.
-        }
-      }
+      await Promise.allSettled(
+        [...linkedAddedIds].reverse().map(itemId =>
+          apiClient.delete(`${resource(classId, lessonId)}/items/${encodeURIComponent(itemId)}`),
+        ),
+      );
 
       throw error;
     }
@@ -571,9 +599,10 @@ export const lessonApi = {
     action: 'publish' | 'draft' | 'archive' | 'restore',
   ): Promise<Lesson> => {
     const mappedAction = action === 'draft' ? 'unpublish' : action;
-    return toLesson(
-      unwrap(await apiClient.patch<ApiResponse<BackendLessonRaw>>(`${resource(classId, lessonId)}/${mappedAction}`)),
+    const raw = unwrap(
+      await apiClient.patch<ApiResponse<BackendLessonRaw>>(`${resource(classId, lessonId)}/${mappedAction}`),
     );
+    return raw ? toLesson(raw) : lessonApi.get(classId, lessonId);
   },
   remove: async (classId: string, lessonId: string): Promise<void> => {
     await apiClient.delete<ApiResponse<null> | undefined>(resource(classId, lessonId));
@@ -588,8 +617,10 @@ export const lessonApi = {
     }
     return lessonApi.get(classId, lessonId);
   },
-  capabilities: async (classId: string): Promise<LessonCapabilities> =>
-    unwrap(await apiClient.get<ApiResponse<LessonCapabilities>>(`${base(classId)}/capabilities`)),
+  capabilities: async (classId: string): Promise<LessonCapabilities> => {
+    const data = unwrap(await apiClient.get<ApiResponse<LessonCapabilities>>(`${base(classId)}/capabilities`));
+    return { ...data, allowedExtensions: Array.isArray(data.allowedExtensions) ? data.allowedExtensions : [] };
+  },
   activities: async (classId: string): Promise<LessonActivity[]> => {
     const items = unwrap(await apiClient.get<ApiResponse<BackendActivityOptionView[]>>(`${base(classId)}/activities`));
     const cached = new Map<string, LessonActivity['type']>();

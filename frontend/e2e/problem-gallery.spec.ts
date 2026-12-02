@@ -1,0 +1,177 @@
+import { expect, test } from '@playwright/test';
+
+test('public problem gallery discovery and return navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('http://127.0.0.1:3100/login');
+  await page.getByLabel('Username or email').fill('learner@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('DemoPass123!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+  await page.goto('http://127.0.0.1:3100/practice?scope=public');
+  await expect(page.getByRole('heading', { name: 'Public catalog.' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Disjoint Interval Consolidation' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Start solving/ }).first()).toBeInViewport();
+  await page.screenshot({ path: '../docs/feature/problem-gallery-after.png' });
+
+  await page.getByRole('button', { name: /02.*Unweighted Grid Shortest Path/ }).click();
+  await expect(page.getByRole('heading', { name: 'Unweighted Grid Shortest Path' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Read full statement' }).click();
+  await expect(page.getByRole('dialog', { name: /Full statement/ })).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('3 3\n0 0 1\n1 0 0\n1 0 0')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('1 6\n8 10\n15 18')).toHaveCount(0);
+  await page.screenshot({ path: '../docs/feature/problem-folio-after.png', animations: 'disabled' });
+
+  await page.getByRole('dialog').getByRole('button', { name: 'Previous' }).click();
+  await expect(page.getByRole('dialog').getByText('1 6\n8 10\n15 18')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('dialog').getByText('3 3\n0 0 1\n1 0 0\n1 0 0')).toBeVisible();
+  await page.getByRole('button', { name: 'Close full statement' }).click();
+  await expect(page.getByRole('button', { name: 'Read full statement' })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Index', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Unweighted Grid Shortest Path' })).toBeVisible();
+  await page.getByRole('button', { name: 'Gallery', exact: true }).click();
+
+  await page.getByRole('link', { name: /Start solving/ }).first().click();
+  await expect(page).toHaveURL(/\/practice\/problems\/pub-shortest-path/);
+  await page.getByRole('link', { name: 'Public catalog' }).first().click();
+  await expect(page).toHaveURL(/selected=pub-shortest-path|scope=public/);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('heading', { name: 'Public catalog.' })).toBeVisible();
+  await page.screenshot({ path: '../docs/feature/problem-gallery-mobile-after.png' });
+  await page.getByRole('button', { name: 'Read full statement' }).click();
+  await page.screenshot({ path: '../docs/feature/problem-folio-mobile-after.png', animations: 'disabled' });
+  await page.getByRole('button', { name: 'Close full statement' }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+});
+
+test('public catalog filters, saved bookmarks, editorial tab, and report problem modal', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('http://127.0.0.1:3100/login');
+  await page.getByLabel('Username or email').fill('learner@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('DemoPass123!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.goto('http://127.0.0.1:3100/practice?scope=public');
+
+  await expect(page.getByRole('heading', { name: 'Public catalog.' })).toBeVisible();
+  await expect(page.getByText('42 solved').first()).toBeVisible();
+
+  // Difficulty filter (HARD -> Unweighted Grid Shortest Path only)
+  await page.getByRole('button', { name: 'Difficulty filter' }).click();
+  await page.getByRole('option', { name: 'Hard', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Unweighted Grid Shortest Path' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Disjoint Interval Consolidation/ })).toHaveCount(0);
+
+  // Reset filters restores both items
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(page.getByRole('heading', { name: 'Disjoint Interval Consolidation' })).toBeVisible();
+
+  // Tag filter via tag chip on showcase
+  await page.getByRole('button', { name: '#intervals', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Disjoint Interval Consolidation' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Unweighted Grid Shortest Path/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+
+  // Optimistic Bookmark/Save toggle on Showcase + Saved tab
+  const saveBtn = page.getByRole('button', { name: 'Save featured problem' });
+  await saveBtn.click();
+  await expect(page.getByRole('button', { name: 'Remove featured problem from saved list' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // Switch to Saved tab and verify saved item appears
+  await page.getByRole('button', { name: /^Saved/ }).click();
+  await expect(page.getByRole('heading', { name: 'Disjoint Interval Consolidation' })).toBeVisible();
+  await expect(page.getByText(/1 saved challenges/)).toBeVisible();
+
+  // Switch to Index view in Saved tab and unsave from row
+  await page.getByRole('button', { name: 'Index', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove problem 01 from saved' }).click();
+  await expect(page.getByRole('heading', { name: 'No saved problems yet.' })).toBeVisible();
+
+  // Back to All problems and open workspace for Unweighted Grid Shortest Path
+  await page.getByRole('button', { name: 'Browse all problems' }).click();
+  await page.getByRole('button', { name: 'Gallery', exact: true }).click();
+  await page.getByRole('button', { name: /02.*Unweighted Grid Shortest Path/ }).click();
+  await page.getByRole('link', { name: /Start solving/ }).first().click();
+  await expect(page).toHaveURL(/\/practice\/problems\/pub-shortest-path/);
+
+  // Workspace Editorial tab lazily fetches and renders Markdown + KaTeX
+  const editorialTab = page.getByRole('tab', { name: 'Editorial' });
+  await expect(editorialTab).toBeVisible();
+  await editorialTab.click();
+  await expect(page.getByText('Approach: Breadth-First Search (BFS)')).toBeVisible();
+
+  // Workspace Editorial 404 EDITORIAL_NOT_FOUND empty state
+  await page.route('**/api/v1/problems/pub-interval-merge/editorial', async route => {
+    await route.fulfill({
+      status: 404,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: false,
+        errorCode: 'EDITORIAL_NOT_FOUND',
+        message: 'Problem request rejected',
+        timestamp: new Date().toISOString(),
+      }),
+    });
+  });
+  await page.goto('http://127.0.0.1:3100/practice/problems/pub-interval-merge');
+  await page.getByRole('tab', { name: 'Editorial' }).click();
+  await expect(page.getByText('No official editorial available yet')).toBeVisible();
+
+  // Workspace Bookmark toggle
+  const wsSaveBtn = page.getByRole('button', { name: 'Save problem' });
+  await wsSaveBtn.click();
+  await expect(page.getByRole('button', { name: 'Remove problem from saved list' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Remove problem from saved list' }).click();
+
+  // Workspace Report Problem Modal: validation, success, 409, and 429
+  await page.getByRole('button', { name: 'Report problem' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Report problem' });
+  await expect(dialog).toBeVisible();
+
+  // Empty description client validation
+  await dialog.getByRole('button', { name: 'Submit report' }).click();
+  await expect(dialog.getByRole('alert')).toContainText(/Please describe the issue/i);
+
+  // Successful report submission
+  await dialog.getByLabel('Report reason').selectOption('INCORRECT_DESCRIPTION');
+  await dialog.getByLabel('Report description').fill('Boundary condition for single-element interval is ambiguous.');
+  await dialog.getByRole('button', { name: 'Submit report' }).click();
+  await expect(dialog.getByText('Report submitted')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Duplicate submission -> 409 REPORT_ALREADY_OPEN
+  await page.getByRole('button', { name: 'Report problem' }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Report description').fill('Second report attempt for the same problem.');
+  await dialog.getByRole('button', { name: 'Submit report' }).click();
+  await expect(dialog.getByRole('alert')).toContainText(/already have an open report/i);
+
+  // Rate limit -> 429 REPORT_RATE_LIMIT
+  await page.route('**/api/v1/problems/pub-interval-merge/reports', async route => {
+    await route.fulfill({
+      status: 429,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: false,
+        errorCode: 'REPORT_RATE_LIMIT',
+        message: 'Problem request rejected',
+        timestamp: new Date().toISOString(),
+      }),
+    });
+  });
+  await dialog.getByRole('button', { name: 'Submit report' }).click();
+  await expect(dialog.getByRole('alert')).toContainText(/rate limit reached/i);
+
+  // Escape key closes modal cleanly
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});

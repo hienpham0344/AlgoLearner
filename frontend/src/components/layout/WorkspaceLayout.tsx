@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
-  Bell,
   BookOpen,
   ChevronRight,
   ClipboardCheck,
@@ -17,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { NotificationDropdown } from '@/features/notification/components/NotificationDropdown';
 import logoMark from '@/assets/logo-mark.svg';
 import { getWorkspaceNavItems, type WorkspaceNavIconKey, type WorkspaceRole } from './workspaceNav';
 import '@/features/dashboard/styles/dashboard.css';
@@ -41,10 +41,11 @@ function getDefaultBreadcrumbLabel(role: WorkspaceRole, pathname: string): strin
     return role === 'TEACHER' ? 'Teacher Dashboard' : role === 'ADMIN' ? 'Admin Dashboard' : 'Dashboard';
   }
   if (pathname.includes('/lessons')) return 'Class lessons';
+  if (pathname.includes('/practice')) return 'Coding practice';
   if (pathname.includes('/classrooms')) return 'Classrooms';
   if (pathname === '/student/courses') return 'Public courses';
   if (pathname === '/practice') return 'Coding practice';
-  if (pathname === '/teacher/assignments') return 'Assignments';
+  if (pathname === '/teacher/assessments' || pathname === '/teacher/assignments') return 'Assessments';
   if (pathname === '/teacher/review-queue') return 'Review queue';
   if (pathname === '/admin/submissions') return 'Submissions';
   if (pathname === '/admin/system-logs') return 'System log';
@@ -89,6 +90,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
   const rawDisplayName = displayNameOverride || user?.fullName || user?.username || activeRole;
   const displayName = rawDisplayName.replace(/^Demo\s+/i, '') || activeRole;
   const firstName = displayName.split(' ')[0] || 'Learner';
+  const accountName = user?.username || displayName;
 
   const signOut = async () => {
     setSignOutError(null);
@@ -187,21 +189,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
             {topbarActions ?? (
               <>
                 {activeRole !== 'ADMIN' && (
-                  <>
-                    <Link
-                      className="dashboard-icon-link"
-                      to="/notifications"
-                      aria-label={unreadCount ? `${unreadCount} unread notifications` : 'Notifications'}
-                    >
-                      <Bell size={18} strokeWidth={1.8} aria-hidden="true" />
-                      {unreadCount > 0 && <span className="dashboard-notification-dot" />}
-                    </Link>
-
-                    <Link className="dashboard-topbar-profile-link" to="/profile">
-                      <UserRound size={16} aria-hidden="true" />
-                      <span>My profile</span>
-                    </Link>
-                  </>
+                  <NotificationDropdown unreadCount={unreadCount} />
                 )}
 
                 <details className="dashboard-profile">
@@ -210,14 +198,20 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
                     <span className="dashboard-profile-name">{displayName}</span>
                   </summary>
                   <div className="dashboard-profile-menu">
-                    <strong>{displayName}</strong>
+                    {activeRole !== 'ADMIN' ? (
+                      <Link to="/profile" className="dashboard-profile-identity">
+                        <strong>{accountName}</strong>
+                      </Link>
+                    ) : (
+                      <strong>{accountName}</strong>
+                    )}
                     <span>{user?.email}</span>
                     {activeRole !== 'ADMIN' && (
-                      <Link to="/profile" className="dashboard-profile-setting">
+                      <Link to="/profile?tab=profile" className="dashboard-profile-setting">
                         Profile settings
                       </Link>
                     )}
-                    <Link to="/account/security" className="dashboard-profile-setting">
+                    <Link to="/profile?tab=security" className="dashboard-profile-setting">
                       Account security
                     </Link>
                     <button type="button" onClick={signOut}>

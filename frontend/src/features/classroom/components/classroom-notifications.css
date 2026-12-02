@@ -1,0 +1,22 @@
+.classroom-notification-list { margin: 0; padding: 0; list-style: none; }
+.classroom-notification-item { display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 16px 12px; border-bottom: 1px solid #eaeaea; font-size: 12px; line-height: 1.5; }
+.classroom-notification-item:last-child { border-bottom: 0; }
+.classroom-notification-item[data-unread='true'] { background: #f7f7f3; }
+.classroom-notification-indicator { width: 5px; height: 5px; align-self: start; margin-top: 6px; border-radius: 50%; background: transparent; }
+.classroom-notification-item[data-unread='true'] .classroom-notification-indicator { background: #343832; }
+.classroom-notification-copy { min-width: 0; }
+.classroom-notification-title { display: block; color: #62665f; font-weight: 500; overflow-wrap: anywhere; }
+.classroom-notification-item[data-unread='true'] .classroom-notification-title { color: #242824; font-weight: 700; }
+.classroom-notification-message { margin: 2px 0 0; color: #62665f; overflow-wrap: anywhere; }
+.classroom-notification-copy > p + p { margin-top: 4px; }
+.classroom-notification-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.classroom-notification-mark { padding: 0; border: 0; background: transparent; color: #444b42; font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.classroom-notification-mark:hover { color: #242824; }
+.classroom-notification-mark:disabled { cursor: wait; }
+.classroom-notification-read-label { color: #62665f; font-size: 11px; }
+.classroom-notification-item :is(a, button):focus-visible { outline: 2px solid #444b42; outline-offset: 3px; }
+
+@media (max-width: 640px) {
+  .classroom-notification-item { grid-template-columns: 6px minmax(0, 1fr); gap: 10px 12px; padding-inline: 10px; }
+  .classroom-notification-actions { grid-column: 2; justify-content: flex-start; }
+}

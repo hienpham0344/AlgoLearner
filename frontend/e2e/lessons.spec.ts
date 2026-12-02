@@ -301,7 +301,7 @@ for (const status of ['DRAFT', 'ARCHIVED'] as const) test(`LES-01-04/05: student
 test('LES-01-06 / LES-10-10: outside membership and non-owner teacher fail closed', async ({ page }) => {
   await fixture(page, { role: 'STUDENT', membershipDenied: true });
   await page.goto(lessonPath('student', 'lesson-a'));
-  await expect(page.getByRole('alert')).toContainText('permission');
+  await expect(page.getByRole('alert')).toContainText(/permission|denied/i);
   await expect(page.getByText('One step at a time.')).toHaveCount(0);
 });
 
@@ -397,7 +397,7 @@ test('401 requires sign in and does not render cached lesson content', async ({ 
 
 test('role mismatch prevents all lesson requests', async ({ page }) => {
   const state = await fixture(page, { role: 'ADMIN' }); await page.goto(lessonPath('teacher', 'lesson-a'));
-  await expect(page.getByRole('alert')).toContainText('teacher accounts');
+  await expect(page).toHaveURL(/\/dashboard$/);
   expect(state.calls.some(call => call.includes('/lessons'))).toBe(false);
 });
 

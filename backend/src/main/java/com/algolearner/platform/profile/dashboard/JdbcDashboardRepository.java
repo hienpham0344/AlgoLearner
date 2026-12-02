@@ -33,16 +33,40 @@ public class JdbcDashboardRepository implements DashboardRepository {
                 (rs, row) -> new ClassStatistics(rs.getObject("id", UUID.class), rs.getString("name"), rs.getLong("students"), rs.getLong("assignments"), rs.getLong("quizzes"), rs.getLong("ungraded")));
     }
     @Override public Totals totals() {
-        return new Totals(count("SELECT COUNT(*) FROM tbl_account WHERE role='STUDENT'"),
-                count("SELECT COUNT(*) FROM tbl_account WHERE role='TEACHER'"), count("SELECT COUNT(*) FROM tbl_classroom"),
-                count("SELECT COUNT(*) FROM tbl_public_course WHERE status='PUBLISHED'"),
-                count("SELECT COUNT(*) FROM tbl_public_problem WHERE status='PUBLISHED'"),
-                count("SELECT COUNT(*) FROM ("+OFFICIAL_EVENTS+") official"));
+        return jdbc.queryForObject("""
+                SELECT
+                    acc.student_count,
+                    acc.teacher_count,
+                    (SELECT COUNT(*) FROM tbl_classroom) AS classroom_count,
+                    (SELECT COUNT(*) FROM tbl_public_course WHERE status='PUBLISHED') AS public_course_count,
+                    (SELECT COUNT(*) FROM tbl_public_problem WHERE status='PUBLISHED') AS public_problem_count,
+                    (SELECT COUNT(*) FROM (""" + OFFICIAL_EVENTS + """
+                    ) official) AS official_submission_count
+                FROM (
+                    SELECT
+                        COUNT(*) FILTER (WHERE role='STUDENT') AS student_count,
+                        COUNT(*) FILTER (WHERE role='TEACHER') AS teacher_count
+                    FROM tbl_account
+                ) acc
+                """, Map.of(), (rs, row) -> new Totals(
+                rs.getLong("student_count"),
+                rs.getLong("teacher_count"),
+                rs.getLong("classroom_count"),
+                rs.getLong("public_course_count"),
+                rs.getLong("public_problem_count"),
+                rs.getLong("official_submission_count")));
     }
     @Override public Moderation moderation(Context c) {
-        long locked = jdbc.queryForObject("SELECT COUNT(*) FROM tbl_account WHERE login_locked_until>:now", Map.of("now", Timestamp.from(c.now())), Long.class);
-        return new Moderation(locked, count("SELECT COUNT(*) FROM tbl_account WHERE status='SUSPENDED'"),
-                count("SELECT COUNT(DISTINCT target_account_id) FROM tbl_account_violation WHERE revoked_at IS NULL"));
+        return jdbc.queryForObject("""
+                SELECT
+                    COUNT(*) FILTER (WHERE login_locked_until>:now) AS locked_count,
+                    COUNT(*) FILTER (WHERE status='SUSPENDED') AS suspended_count,
+                    (SELECT COUNT(DISTINCT target_account_id) FROM tbl_account_violation WHERE revoked_at IS NULL) AS violation_count
+                FROM tbl_account
+                """, Map.of("now", Timestamp.from(c.now())), (rs, row) -> new Moderation(
+                rs.getLong("locked_count"),
+                rs.getLong("suspended_count"),
+                rs.getLong("violation_count")));
     }
     @Override public List<ChartEvent> chartEvents(Instant from, Instant to) {
         return jdbc.query("SELECT created_at, role AS metric FROM tbl_account WHERE role IN ('STUDENT','TEACHER') AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'CLASSROOM' AS metric FROM tbl_classroom WHERE created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'COURSE' AS metric FROM tbl_public_course WHERE status='PUBLISHED' AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'PROBLEM' AS metric FROM tbl_public_problem WHERE status='PUBLISHED' AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'SUBMISSION' AS metric FROM ("+OFFICIAL_EVENTS+") official WHERE created_at>=:from AND created_at<:to",
@@ -50,12 +74,21 @@ public class JdbcDashboardRepository implements DashboardRepository {
                 (rs, row) -> new ChartEvent(rs.getTimestamp("created_at").toInstant(), rs.getString("metric"), 1));
     }
     private <T> Preview<T> preview(String scopedQuery, Context c, RowMapper<T> mapper) {
-        var params = Map.of("account", c.accountId(), "limit", Math.min(c.limit(),100), "now",Timestamp.from(c.now()),"end",Timestamp.from(c.upcomingEnd()));
-        long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + scopedQuery + ") scoped", params, Long.class);
-        var items = jdbc.query("SELECT * FROM ("+scopedQuery+") scoped ORDER BY created_at DESC, id LIMIT :limit", params, mapper);
+        var params = Map.of("account", c.accountId(), "limit", Math.min(c.limit(), 100),
+                "now", Timestamp.from(c.now()), "end", Timestamp.from(c.upcomingEnd()));
+        long[] totalHolder = new long[1];
+        var items = jdbc.query(
+                "SELECT scoped.*, COUNT(*) OVER() AS total_count FROM (" + scopedQuery + ") scoped ORDER BY created_at DESC, id LIMIT :limit",
+                params,
+                (rs, rowNum) -> {
+                    if (rowNum == 0) {
+                        totalHolder[0] = rs.getLong("total_count");
+                    }
+                    return mapper.mapRow(rs, rowNum);
+                });
+        long total = items.isEmpty() ? 0L : totalHolder[0];
         return new Preview<>(items, total, total > items.size());
     }
-    private long count(String sql) { return jdbc.queryForObject(sql, Map.of(), Long.class); }
     private static final String OFFICIAL_EVENTS = """
             SELECT id,submitted_at AS created_at FROM tbl_assignment_attempt WHERE submitted_at IS NOT NULL
             UNION ALL SELECT id,submitted_at AS created_at FROM tbl_quiz_attempt WHERE submitted_at IS NOT NULL
@@ -137,11 +170,15 @@ public class JdbcDashboardRepository implements DashboardRepository {
                 rs.getObject("student_id",UUID.class),rs.getString("username"),instant(rs,"created_at"));
     }
     @Override public Contributions contributions(Context c, boolean allTeachers) {
-        String scope=allTeachers ? "author.role='TEACHER'" : "p.author_id=:account AND author.role='TEACHER'";
-        var params=Map.of("account",c.accountId());
-        long courses=jdbc.queryForObject("SELECT COUNT(*) FROM tbl_public_course_revision p JOIN tbl_account author ON author.id=p.author_id WHERE p.status='PENDING_REVIEW' AND "+scope,params,Long.class);
-        long problems=jdbc.queryForObject("SELECT COUNT(*) FROM tbl_public_problem p JOIN tbl_account author ON author.id=p.author_id WHERE p.status='PENDING_REVIEW' AND "+scope,params,Long.class);
-        return new Contributions(courses,problems);
+        String scope = allTeachers ? "author.role='TEACHER'" : "p.author_id=:account AND author.role='TEACHER'";
+        return jdbc.queryForObject("""
+                SELECT
+                    (SELECT COUNT(*) FROM tbl_public_course_revision p JOIN tbl_account author ON author.id=p.author_id
+                     WHERE p.status='PENDING_REVIEW' AND %s) AS course_count,
+                    (SELECT COUNT(*) FROM tbl_public_problem p JOIN tbl_account author ON author.id=p.author_id
+                     WHERE p.review_status='PENDING_REVIEW' AND p.status='DRAFT' AND %s) AS problem_count
+                """.formatted(scope, scope), Map.of("account", c.accountId()),
+                (rs, row) -> new Contributions(rs.getLong("course_count"), rs.getLong("problem_count")));
     }
     @Override public Preview<Activity> activities(Context c) {
         return preview("SELECT id,action,created_at,module FROM ("+AUDIT_EVENTS+") events",c,
@@ -165,21 +202,71 @@ public class JdbcDashboardRepository implements DashboardRepository {
         var items = jdbc.query("SELECT n.*, c.name AS classroom_name FROM tbl_notification n "
                 + "LEFT JOIN tbl_classroom c ON c.id=n.classroom_id "
                 + "WHERE " + current + " ORDER BY n.created_at DESC, n.id LIMIT :limit", params,
+        var params = Map.of("account", c.accountId(), "limit", Math.min(c.limit(), 100));
+        long[] totalHolder = new long[1];
+        var items = jdbc.query("SELECT n.*, c.name AS classroom_name, "
+                + "COALESCE(i.classroom_id,a.classroom_id,asg.classroom_id) AS classroom_id, "
+                + "COUNT(*) OVER() AS total_count "
+                + "FROM tbl_notification n "
+                + "LEFT JOIN tbl_classroom_invitation i ON i.id=n.classroom_invitation_id "
+                + "LEFT JOIN tbl_announcement a ON a.id=n.announcement_id "
+                + "LEFT JOIN tbl_assignment asg ON asg.id=n.assignment_id "
+                + "LEFT JOIN tbl_classroom c ON c.id=COALESCE(i.classroom_id,a.classroom_id,asg.classroom_id) "
+                + "WHERE n.recipient_id=:account ORDER BY n.created_at DESC, n.id LIMIT :limit", params,
                 (rs, row) -> {
+                    if (row == 0) {
+                        totalHolder[0] = rs.getLong("total_count");
+                    }
                     var readAt = rs.getTimestamp("read_at");
                     UUID invitationId = rs.getObject("classroom_invitation_id", UUID.class);
                     UUID classroomId = rs.getObject("classroom_id", UUID.class);
+                    UUID announcementId = rs.getObject("announcement_id", UUID.class);
+                    UUID assignmentId = rs.getObject("assignment_id", UUID.class);
+
                     String type = rs.getString("type");
-                    String targetType = rs.getString("target_type");
-                    UUID targetId = rs.getObject("target_id", UUID.class);
-                    String actionUrl = rs.getString("link_url");
-                    if (actionUrl == null && classroomId != null) actionUrl = "/classrooms/" + classroomId;
+
+                    String targetType = invitationId != null ? "CLASS_INVITATION"
+                            : announcementId != null ? "ANNOUNCEMENT"
+                            : assignmentId != null ? "ASSIGNMENT"
+                            : "SYSTEM";
+
+                    UUID targetId = invitationId != null ? invitationId
+                            : announcementId != null ? announcementId
+                            : assignmentId;
+
+                    String actionUrl = classroomId == null
+                            ? safeInternalActionUrl(rs.getString("link_url"))
+                            : "/classrooms/" + classroomId
+                                + (announcementId != null ? "/announcements/" + announcementId
+                                : assignmentId != null ? "/assignments/" + assignmentId : "");
+
                     String title = rs.getString("title");
-                    if (title == null) title = invitationId != null ? "Lời mời tham gia " + rs.getString("classroom_name") : type;
-                    return new Notification(rs.getObject("id", UUID.class), title,
-                            rs.getTimestamp("created_at").toInstant(), readAt == null ? null : readAt.toInstant(),
-                            type, rs.getString("message"), targetType, targetId, classroomId, actionUrl);
+                    if (title == null) {
+                        title = invitationId != null
+                                ? "Invitation to join " + rs.getString("classroom_name")
+                                : type;
+                    }
+
+                    return new Notification(
+                            rs.getObject("id", UUID.class),
+                            title,
+                            rs.getTimestamp("created_at").toInstant(),
+                            readAt == null ? null : readAt.toInstant(),
+                            type,
+                            rs.getString("message"),
+                            targetType,
+                            targetId,
+                            classroomId,
+                            actionUrl );
                 });
+        long total = items.isEmpty() ? 0L : totalHolder[0];
         return new Preview<>(items, total, total > items.size());
+    }
+
+    private static String safeInternalActionUrl(String linkUrl) {
+        if (linkUrl == null) return null;
+        String trimmed = linkUrl.trim();
+        if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null;
+        return trimmed;
     }
 }

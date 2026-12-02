@@ -14,6 +14,12 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 /** SRS 4.13 Notification Center. No preferences, push or manual delete endpoints in the MVP (FR-NOT-001/007). */
 @RestController
@@ -31,6 +37,8 @@ public class NotificationController {
     public PageResponse<NotificationDtos.NotificationView> list(Authentication auth,
             @Parameter(description = "Only unread notifications") @RequestParam(defaultValue = "false") boolean unreadOnly,
             @Parameter(description = "Filter by event type") @RequestParam(required = false) NotificationType type,
+    @Operation(summary = "List the current Student or Teacher's notifications")
+    public PageResponse<NotificationDtos.InvitationNotificationView> list(Authentication auth,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return service.list(actor(auth), unreadOnly, type, pageable);
     }
@@ -41,9 +49,16 @@ public class NotificationController {
         return ApiResponse.success(service.unreadCount(actor(auth)));
     }
 
+    @GetMapping("/unread-count")
+    @Operation(summary = "Get the current Student or Teacher's unread notification count")
+    public ApiResponse<NotificationDtos.UnreadCountResponse> unreadCount(Authentication auth) {
+        return ApiResponse.success(service.unreadCount(UUID.fromString(auth.getName())));
+    }
+
     @PostMapping("/{notificationId}/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Mark one of the current account's notifications as read (idempotent)")
+    @Operation(summary = "Mark one of the current Student or Teacher's notifications as read")
     public void markRead(Authentication auth, @PathVariable UUID notificationId) {
         service.markRead(actor(auth), notificationId);
     }
@@ -61,4 +76,8 @@ public class NotificationController {
     }
 
     private static UUID actor(Authentication auth) { return UUID.fromString(auth.getName()); }
+    @Operation(summary = "Mark all unread notifications for the current Student or Teacher as read")
+    public ApiResponse<NotificationDtos.MarkAllReadResponse> markAllRead(Authentication auth) {
+        return ApiResponse.success(service.markAllRead(UUID.fromString(auth.getName())));
+    }
 }

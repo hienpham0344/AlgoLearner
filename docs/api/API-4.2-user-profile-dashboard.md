@@ -56,6 +56,7 @@ interface PublicUserProfile {
 - Privacy chỉ nhận boolean thật, không nhận null, số hoặc chuỗi. Account mục tiêu lấy từ principal, không nhận ID do client gửi.
 - joinedAt lấy accounts.created_at. Solved đếm Public Problem phân biệt có Official Submission ACCEPTED. Streak tính ngày UTC+7 theo submitted_at của submission Accepted, không gồm RUN/Class Practice/Assignment.
 - Avatar kiểm tra bytes JPEG/PNG thực tế, dung lượng và số pixel theo cấu hình, chuẩn hóa PNG trước khi lưu vào private storage. Không nhận URL/storage key từ client. Khi thay ảnh, cập nhật con trỏ tài khoản có kiểm tra cạnh tranh; lỗi upload/scan/DB giữ ảnh cũ. Xóa ảnh cũ qua hàng đợi cleanup có retry; đọc ảnh kiểm tra quyền lại mỗi lần và trả `Cache-Control: no-store`. Ảnh local cũ vẫn đọc được trong thời gian chuyển dữ liệu.
+- Khi lưu cả ảnh và thông tin trên giao diện, upload ảnh trước rồi mới PATCH hồ sơ. Upload thất bại giữ nội dung đang nhập để thử lại, không PATCH hoặc báo thành công; vùng lỗi riêng giữ vị trí ảnh và các trường ổn định.
 - Public profile chỉ có đúng năm trường đã định nghĩa. Private, Suspended đang hiệu lực, Deactivated hoặc không tồn tại cùng trả 404 PROFILE_NOT_FOUND. Đọc avatar kiểm tra lại cùng chính sách.
 
 ## Dashboard

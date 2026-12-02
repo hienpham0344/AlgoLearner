@@ -20,6 +20,7 @@ import com.algolearner.platform.notification.NotificationCommand;
 import com.algolearner.platform.notification.NotificationPublisher;
 import com.algolearner.platform.notification.NotificationTargetType;
 import com.algolearner.platform.notification.NotificationType;
+import com.algolearner.platform.notification.NotificationService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -42,6 +43,7 @@ public class CourseAdministrationService {
     private final CourseProgressService progress;
     private final AuditService audit;
     private final NotificationPublisher notifications;
+    private final NotificationService notifications;
     private final AccountRepository accounts;
     private final Clock clock;
 
@@ -202,6 +204,13 @@ public class CourseAdministrationService {
         notifications.publish(new NotificationCommand(NotificationType.PUBLIC_COURSE_REVIEW, NotificationTargetType.PUBLIC_COURSE,
                 revision.courseId(), null, title, message, "/teacher/courses/" + revision.courseId(),
                 NotificationCommand.key(NotificationType.PUBLIC_COURSE_REVIEW, revision.id(), outcome)), author.getId());
+            case APPROVED -> "Course contribution approved";
+            case CHANGES_REQUESTED -> "Changes requested for your course";
+            default -> "Course contribution rejected";
+        };
+        String message = "\"" + revision.snapshot().title() + "\"" + (reason == null ? "" : ": " + reason);
+        notifications.notifyStudent(author, "PUBLIC_COURSE_REVIEW", title, message.length() > 1000 ? message.substring(0, 1000) : message,
+                "/teacher/courses/" + revision.courseId(), null, null);
     }
 
     private AdminDetail adminDetail(CourseRow course) {

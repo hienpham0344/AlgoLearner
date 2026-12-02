@@ -2,11 +2,18 @@ package com.algolearner.platform.classroom;
 
 import com.algolearner.platform.auth.*;
 import com.algolearner.platform.common.exception.AppException;
+import com.algolearner.platform.grading.GradebookRepository;
+import com.algolearner.platform.grading.GradeSchemeRevisionRepository;
 import com.algolearner.platform.notification.NotificationRepository;
 import jakarta.persistence.EntityManager;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import java.sql.SQLException;
 import java.time.*;
 import java.util.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,6 +34,81 @@ class ClassroomServiceTest {
     private final com.algolearner.platform.practice.ClassroomPracticeRepository practices = mock(com.algolearner.platform.practice.ClassroomPracticeRepository.class);
     private final com.algolearner.platform.notification.NotificationPublisher publisher = mock(com.algolearner.platform.notification.NotificationPublisher.class);
     private final ClassroomService service = new ClassroomService(classrooms, memberships, requests, invitations, notifications, accounts, clock, pairLock, entityManager, mock(com.algolearner.platform.audit.AuditService.class), new AccountIdentityResolver(accounts), practices, publisher);
+    private final GradebookRepository gradebooks = mock(GradebookRepository.class);
+    private final GradeSchemeRevisionRepository revisions = mock(GradeSchemeRevisionRepository.class);
+    private final ClassroomService service = new ClassroomService(classrooms, memberships, requests, invitations, notifications, accounts, clock, pairLock, entityManager, mock(com.algolearner.platform.audit.AuditService.class), new AccountIdentityResolver(accounts), practices, gradebooks, revisions);
+
+    @Test
+    void ownerCanUnarchiveWithoutChangingClassroomDataOrJoinConfiguration() {
+        var owner = account(AccountRole.TEACHER);
+        var classroom = classroom(owner);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        classroom.setDescription("Retained classroom history");
+        classroom.setCodeExpiresAt(clock.instant().minusSeconds(60));
+        classroom.setCodeLocked(true);
+        classroom.setJoiningOpen(false);
+        classroom.setJoinMode(JoinMode.REQUIRE_APPROVAL);
+        when(accounts.findById(owner.getId())).thenReturn(Optional.of(owner));
+
+        service.unarchive(owner.getId(), classroom.getId());
+
+        assertThat(classroom.getStatus()).isEqualTo(ClassroomStatus.ACTIVE);
+        assertThat(classroom.getOwner()).isSameAs(owner);
+        assertThat(classroom.getName()).isEqualTo("A");
+        assertThat(classroom.getDescription()).isEqualTo("Retained classroom history");
+        assertThat(classroom.getClassCode()).isEqualTo("ABCDEFGH");
+        assertThat(classroom.getCodeExpiresAt()).isEqualTo(clock.instant().minusSeconds(60));
+        assertThat(classroom.isCodeLocked()).isTrue();
+        assertThat(classroom.isJoiningOpen()).isFalse();
+        assertThat(classroom.getJoinMode()).isEqualTo(JoinMode.REQUIRE_APPROVAL);
+        verify(entityManager).refresh(classroom, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        verifyNoInteractions(memberships, requests, invitations, notifications, practices, gradebooks, revisions);
+    }
+
+    @Test
+    void adminCanUnarchiveAndRepeatedRequestsRemainActive() {
+        var owner = account(AccountRole.TEACHER);
+        var admin = account(AccountRole.ADMIN);
+        var classroom = classroom(owner);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
+
+        service.unarchive(admin.getId(), classroom.getId());
+        service.unarchive(admin.getId(), classroom.getId());
+
+        assertThat(classroom.getStatus()).isEqualTo(ClassroomStatus.ACTIVE);
+        assertThat(classroom.getOwner()).isSameAs(owner);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountRole.class, names = {"STUDENT", "TEACHER"})
+    void nonOwnerCannotUnarchive(AccountRole role) {
+        var classroom = classroom(account(AccountRole.TEACHER));
+        var actor = account(role);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        when(accounts.findById(actor.getId())).thenReturn(Optional.of(actor));
+
+        assertThatThrownBy(() -> service.unarchive(actor.getId(), classroom.getId()))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo("FORBIDDEN_OPERATION");
+        assertThat(classroom.getStatus()).isEqualTo(ClassroomStatus.ARCHIVED);
+        verifyNoInteractions(memberships, requests, invitations, notifications);
+    }
+
+    @Test
+    void inactiveOwnerCannotUnarchive() {
+        var owner = account(AccountRole.TEACHER);
+        var classroom = classroom(owner);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        owner.setStatus(AccountStatus.SUSPENDED);
+        when(accounts.findById(owner.getId())).thenReturn(Optional.of(owner));
+
+        assertThatThrownBy(() -> service.unarchive(owner.getId(), classroom.getId()))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo("FORBIDDEN_OPERATION");
+        assertThat(classroom.getStatus()).isEqualTo(ClassroomStatus.ARCHIVED);
+        verifyNoInteractions(entityManager);
+    }
 
     @Test
     void invitationCreatesNotificationForInvitedStudent() {
@@ -186,10 +268,13 @@ class ClassroomServiceTest {
     @Test
     void teacherCreatesPrivateActiveClassWithGeneratedCode() {
         var teacher = account(AccountRole.TEACHER); when(accounts.findById(teacher.getId())).thenReturn(Optional.of(teacher));
-        when(classrooms.existsByClassCode(any())).thenReturn(false); when(classrooms.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(classrooms.existsByClassCode(any())).thenReturn(false); when(classrooms.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
         var result = service.create(teacher.getId(), new ClassroomDtos.Create(" Algorithms ", "desc", JoinMode.AUTO_JOIN, null, null));
         assertThat(result.name()).isEqualTo("Algorithms"); assertThat(result.status()).isEqualTo("ACTIVE");
         assertThat(result.ownerId()).isEqualTo(teacher.getId()); assertThat(result.classCode()).hasSize(8);
+        verify(gradebooks).save(argThat(gradebook -> gradebook.getClassroomId().equals(result.id())
+                && !gradebook.isShowOverall() && gradebook.getActiveSchemeRevisionId() == null
+                && gradebook.getVersion() == 0));
     }
 
     @Test
@@ -239,6 +324,38 @@ class ClassroomServiceTest {
         when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom)); when(classrooms.existsByClassCode(any())).thenReturn(false);
         var updated = service.regenerateCode(teacher.getId(), classroom.getId());
         assertThat(updated.classCode()).hasSize(8).isNotEqualTo("ABCDEFGH"); verifyNoInteractions(memberships);
+    }
+
+    @Test
+    void deleteRejectsClassWithGradebookRevisionsBeforeDeleting() {
+        var teacher = account(AccountRole.TEACHER);
+        var classroom = classroom(teacher);
+        when(accounts.findById(teacher.getId())).thenReturn(Optional.of(teacher));
+        when(revisions.existsForClassroom(classroom.getId())).thenReturn(true);
+
+        assertThatThrownBy(() -> service.delete(teacher.getId(), classroom.getId()))
+                .isInstanceOfSatisfying(AppException.class, exception -> {
+                    assertThat(exception.getHttpStatus().value()).isEqualTo(409);
+                    assertThat(exception.getErrorCode()).isEqualTo("CLASS_HAS_RETAINED_DATA");
+                });
+        verify(classrooms, never()).delete(any());
+    }
+
+    @Test
+    void deleteMapsConcurrentRevisionForeignKeyViolationToConflict() {
+        var teacher = account(AccountRole.TEACHER);
+        var classroom = classroom(teacher);
+        when(accounts.findById(teacher.getId())).thenReturn(Optional.of(teacher));
+        var violation = new ConstraintViolationException("revision FK", new SQLException("FK violation", "23503"),
+                "tbl_grade_scheme_revision_gradebook_id_fkey");
+        doThrow(new DataIntegrityViolationException("delete failed", violation)).when(classrooms).flush();
+
+        assertThatThrownBy(() -> service.delete(teacher.getId(), classroom.getId()))
+                .isInstanceOfSatisfying(AppException.class, exception -> {
+                    assertThat(exception.getHttpStatus().value()).isEqualTo(409);
+                    assertThat(exception.getErrorCode()).isEqualTo("CLASS_HAS_RETAINED_DATA");
+                });
+        verify(classrooms).delete(classroom);
     }
 
     @Test
@@ -357,6 +474,60 @@ class ClassroomServiceTest {
         when(memberships.findByClassroomIdAndStudentId(classroom.getId(), student.getId())).thenReturn(Optional.empty());
         assertThat(service.join(student.getId(), new ClassroomDtos.JoinByCode("ABCDEFGH")).outcome()).isEqualTo("JOINED");
         verify(memberships).save(any(ClassroomMembershipEntity.class));
+    }
+
+    @Test
+    void ownerCanRejectPendingJoinRequestWithoutCreatingMembership() {
+        var owner = account(AccountRole.TEACHER);
+        var student = account(AccountRole.STUDENT);
+        var classroom = classroom(owner);
+        var request = new ClassroomJoinRequestEntity();
+        request.setId(UUID.randomUUID());
+        request.setClassroom(classroom);
+        request.setStudent(student);
+        request.setStatus(JoinRequestStatus.PENDING_APPROVAL);
+        when(accounts.findById(owner.getId())).thenReturn(Optional.of(owner));
+        when(requests.findById(request.getId())).thenReturn(Optional.of(request));
+
+        service.reject(owner.getId(), classroom.getId(), request.getId());
+
+        assertThat(request.getStatus()).isEqualTo(JoinRequestStatus.REJECTED);
+        verify(pairLock).lock(classroom.getId(), student.getId());
+        verifyNoInteractions(memberships);
+    }
+
+    @Test
+    void nonOwnerCannotRejectJoinRequest() {
+        var owner = account(AccountRole.TEACHER);
+        var intruder = account(AccountRole.TEACHER);
+        var classroom = classroom(owner);
+        when(accounts.findById(intruder.getId())).thenReturn(Optional.of(intruder));
+
+        assertThatThrownBy(() -> service.reject(intruder.getId(), classroom.getId(), UUID.randomUUID()))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getHttpStatus().value())
+                .isEqualTo(403);
+        verifyNoInteractions(requests, memberships);
+    }
+
+    @Test
+    void rejectingNonPendingJoinRequestThrowsNotFound() {
+        var owner = account(AccountRole.TEACHER);
+        var student = account(AccountRole.STUDENT);
+        var classroom = classroom(owner);
+        var request = new ClassroomJoinRequestEntity();
+        request.setId(UUID.randomUUID());
+        request.setClassroom(classroom);
+        request.setStudent(student);
+        request.setStatus(JoinRequestStatus.APPROVED);
+        when(accounts.findById(owner.getId())).thenReturn(Optional.of(owner));
+        when(requests.findById(request.getId())).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.reject(owner.getId(), classroom.getId(), request.getId()))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode())
+                .isEqualTo("JOIN_REQUEST_NOT_FOUND");
+        verifyNoInteractions(memberships);
     }
 
     private AccountEntity account(AccountRole role) { var a = new AccountEntity(); a.setId(UUID.randomUUID()); a.setRole(role); a.setStatus(AccountStatus.ACTIVE); a.setUsername(UUID.randomUUID().toString()); a.setEmail(UUID.randomUUID()+"@example.test"); return a; }

@@ -36,9 +36,9 @@ test('Admin can suspend an account through the backend contract', async ({ page 
   });
   await login(page, 'admin@example.test');
   await page.goto(`${base}/admin/accounts`);
-  await page.getByLabel('Lý do đình chỉ').fill('Policy violation');
-  await page.getByRole('button', { name: 'Đình chỉ' }).click();
-  await expect(page.getByText('Lý do đình chỉ: Policy violation')).toBeVisible();
+  await page.getByLabel('Suspension reason').fill('Policy violation');
+  await page.getByRole('button', { name: 'Suspend', exact: true }).click();
+  await expect(page.getByText('Suspension reason: Policy violation')).toBeVisible();
 });
 
 test('Student revokes another login session from Security', async ({ page }) => {
@@ -61,9 +61,9 @@ test('Student revokes another login session from Security', async ({ page }) => 
   await page.goto(`${base}/profile`);
   await page.getByRole('tab', { name: 'Security' }).click();
   await expect(page.getByText('Other browser')).toBeVisible();
-  await page.getByRole('button', { name: 'Đăng xuất thiết bị này' }).click();
+  await page.getByRole('button', { name: 'Sign out this device' }).click();
   await expect(page.getByText('Other browser')).toHaveCount(0);
-  await expect(page.getByText('Thiết bị hiện tại')).toBeVisible();
+  await expect(page.getByText('Current device')).toBeVisible();
 });
 
 test('Teacher revokes a listed invitation without entering a UUID', async ({ page }) => {
@@ -79,18 +79,63 @@ test('Teacher revokes a listed invitation without entering a UUID', async ({ pag
     if (path.endsWith('/members') || path.endsWith('/join-requests')) return route.fulfill({ json: success(pageData([])) });
     if (path.endsWith('/invitations') && route.request().method() === 'GET') return route.fulfill({ json: success(pageData([{
       id: 'invite-1', classroomId: 'class-1', classroomName: 'Algorithms', studentId: 'student-1',
-      studentEmail: 'student@example.test', status: revoked ? 'REVOKED' : 'PENDING', expiresAt: '2026-12-01T00:00:00Z', createdAt: timestamp,
+      studentEmail: 'student@example.test', status: revoked ? 'REVOKED' : 'PENDING', expiresAt: '2099-12-01T00:00:00Z', createdAt: timestamp,
     }])) });
     if (path.endsWith('/invitations/invite-1/revoke')) { revoked = true; return route.fulfill({ status: 204 }); }
     return route.fulfill({ status: 404 });
   });
   await login(page, 'teacher@example.test');
   await page.goto(`${base}/teacher/classrooms/class-1`);
-  await page.getByRole('tab', { name: /members/i }).click();
-  await expect(page.getByText('student@example.test · PENDING')).toBeVisible();
-  await page.getByRole('button', { name: 'Thu hồi' }).click();
-  await expect(page.getByText('student@example.test · REVOKED')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: /members/i }).click();
+  await page.getByRole('tab', { name: /^Invitations/ }).click();
+  const invitation = page.getByRole('list', { name: 'Class invitations' }).getByRole('listitem').filter({ hasText: 'student@example.test' });
+  await expect(invitation).toContainText('PENDING');
+  await page.getByRole('button', { name: 'Revoke invitation for student@example.test' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke invitation', exact: true }).click();
+  await expect(invitation).toContainText('REVOKED');
 });
+
+for (const isPublic of [true, false]) {
+  test(`Teacher opens a member profile (${isPublic ? 'public' : 'private'})`, async ({ page }) => {
+    await installBackendFixture(page);
+    const username = 'student+profile@example.test';
+    const profilePath = `/u/${encodeURIComponent(username)}`;
+    const classroom = { id: 'class-1', name: 'Algorithms', description: '', status: 'ACTIVE',
+      classCode: 'ABCD1234', codeExpiresAt: null, codeLocked: false, joiningOpen: true,
+      joinMode: 'AUTO_JOIN', ownerId: 'test-teacher', createdAt: timestamp, updatedAt: timestamp };
+    await page.route('**/api/v1/classrooms**', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/v1/classrooms') return route.fulfill({ json: success(pageData([classroom])) });
+      if (path === '/api/v1/classrooms/class-1') return route.fulfill({ json: success(classroom) });
+      if (path.endsWith('/members')) return route.fulfill({ json: success(pageData([{
+        studentId: 'student-1', username, email: 'student@example.test', status: 'ACTIVE', joinedAt: timestamp,
+      }])) });
+      return route.fulfill({ json: success(pageData([])) });
+    });
+    await page.route(`**/api/v1/users/${encodeURIComponent(username)}/profile`, route => {
+      expect(new URL(route.request().url()).pathname).toBe(`/api/v1/users/${encodeURIComponent(username)}/profile`);
+      return isPublic
+        ? route.fulfill({ json: success({ username, avatarUrl: null, shortBio: 'Classroom learner',
+          solved: 3, streak: { currentStreak: 1, highestStreak: 2 } }) })
+        : route.fulfill({ status: 404, json: { message: 'Profile unavailable' } });
+    });
+    await login(page, 'teacher@example.test');
+    await page.goto(`${base}/teacher/classrooms/class-1`);
+    await page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: /members/i }).click();
+    const nameLink = page.getByRole('link', { name: username, exact: true });
+    const viewLink = page.getByRole('link', { name: `View profile of ${username}`, exact: true });
+    await expect(nameLink).toHaveAttribute('href', profilePath);
+    await expect(viewLink).toHaveAttribute('href', profilePath);
+    if (isPublic) {
+      await nameLink.focus();
+      await page.keyboard.press('Enter');
+    } else {
+      await viewLink.click();
+    }
+    await expect(page).toHaveURL(`${base}${profilePath}`);
+    await expect(page.getByRole('heading', { name: isPublic ? username : 'Profile unavailable.', exact: true })).toBeVisible();
+  });
+}
 
 test('Student accepts a notification and reaches the classroom', async ({ page }) => {
   await installBackendFixture(page);
@@ -117,6 +162,6 @@ test('Student accepts a notification and reaches the classroom', async ({ page }
   await login(page, 'student@example.test');
   await page.goto(`${base}/student/classrooms`);
   await expect(page.getByText('Algorithms', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Chấp nhận' }).click();
+  await page.getByRole('button', { name: 'Accept' }).click();
   await expect(page).toHaveURL(/\/student\/classrooms\/class-1$/);
 });

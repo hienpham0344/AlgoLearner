@@ -285,4 +285,19 @@ public final class AssignmentDtos {
             Instant createdAt,
             Instant updatedAt
     ) { }
+
+    public record ReviewQueueItemView(
+            UUID attemptId,
+            UUID classroomId,
+            String classroomName,
+            UUID assignmentId,
+            String assignmentTitle,
+            UUID studentId,
+            String studentName,
+            String studentUsername,
+            int attemptNumber,
+            Instant submittedAt,
+            @com.fasterxml.jackson.annotation.JsonProperty("isLate") boolean isLate,
+            int pendingEssayCount
+    ) { }
 }

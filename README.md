@@ -127,7 +127,7 @@ Mock API chỉ hoạt động trong Vite development khi backend từ chối k�
 
 Sau khi đăng nhập tài khoản demo, mở `/dashboard` để xem Dashboard Student với dữ liệu mẫu được gắn nhãn. Các phần dữ liệu thật còn thiếu API được ghi tại [`docs/student-dashboard-integration.md`](docs/student-dashboard-integration.md).
 
-Trong cùng chế độ `dev:auth-demo`, chọn **My profile** trên Dashboard hoặc mở thẳng `http://localhost:3000/profile`. Có thể sửa tên/bio, tải avatar PNG/JPEG, bật hồ sơ công khai rồi xem `/u/learner`. Để thử Dashboard Teacher/Admin không cần backend, đăng xuất rồi đăng nhập lần lượt bằng `teacher@example.test` hoặc `admin@example.test` (cũng chấp nhận username `teacher`/`admin`), đều dùng mật khẩu `DemoPass123!`. Teacher có thêm `/profile` và `/u/teacher`; Admin chỉ có dashboard quản trị. Tất cả số liệu của chế độ này là dữ liệu mẫu; khởi động lại dev server sẽ đặt lại hồ sơ và avatar.
+Trong cùng chế độ `dev:auth-demo`, mở menu tài khoản trên Dashboard rồi bấm username để xem hồ sơ, hoặc mở thẳng `http://localhost:3000/profile`. **Profile settings** và **Account security** mở lần lượt tab Profile và Security trong cùng trang hồ sơ. Có thể sửa tên/bio, tải avatar PNG/JPEG, bật hồ sơ công khai rồi xem `/u/learner`. Để thử Dashboard Teacher/Admin không cần backend, đăng xuất rồi đăng nhập lần lượt bằng `teacher@example.test` hoặc `admin@example.test` (cũng chấp nhận username `teacher`/`admin`), đều dùng mật khẩu `DemoPass123!`. Teacher có thêm `/profile` và `/u/teacher`; Admin chỉ có dashboard quản trị. Tất cả số liệu của chế độ này là dữ liệu mẫu; khởi động lại dev server sẽ đặt lại hồ sơ và avatar.
 
 Để dùng 4.1/4.2/4.3 thật, cấu hình Supabase trong `backend/.env`, chạy `bash backend/scripts/run-local-email.sh`, rồi `npm run dev` trong `frontend`. Đăng ký/đăng nhập bằng tài khoản thật; tài khoản, hồ sơ và lớp học lưu trong Supabase. Backend không có chế độ H2 hoặc tài khoản mẫu trong luồng chạy ứng dụng.
 
@@ -136,6 +136,8 @@ Trong cùng chế độ `dev:auth-demo`, chọn **My profile** trên Dashboard h
 Các trang `/teacher/classrooms`, `/student/classrooms`, `/admin/classrooms` và trang chi tiết lấy dữ liệu/thao tác từ backend. Mọi alias Vite đều thử backend trước; chỉ kết nối bị từ chối khi backend dừng mới chuyển sang mock frontend, có banner thông báo và dữ liệu lớp học mẫu trong `sessionStorage`. HTTP 401/403/404/5xx không kích hoạt mock. Backend bật lại sẽ kết thúc phiên mẫu và yêu cầu đăng nhập thật. Production không đóng gói cơ chế mock của Vite.
 
 Backend 4.3 có API liệt kê lời mời đã gửi và thông báo lời mời của Student. Student có thể chấp nhận hoặc từ chối trực tiếp tại `/student/classrooms#invitations`; Teacher thu hồi từ danh sách lời mời trong lớp. Lời mời hết hạn hoặc bị thu hồi vẫn giữ trạng thái để đối chiếu. Chuyển quyền sở hữu hiện yêu cầu Admin nhập UUID Teacher. Các số liệu mẫu trong prototype không xuất hiện ở chế độ API.
+
+Nút chuông trong workspace Student/Teacher mở bảng thông báo thả xuống ngay trên trang hiện tại. Bấm ra ngoài hoặc nhấn Escape để đóng; chọn `View all notifications` để mở trang thông báo đầy đủ.
 
 Kiểm thử giao diện 4.2/4.3 bằng Chrome: từ `frontend`, chạy `npm run test:e2e` hoặc `npm run test:e2e:coverage` để xem độ bao phủ hàm của mã frontend được nạp. Bộ test tự chạy Vite ở cổng 3100/3101; có thể đặt `PLAYWRIGHT_CHROME_PATH` nếu Chrome không ở `/usr/bin/google-chrome`. Mặc định các phản hồi API trong Playwright được giả lập.
 

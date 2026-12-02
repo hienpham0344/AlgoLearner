@@ -350,8 +350,7 @@ class QuizIntegrationTest extends PostgresIntegrationTest {
         assertThatThrownBy(() -> classrooms.delete(teacher.getId(), classroom.id()))
                 .isInstanceOfSatisfying(AppException.class, error -> assertThat(error.getErrorCode()).isEqualTo("CLASS_HAS_RETAINED_DATA"));
 
-        // The quiz API has no delete route. Remove the draft fixture to exercise ClassroomService.
-        assertThat(jdbc.update("delete from tbl_quiz where id=?", quiz.id())).isEqualTo(1);
+        quizzes.delete(teacher.getId(), classroom.id(), quiz.id());
         classrooms.delete(teacher.getId(), classroom.id());
         assertThat(jdbc.queryForObject("select count(*) from tbl_classroom where id=?", Integer.class, classroom.id())).isZero();
     }
@@ -373,7 +372,7 @@ class QuizIntegrationTest extends PostgresIntegrationTest {
 
         mvc.perform(post(collection).with(member).contentType("application/json").content(body)).andExpect(status().isForbidden());
         mvc.perform(put(item).with(member).contentType("application/json").content(body)).andExpect(status().isForbidden());
-        mvc.perform(delete(item).with(member)).andExpect(status().isMethodNotAllowed());
+        mvc.perform(delete(item).with(member)).andExpect(status().isForbidden());
         mvc.perform(post(item + "/publish").with(member)).andExpect(status().isForbidden());
         mvc.perform(post(item + "/publish-grades").with(member)).andExpect(status().isForbidden());
         quizzes.publish(teacher.getId(), classroom.id(), quiz.id());
@@ -405,6 +404,22 @@ class QuizIntegrationTest extends PostgresIntegrationTest {
         assertThat(mapper.readTree(replay).at("/data/submittedAt")).isEqualTo(mapper.readTree(first).at("/data/submittedAt"));
         mvc.perform(post(attempts).with(member)).andExpect(status().isConflict());
         assertThat(jdbc.queryForObject("select count(*) from tbl_quiz_attempt where quiz_id=?", Integer.class, quiz.id())).isEqualTo(1);
+
+        String snapshot = jdbc.queryForObject("select snapshot_json::text from tbl_quiz_attempt where id=?", String.class, attempt.id());
+        String publish = "/api/v1/classrooms/" + classroom.id() + "/quizzes/" + quiz.id() + "/publish";
+        mvc.perform(post(publish).with(member)).andExpect(status().isForbidden());
+        var owner = new UsernamePasswordAuthenticationToken(teacher.getId().toString(), "unused",
+                List.of(new SimpleGrantedAuthority("ROLE_TEACHER")));
+        mvc.perform(post(publish).with(authentication(owner))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PUBLISHED"));
+        assertThat(jdbc.queryForObject("select snapshot_json::text from tbl_quiz_attempt where id=?", String.class, attempt.id())).isEqualTo(snapshot);
+        var preserved = quizzes.resume(student.getId(), classroom.id(), quiz.id(), attempt.id());
+        assertThat(preserved.status()).isEqualTo("SUBMITTED");
+        assertThat(preserved.submittedAt()).isEqualTo(Instant.parse(mapper.readTree(first).at("/data/submittedAt").asText()));
+        assertThat(preserved.cutoffAt()).isEqualTo(attempt.cutoffAt());
+        assertThat(preserved.score()).isEqualByComparingTo(mapper.readTree(first).at("/data/score").decimalValue());
+        mvc.perform(post(attempts).with(member)).andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("select count(*) from tbl_quiz_attempt where quiz_id=?", Integer.class, quiz.id())).isEqualTo(2);
     }
 
     @Test

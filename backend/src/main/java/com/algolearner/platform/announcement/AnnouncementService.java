@@ -3,6 +3,7 @@ package com.algolearner.platform.announcement;
 import com.algolearner.platform.auth.AccountRepository;
 import com.algolearner.platform.classroom.ClassroomEntity;
 import com.algolearner.platform.classroom.ClassroomMembershipRepository;
+import com.algolearner.platform.classroom.ClassroomMembershipEntity;
 import com.algolearner.platform.classroom.ClassroomRepository;
 import com.algolearner.platform.classroom.MembershipStatus;
 import com.algolearner.platform.common.dto.PageResponse;
@@ -67,7 +68,7 @@ public class AnnouncementService {
                 .pinnedAt(null)
                 .build();
 
-        var saved = announcements.save(announcement);
+        var saved = announcements.saveAndFlush(announcement);
 
         // FR-ANN-003 / FR-NOT-002 AC-06: notify the Class's active Students only.
         var recipients = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE).stream()
@@ -76,6 +77,11 @@ public class AnnouncementService {
                 saved.getId(), classroomId, saved.getTitle(), classroom.getName(),
                 "/classrooms/" + classroomId + "/announcements/" + saved.getId(),
                 NotificationCommand.key(NotificationType.ANNOUNCEMENT, saved.getId())), recipients);
+        // In-app Notification for all active students in the classroom (FR-ANN-003)
+        var activeMembers = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE);
+        notifications.notifyStudents(activeMembers.stream().map(ClassroomMembershipEntity::getStudent).toList(),
+                "ANNOUNCEMENT", saved.getTitle(), saved.getTitle(),
+                "/classrooms/" + classroomId + "/announcements/" + saved.getId(), saved.getId(), null);
 
         return toView(saved);
     }

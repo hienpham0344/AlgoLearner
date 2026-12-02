@@ -38,6 +38,9 @@ public class ClassroomController {
     public ApiResponse<View> update(Authentication auth, @PathVariable UUID classroomId, @Valid @RequestBody Update input) { return ApiResponse.success(service.update(actor(auth), classroomId, input)); }
     @PostMapping("/{classroomId}/archive") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void archive(Authentication auth, @PathVariable UUID classroomId) { service.archive(actor(auth), classroomId); }
+    @PostMapping("/{classroomId}/unarchive") @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Restore an archived classroom to active status")
+    public void unarchive(Authentication auth, @PathVariable UUID classroomId) { service.unarchive(actor(auth), classroomId); }
     @DeleteMapping("/{classroomId}") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(Authentication auth, @PathVariable UUID classroomId) { service.delete(actor(auth), classroomId); }
     @PatchMapping("/{classroomId}/join-configuration")
@@ -64,6 +67,8 @@ public class ClassroomController {
     }
     @PostMapping("/{classroomId}/join-requests/{requestId}/approve") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void approve(Authentication auth, @PathVariable UUID classroomId, @PathVariable UUID requestId) { service.approve(actor(auth), classroomId, requestId); }
+    @PostMapping("/{classroomId}/join-requests/{requestId}/reject") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reject(Authentication auth, @PathVariable UUID classroomId, @PathVariable UUID requestId) { service.reject(actor(auth), classroomId, requestId); }
     @PostMapping("/{classroomId}/invitations") @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<UUID> invite(Authentication auth, @PathVariable UUID classroomId, @Valid @RequestBody Invite input) { return ApiResponse.success(service.invite(actor(auth), classroomId, input)); }
     @GetMapping("/{classroomId}/invitations")

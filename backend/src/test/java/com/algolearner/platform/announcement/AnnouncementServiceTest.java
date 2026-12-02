@@ -116,7 +116,7 @@ class AnnouncementServiceTest {
     @Test
     void createAnnouncement_Success_DispatchesNotificationToActiveStudents() {
         when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
-        when(announcements.save(any(AnnouncementEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(announcements.saveAndFlush(any(AnnouncementEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         var membership = new ClassroomMembershipEntity();
         membership.setId(UUID.randomUUID());
@@ -124,8 +124,11 @@ class AnnouncementServiceTest {
         membership.setStudent(student);
         membership.setStatus(MembershipStatus.ACTIVE);
 
+        var secondStudent = new AccountEntity(); secondStudent.setId(UUID.randomUUID());
+        var secondMember = new ClassroomMembershipEntity(); secondMember.setStudent(secondStudent);
+        secondMember.setStatus(MembershipStatus.ACTIVE);
         when(memberships.findByClassroomIdAndStatus(classroom.getId(), MembershipStatus.ACTIVE))
-                .thenReturn(List.of(membership));
+                .thenReturn(List.of(membership, secondMember));
 
         var request = new AnnouncementDtos.CreateRequest("Final Exam Info", "The exam starts next Monday.");
         var response = service.create(teacher.getId(), classroom.getId(), request);
@@ -144,6 +147,18 @@ class AnnouncementServiceTest {
         assertThat(command.getValue().title()).contains("Final Exam Info");
         assertThat(command.getValue().linkUrl()).startsWith("/classrooms/" + classroom.getId() + "/announcements/");
         assertThat(command.getValue().dedupKey()).isEqualTo("ANNOUNCEMENT:" + command.getValue().targetId());
+        var order = inOrder(announcements, notifications);
+        order.verify(announcements).saveAndFlush(any(AnnouncementEntity.class));
+        order.verify(notifications).notifyStudents(
+                eq(List.of(student, secondStudent)),
+                eq("ANNOUNCEMENT"),
+                eq("Final Exam Info"),
+                eq("Final Exam Info"),
+                contains("/classrooms/" + classroom.getId() + "/announcements/"),
+                eq(response.id()),
+                isNull()
+        );
+        verifyNoMoreInteractions(notifications);
     }
 
     @Test
@@ -157,6 +172,8 @@ class AnnouncementServiceTest {
 
         verify(announcements, never()).save(any());
         verifyNoInteractions(notifications);
+        verify(announcements, never()).saveAndFlush(any());
+        verify(notifications, never()).notifyStudents(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -258,6 +275,7 @@ class AnnouncementServiceTest {
                 .isPinned(false)
                 .build();
         when(announcements.save(any(AnnouncementEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(announcements.saveAndFlush(any(AnnouncementEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(announcements.findByIdAndClassroomId(announcement.getId(), classroom.getId())).thenReturn(Optional.of(announcement));
         when(memberships.findByClassroomIdAndStatus(classroom.getId(), MembershipStatus.ACTIVE)).thenReturn(List.of());
 

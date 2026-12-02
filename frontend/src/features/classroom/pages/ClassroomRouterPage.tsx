@@ -1,16 +1,17 @@
 import React from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { classroomHref, normalizeClassroomSearch, resolveClassroomSection } from '../navigation/classroomNavigation';
 
 /**
- * Smart router for generic /classrooms and /classrooms/:id entrypoints.
+ * Smart router for generic /classrooms, /classrooms/:id, and /classrooms/:id/announcements/:announcementId entrypoints.
  * Resolves destination role-specific workspace based on:
  * 1. Optional dev / demo query parameter (?role=admin|teacher|student)
  * 2. Authenticated user's role (user.role from AuthContext)
  * 3. Default fallback: 'teacher'
  */
 export const ClassroomRouterPage: React.FC = () => {
-  const { id } = useParams<{ id?: string }>();
+  const { id, announcementId } = useParams<{ id?: string; announcementId?: string }>();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
 
@@ -20,17 +21,19 @@ export const ClassroomRouterPage: React.FC = () => {
       ? queryRole
       : user?.role || 'TEACHER';
 
-  let rolePrefix = 'teacher';
-  if (effectiveRole === 'ADMIN') {
-    rolePrefix = 'admin';
-  } else if (effectiveRole === 'STUDENT') {
-    rolePrefix = 'student';
+  const nextParams = new URLSearchParams(searchParams);
+  nextParams.delete('role');
+  if (announcementId) {
+    nextParams.set('tab', 'announcements');
+    nextParams.set('announcementId', announcementId);
   }
-
-  // Preserve any remaining query parameters except ?role if desired, or forward search string
+  const pathname = `/${effectiveRole.toLowerCase()}/classrooms`;
+  const section = resolveClassroomSection({ pathname, search: nextParams, role: effectiveRole });
+  const params = normalizeClassroomSearch({ pathname, search: nextParams, role: effectiveRole, section });
+  const query = params.toString();
   const destination = id
-    ? `/${rolePrefix}/classrooms/${id}`
-    : `/${rolePrefix}/classrooms`;
+    ? classroomHref({ role: effectiveRole, classId: id, section, search: params })
+    : `${pathname}${query ? `?${query}` : ''}`;
 
   return <Navigate to={destination} replace />;
 };

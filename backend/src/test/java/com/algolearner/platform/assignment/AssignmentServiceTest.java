@@ -293,16 +293,40 @@ class AssignmentServiceTest {
                 .build();
         q.getOptions().add(opt);
 
-        when(questions.findByAssignmentIdOrderByDisplayOrderAsc(assignment.getId())).thenReturn(List.of(q));
-        when(options.findByQuestionIdOrderByDisplayOrderAsc(q.getId())).thenReturn(List.of(opt));
-        when(questions.save(any(AssignmentQuestionEntity.class))).thenAnswer(i -> i.getArgument(0));
+        var second = AssignmentQuestionEntity.builder().id(UUID.randomUUID()).assignment(assignment)
+                .questionType(QuestionType.SINGLE_CHOICE).title("Q2").prompt("Prompt 2").points(BigDecimal.ONE).build();
+        var secondOption = AssignmentQuestionOptionEntity.builder().id(UUID.randomUUID()).question(second)
+                .content("Option B").displayOrder(1).build();
+        when(questions.findByAssignmentIdOrderByDisplayOrderAsc(assignment.getId())).thenReturn(List.of(q, second));
+        when(options.findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(List.of(q.getId(), second.getId())))
+                .thenReturn(List.of(opt, secondOption));
 
         var cloned = service.cloneAssignment(teacher.getId(), classroom.getId(), assignment.getId(), targetClassroom.getId());
 
         assertThat(cloned).isNotNull();
         assertThat(cloned.classroomId()).isEqualTo(targetClassroom.getId());
-        verify(questions).save(argThat(sq -> sq.getTitle().equals("Q1")));
-        verify(options).save(argThat(o -> o.getContent().equals("Option A")));
+        verify(options).findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(List.of(q.getId(), second.getId()));
+        verify(questions).saveAll(argThat(copies -> {
+            var copied = new ArrayList<AssignmentQuestionEntity>(); copies.forEach(copied::add);
+            assertThat(copied).extracting(AssignmentQuestionEntity::getTitle).containsExactly("Q1", "Q2");
+            assertThat(copied).allSatisfy(copy -> {
+                assertThat(copy.getId()).isNotIn(q.getId(), second.getId());
+                assertThat(copy.getAssignment().getId()).isEqualTo(cloned.id());
+            });
+            return true;
+        }));
+        verify(options).saveAll(argThat(copies -> {
+            var copied = new ArrayList<AssignmentQuestionOptionEntity>(); copies.forEach(copied::add);
+            assertThat(copied).extracting(AssignmentQuestionOptionEntity::getContent).containsExactly("Option A", "Option B");
+            assertThat(copied).extracting(o -> o.getQuestion().getTitle()).containsExactly("Q1", "Q2");
+            assertThat(copied.get(0).isCorrect()).isTrue();
+            assertThat(copied.get(1).getDisplayOrder()).isEqualTo(1);
+            assertThat(copied).extracting(AssignmentQuestionOptionEntity::getId).doesNotContain(opt.getId(), secondOption.getId());
+            return true;
+        }));
+        verify(questions, never()).save(any());
+        verify(options, never()).save(any());
+        verify(options, never()).findByQuestionIdOrderByDisplayOrderAsc(any());
     }
 
     @Test
@@ -699,6 +723,8 @@ class AssignmentServiceTest {
 
     @Test
     void cloneAssignment_AcquiresWritableLocksInSortedOrderBeforeOwnerChecks() {
+        var entityManager = mock(jakarta.persistence.EntityManager.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "entityManager", entityManager);
         var classroomService = mock(com.algolearner.platform.classroom.ClassroomService.class);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "classroomService", classroomService);
 
@@ -732,12 +758,194 @@ class AssignmentServiceTest {
 
         service.cloneAssignment(teacher.getId(), highId, src.getId(), lowId);
 
-        var order = inOrder(classroomService, classrooms, assignments);
+        var order = inOrder(classroomService, classrooms, assignments, entityManager);
         order.verify(classroomService).lockWritable(lowId);
         order.verify(classroomService).lockWritable(highId);
         order.verify(classrooms).findById(highId);
         order.verify(classrooms).findById(lowId);
         order.verify(assignments).findForUpdate(src.getId(), highId);
+        order.verify(entityManager).refresh(src, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        verify(questions, never()).saveAll(any());
+        verifyNoInteractions(options);
+    }
+
+    @Test
+    void studentListBatchesStartedAssignmentsAndPreservesPublishedScoringAndAllowance() {
+        allowStudent();
+        var participation = mock(AssignmentParticipationPolicy.class);
+        var evaluations = mock(AssignmentEvaluationHistory.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "participation", participation);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "evaluations", evaluations);
+        assignment.setScoringPolicy(ScoringPolicy.LATEST);
+        var highest = AssignmentEntity.builder().id(UUID.randomUUID()).classroom(classroom)
+                .title("Highest").status(AssignmentStatus.PUBLISHED).maxAttempts(4)
+                .scoringPolicy(ScoringPolicy.HIGHEST).build();
+        var hidden = AssignmentEntity.builder().id(UUID.randomUUID()).classroom(classroom)
+                .title("Future").status(AssignmentStatus.SCHEDULED).startTime(clock.instant().plusSeconds(60))
+                .description("Secret").maxAttempts(2).build();
+        when(assignments.findByClassroomIdAndStatusInOrderByCreatedAtDesc(eq(classroom.getId()), anyList()))
+                .thenReturn(List.of(assignment, highest, hidden));
+        var latestNew = scoredAttempt(assignment, 2, 3, 10);
+        var latestOld = scoredAttempt(assignment, 1, 9, 10);
+        var highestNew = scoredAttempt(highest, 3, 8, 20);
+        var highestOld = scoredAttempt(highest, 2, 6, 10);
+        var incomplete = scoredAttempt(highest, 4, 10, 10);
+        var inProgress = scoredAttempt(highest, 5, 10, 10);
+        inProgress.setStatus(AttemptStatus.IN_PROGRESS);
+        inProgress.setSubmittedAt(null);
+        var timedOut = scoredAttempt(highest, 6, 10, 10);
+        timedOut.setStatus(AttemptStatus.TIMED_OUT);
+        var history = List.of(latestNew, latestOld, timedOut, inProgress, incomplete, highestNew, highestOld);
+        var startedIds = List.of(assignment.getId(), highest.getId());
+        when(attempts.findByAssignmentIdInAndStudentIdOrderByAttemptNumberDesc(startedIds, student.getId()))
+                .thenReturn(history);
+        when(participation.allowances(startedIds, student.getId())).thenReturn(Map.of(
+                assignment.getId(), new AssignmentParticipationPolicy.Allowance(2, 3, Instant.EPOCH)));
+        var published = new HashMap<UUID, AssignmentEvaluationHistory.Evaluation>();
+        for (var attempt : history) {
+            published.put(attempt.getPublishedEvaluationId(), new AssignmentEvaluationHistory.Evaluation(
+                    attempt.getPublishedEvaluationId(), "AUTO", null, null, null, attempt.getFinalScore(),
+                    attempt != incomplete, null, "[]"));
+            // Working grades must never replace the published generation.
+            attempt.setFinalScore(BigDecimal.valueOf(999));
+        }
+        when(evaluations.publishedBatch(any())).thenReturn(published);
+
+        var views = service.list(student.getId(), classroom.getId());
+
+        assertThat(views.get(0).myBestScore()).isEqualByComparingTo("3");
+        assertThat(views.get(0).myRemainingAttempts()).isEqualTo(4);
+        assertThat(views.get(1).myBestScore()).isEqualByComparingTo("6");
+        assertThat(views.get(1).myRemainingAttempts()).isZero();
+        assertThat(views.get(2).type()).isNull();
+        assertThat(views.get(2).deadline()).isNull();
+        assertThat(views.get(2).maxAttempts()).isNull();
+        assertThat(views.get(2).myRemainingAttempts()).isNull();
+        assertThat(views.get(2).myBestScore()).isNull();
+        verify(attempts).findByAssignmentIdInAndStudentIdOrderByAttemptNumberDesc(startedIds, student.getId());
+        verify(participation).allowances(startedIds, student.getId());
+        verify(evaluations).publishedBatch(argThat(ids -> ids.size() == history.size()
+                && ids.containsAll(published.keySet())));
+        verifyNoMoreInteractions(attempts, participation, evaluations);
+        verifyNoInteractions(questions, options, answers);
+    }
+
+    @Test
+    void studentListPreservesLegacyPublishedGradesAndUnlimitedAttempts() {
+        allowStudent();
+        var evaluations = mock(AssignmentEvaluationHistory.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "evaluations", evaluations);
+        assignment.setGradePublished(true);
+        assignment.setMaxAttempts(0);
+        assignment.setScoringPolicy(ScoringPolicy.LATEST);
+        var unpublished = scoredAttempt(assignment, 2, 9, 10);
+        unpublished.setPublishedEvaluationId(null);
+        var legacy = scoredAttempt(assignment, 1, 7, 10);
+        legacy.setPublishedEvaluationId(null);
+        legacy.setCurrentEvaluationId(null);
+        when(assignments.findByClassroomIdAndStatusInOrderByCreatedAtDesc(eq(classroom.getId()), anyList()))
+                .thenReturn(List.of(assignment));
+        when(attempts.findByAssignmentIdInAndStudentIdOrderByAttemptNumberDesc(List.of(assignment.getId()), student.getId()))
+                .thenReturn(List.of(unpublished, legacy));
+
+        var summary = service.list(student.getId(), classroom.getId()).getFirst();
+
+        assertThat(summary.myBestScore()).isEqualByComparingTo("7");
+        assertThat(summary.myRemainingAttempts()).isEqualTo(999);
+        verifyNoInteractions(evaluations);
+    }
+
+    @Test
+    void studentListWithOnlyFutureAssignmentsSkipsBatchQueries() {
+        allowStudent();
+        var participation = mock(AssignmentParticipationPolicy.class);
+        var evaluations = mock(AssignmentEvaluationHistory.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "participation", participation);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "evaluations", evaluations);
+        assignment.setStartTime(clock.instant().plusSeconds(60));
+        when(assignments.findByClassroomIdAndStatusInOrderByCreatedAtDesc(eq(classroom.getId()), anyList()))
+                .thenReturn(List.of(assignment));
+        assertThat(service.list(student.getId(), classroom.getId()).getFirst().type()).isNull();
+        verifyNoInteractions(attempts, participation, evaluations, questions, options);
+    }
+
+    @Test
+    void detailBatchesOptionsForAllLiveQuestions() {
+        when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
+        when(assignments.findByIdAndClassroomId(assignment.getId(), classroom.getId())).thenReturn(Optional.of(assignment));
+        var first = AssignmentQuestionEntity.builder().id(UUID.randomUUID()).assignment(assignment).title("First").build();
+        var second = AssignmentQuestionEntity.builder().id(UUID.randomUUID()).assignment(assignment).title("Second").build();
+        var one = AssignmentQuestionOptionEntity.builder().id(UUID.randomUUID()).question(first).content("A").isCorrect(true).build();
+        var two = AssignmentQuestionOptionEntity.builder().id(UUID.randomUUID()).question(second).content("B").build();
+        when(questions.findByAssignmentIdOrderByDisplayOrderAsc(assignment.getId())).thenReturn(List.of(first, second));
+        when(options.findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(List.of(first.getId(), second.getId())))
+                .thenReturn(List.of(two, one));
+
+        var detail = service.get(teacher.getId(), classroom.getId(), assignment.getId());
+
+        assertThat(detail.questions().get(0).options().getFirst().content()).isEqualTo("A");
+        assertThat(detail.questions().get(1).options().getFirst().content()).isEqualTo("B");
+        verify(options).findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(List.of(first.getId(), second.getId()));
+        verifyNoMoreInteractions(options);
+    }
+
+    @Test
+    void studentDetailUsesSnapshotWithoutLiveQueriesAndReusesHistory() {
+        var revisions = mock(AssignmentRevisionRepository.class);
+        var evaluations = mock(AssignmentEvaluationHistory.class);
+        service = new AssignmentService(assignments, questions, options, attempts, answers, rejudgeLogs,
+                classrooms, memberships, accounts, notifications, linkedItems, clock, revisions, null, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "evaluations", evaluations);
+        allowStudent();
+        assignment.setViewAnswersMode(ViewAnswersMode.AFTER_SUBMIT);
+        var history = List.of(scoredAttempt(assignment, 1, 7, 10));
+        var revision = new AssignmentRevisionEntity(assignment, history.getFirst().getRevisionSnapshot());
+        assignment.setPublishedRevisionId(revision.getId());
+        when(assignments.findByIdAndClassroomId(assignment.getId(), classroom.getId())).thenReturn(Optional.of(assignment));
+        when(revisions.findById(revision.getId())).thenReturn(Optional.of(revision));
+        when(attempts.findByAssignmentIdAndStudentIdOrderByAttemptNumberDesc(assignment.getId(), student.getId())).thenReturn(history);
+        var id = history.getFirst().getPublishedEvaluationId();
+        when(evaluations.publishedBatch(List.of(id))).thenReturn(Map.of(id,
+                new AssignmentEvaluationHistory.Evaluation(id, "AUTO", null, null, null, BigDecimal.valueOf(7), true, null, "[]")));
+
+        var detail = service.get(student.getId(), classroom.getId(), assignment.getId());
+
+        assertThat(detail.myBestScore()).isEqualByComparingTo("7");
+        assertThat(detail.questions()).hasSize(1);
+        verify(attempts).findByAssignmentIdAndStudentIdOrderByAttemptNumberDesc(assignment.getId(), student.getId());
+        verify(evaluations).publishedBatch(List.of(id));
+        verifyNoMoreInteractions(attempts, evaluations);
+        verifyNoInteractions(questions, options);
+    }
+
+    @Test
+    void publishDispatchesOneNotificationBatch() {
+        when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
+        when(assignments.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var second = new AccountEntity(); second.setId(UUID.randomUUID());
+        var firstMember = new ClassroomMembershipEntity(); firstMember.setStudent(student);
+        var secondMember = new ClassroomMembershipEntity(); secondMember.setStudent(second);
+        when(memberships.findByClassroomIdAndStatus(classroom.getId(), MembershipStatus.ACTIVE))
+                .thenReturn(List.of(firstMember, secondMember));
+
+        service.publish(teacher.getId(), classroom.getId(), assignment.getId());
+
+        var order = inOrder(assignments, notifications);
+        order.verify(assignments).saveAndFlush(assignment);
+        order.verify(notifications).notifyStudents(List.of(student, second), "ASSIGNMENT_PUBLISHED",
+                "New assignment: " + assignment.getTitle(), assignment.getTitle(),
+                "/classrooms/" + classroom.getId() + "/assignments/" + assignment.getId(), null, assignment.getId());
+        verifyNoMoreInteractions(notifications);
+    }
+
+    private AssignmentAttemptEntity scoredAttempt(AssignmentEntity owner, int number, int score, int maximum) {
+        var question = new AssignmentSnapshotPolicy.Question(UUID.randomUUID(), QuestionType.ESSAY, "Frozen", "Prompt",
+                BigDecimal.valueOf(maximum), GradingPolicy.ALL_OR_NOTHING, null, null, null, null, 0, List.of(), null, null, null);
+        var snapshot = AssignmentSnapshotPolicy.encode(new AssignmentSnapshotPolicy.Content(0, null, false, false, List.of(question), null));
+        return AssignmentAttemptEntity.builder().id(UUID.randomUUID()).assignment(owner).student(student)
+                .attemptNumber(number).status(AttemptStatus.GRADED).submittedAt(clock.instant())
+                .publishedEvaluationId(UUID.randomUUID()).currentEvaluationId(UUID.randomUUID())
+                .finalScore(BigDecimal.valueOf(score)).revisionSnapshot(snapshot).build();
     }
 
     private void allowStudent() {
