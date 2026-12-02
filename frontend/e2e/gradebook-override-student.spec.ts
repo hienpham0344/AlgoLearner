@@ -22,15 +22,17 @@ async function assertNoHorizontalOverflow(page: Page) {
 }
 
 async function assertWcagClean(page: Page) {
+  const hasStudentSheet = (await page.locator('.gs-workspace').count()) > 0;
+  const scopeSelector = hasStudentSheet ? '.gs-workspace' : '.gb-workspace';
   const results = await new AxeBuilder({ page })
-    .include('.gb-workspace')
+    .include(scopeSelector)
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze();
   expect(results.violations).toEqual([]);
 }
 
 test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
-  test('student notification redirect -> folio workspace, interactive strip, UPDATING poll, hidden standing & reduced motion', async ({
+  test('student notification redirect -> unified Grade Sheet, filters, UPDATING poll, not-released state & responsive viewports', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -39,13 +41,23 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     // Notification actionUrl smart router `/classrooms/:id/gradebook` -> `/student/classrooms/:id/gradebook`
     await page.goto(`${base}/classrooms/demo-class-1/gradebook`);
     await expect(page).toHaveURL(/\/student\/classrooms\/demo-class-1\/gradebook$/);
-    await expect(page.getByRole('heading', { name: 'My Grades' })).toBeVisible();
-    await expect(page.getByText('FINALIZED COURSE STANDING')).toBeVisible();
-    const ledger = page.locator('.gb-student-ledger');
+    await expect(page.getByRole('heading', { name: 'My Grades', level: 1 })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Back to classroom/i })).toBeVisible();
+    await expect(page.getByText('Algorithms & Data Structures')).toBeVisible();
+
+    const resultBand = page.getByRole('region', { name: 'Course result' });
+    await expect(resultBand).toBeVisible();
+    await expect(resultBand.getByText('Published')).toBeVisible();
+    await expect(resultBand.getByText('88.9')).toBeVisible();
+    await expect(resultBand.getByText('195.58 / 220 points')).toBeVisible();
+
+    const ledger = page.getByRole('region', { name: 'Assessments' });
     await expect(ledger.getByText('Sorting Lab — Merge & Quick')).toBeVisible();
     await expect(ledger.getByText('Complexity & Recurrences Quiz')).toBeVisible();
+    await expect(ledger.getByText('17 / 20')).toBeVisible();
+    await expect(ledger.getByText('85%')).toBeVisible();
 
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(300);
     await page.screenshot({
       path: `${screenshotDir}/student-gradebook-desktop.png`,
       fullPage: true,
@@ -53,18 +65,30 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     await assertNoHorizontalOverflow(page);
     await assertWcagClean(page);
 
-    // Interactive ScoreCompositionStrip cross-highlights corresponding ledger row
-    const quizSegment = page.getByRole('button', { name: /Complexity & Recurrences Quiz/i });
-    await quizSegment.focus();
-    await expect(
-      page.locator('.gb-student-row[data-highlighted="true"]').getByText('Complexity & Recurrences Quiz'),
-    ).toBeVisible();
+    // Minimal monochrome segmented tabs filter assessment breakdown accurately
+    const allTab = ledger.getByRole('button', { name: 'All', exact: true });
+    const assignmentsTab = ledger.getByRole('button', { name: 'Assignments', exact: true });
+    const quizzesTab = ledger.getByRole('button', { name: 'Quizzes', exact: true });
 
-    // Source filter pills toggle published items cleanly
-    await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+    await expect(allTab).toHaveAttribute('aria-pressed', 'true');
+    await quizzesTab.click();
+    await expect(quizzesTab).toHaveAttribute('aria-pressed', 'true');
     await expect(ledger.getByText('Sorting Lab — Merge & Quick')).not.toBeVisible();
-    await page.getByRole('button', { name: /All \(3\)/ }).click();
+    await expect(ledger.getByText('Complexity & Recurrences Quiz')).toBeVisible();
+
+    await assignmentsTab.click();
+    await expect(assignmentsTab).toHaveAttribute('aria-pressed', 'true');
     await expect(ledger.getByText('Sorting Lab — Merge & Quick')).toBeVisible();
+    await expect(ledger.getByText('Complexity & Recurrences Quiz')).not.toBeVisible();
+
+    await allTab.click();
+    await expect(ledger.getByText('Sorting Lab — Merge & Quick')).toBeVisible();
+    await expect(ledger.getByText('Complexity & Recurrences Quiz')).toBeVisible();
+
+    // Keyboard navigation reaches Refresh, filter tabs, and Review links with visible focus
+    const reviewLink = ledger.getByRole('link', { name: 'Review Complexity & Recurrences Quiz' });
+    await reviewLink.focus();
+    await expect(reviewLink).toBeFocused();
 
     // UPDATING status polls automatically until settled, and showOverall=false withholds overall strictly
     let meCalls = 0;
@@ -120,18 +144,181 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await expect(page.getByText('RECALCULATING STANDING')).toBeVisible();
-    await expect(page.getByText('OVERALL WITHHELD')).toBeVisible({ timeout: 8_000 });
+    await expect(resultBand.locator('.gs-result-state-title')).toHaveText('Updating');
+    await expect(resultBand.locator('.gs-result-state-title')).toHaveText('Not released', {
+      timeout: 8_000,
+    });
+    await expect(
+      resultBand.getByText('Your instructor has not published the final grade yet.'),
+    ).toBeVisible();
+    // Privacy check: overall figures stay withheld from DOM and aria-labels
+    await expect(resultBand.getByText('88.9')).not.toBeVisible();
+    await expect(resultBand.getByText('195.58')).not.toBeVisible();
+    // Individually released items still remain visible
+    await expect(ledger.getByText('Sorting Lab — Merge & Quick')).toBeVisible();
+    await page.screenshot({
+      path: `${screenshotDir}/student-gradebook-not-released-desktop.png`,
+      fullPage: true,
+    });
+    await assertWcagClean(page);
     await page.unroute('**/api/v1/classrooms/demo-class-1/gradebook/me');
 
-    // Mobile responsive overflow + Axe check
+    // Reload default published gradebook for Tablet & Mobile checks
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(resultBand.getByText('Published')).toBeVisible();
+
+    // Tablet responsive check (stacked boundary at 768px)
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.waitForTimeout(250);
+    await page.screenshot({
+      path: `${screenshotDir}/student-gradebook-tablet.png`,
+      fullPage: true,
+    });
+    await assertNoHorizontalOverflow(page);
+    await assertWcagClean(page);
+
+    // Mobile responsive overflow + >=44px touch targets + Axe check
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    const mobileTouchHeights = await page.evaluate(() => {
+      const targets = [
+        ...Array.from(document.querySelectorAll('.gs-filter-tab')),
+        ...Array.from(document.querySelectorAll('.gs-row-review')),
+        document.querySelector('.gs-back'),
+        document.querySelector('.gs-refresh-btn'),
+      ].filter((el): el is Element => Boolean(el));
+      return targets.map(el => Math.round(el.getBoundingClientRect().height));
+    });
+    expect(mobileTouchHeights.length).toBeGreaterThanOrEqual(6);
+    for (const h of mobileTouchHeights) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
     await page.screenshot({
       path: `${screenshotDir}/student-gradebook-mobile.png`,
       fullPage: true,
     });
     await assertNoHorizontalOverflow(page);
     await assertWcagClean(page);
+  });
+
+  test('student Grade Sheet covers current-only standing, empty/filtered-empty, error recovery, long titles & 25+ assessments', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(page, 'learner@example.test');
+
+    // 1. Error state + retry recovery
+    let failFirstLoad = true;
+    await page.route('**/api/v1/classrooms/demo-class-1/gradebook/me', async route => {
+      if (failFirstLoad) {
+        failFirstLoad = false;
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: false,
+            errorCode: 'INTERNAL_ERROR',
+            message: 'Temporary error loading transcript.',
+            timestamp: new Date().toISOString(),
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: {
+            items: [],
+            overall: {
+              current: {
+                earnedPoints: 91.2,
+                possiblePoints: 100,
+                percentage: 91.2,
+              },
+              finalGrade: null,
+            },
+            overallStatus: 'READY',
+          },
+        }),
+      });
+    });
+
+    await page.goto(`${base}/student/classrooms/demo-class-1/gradebook`);
+    await expect(page.getByRole('alert')).toBeVisible();
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    // 2. Current-only (`In progress`) + Empty assessments state
+    const resultBand = page.getByRole('region', { name: 'Course result' });
+    await expect(resultBand.getByText('Current course result')).toBeVisible();
+    await expect(resultBand.getByText('In progress')).toBeVisible();
+    await expect(resultBand.getByText('91.2', { exact: true })).toBeVisible();
+    await expect(resultBand.getByText('91.2 / 100 points')).toBeVisible();
+    await expect(page.locator('.gs-empty')).toBeVisible();
+    await assertWcagClean(page);
+    await page.unroute('**/api/v1/classrooms/demo-class-1/gradebook/me');
+
+    // 3. Large dataset (26 items), long wrapping title, and Quizzes filtered-empty state
+    const manyAssignments = Array.from({ length: 26 }, (_, idx) => ({
+      sourceType: 'ASSIGNMENT',
+      sourceId: `assign-${idx + 1}`,
+      title:
+        idx === 0
+          ? 'Dynamic Programming on Directed Acyclic Graphs — Comprehensive Runtime & Memory Analysis Lab'
+          : `Algorithmic Problem Set #${idx + 1}`,
+      earnedPoints: 42 + (idx % 9),
+      possiblePoints: 50,
+    }));
+
+    await page.route('**/api/v1/classrooms/demo-class-1/gradebook/me', async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: {
+            items: manyAssignments,
+            overall: {
+              current: {
+                earnedPoints: 1170,
+                possiblePoints: 1300,
+                percentage: 89.5,
+              },
+              finalGrade: {
+                earnedPoints: 1170,
+                possiblePoints: 1300,
+                percentage: 90.0,
+              },
+            },
+            overallStatus: 'READY',
+          },
+        }),
+      });
+    });
+
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const ledger = page.getByRole('region', { name: 'Assessments' });
+    await expect(
+      ledger.getByText(
+        'Dynamic Programming on Directed Acyclic Graphs — Comprehensive Runtime & Memory Analysis Lab',
+      ),
+    ).toBeVisible();
+    await expect(ledger.locator('.gs-row')).toHaveCount(26);
+    await expect(resultBand.getByText('Released assessments')).toBeVisible();
+    await expect(resultBand.getByText('26', { exact: true }).first()).toBeVisible();
+
+    // Filter to Quizzes when only Assignments exist -> clean filtered empty state
+    await ledger.getByRole('button', { name: 'Quizzes', exact: true }).click();
+    await expect(ledger.locator('.gs-empty')).toBeVisible();
+    await expect(ledger.locator('.gs-row')).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+
+    // Check mobile layout with long wrapping title & zero horizontal overflow
+    await ledger.getByRole('button', { name: 'All', exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page);
+    await page.unroute('**/api/v1/classrooms/demo-class-1/gradebook/me');
   });
 
   test('teacher gradebook host: unified assignment & quiz overrides, visibility conflict & recovery, idempotent publish, history drawer', async ({

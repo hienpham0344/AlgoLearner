@@ -14,7 +14,7 @@ export function AnimatedNumber({
   value,
   suffix = '',
   decimals = 2,
-  durationMs = 420,
+  durationMs = 200,
   className = '',
   placeholder = '—',
 }: AnimatedNumberProps) {

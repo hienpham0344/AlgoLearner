@@ -265,3 +265,158 @@ test('fetchOverrideAuditTrail orders assignment evaluations newest-first and com
   }
 });
 
+const gradeSheetCompiled = await build({
+  stdin: {
+    contents: `
+      export { CourseResultSummary } from './src/features/classroom/gradebook/components/CourseResultSummary.tsx';
+      export { AssessmentBreakdownSection } from './src/features/classroom/gradebook/components/AssessmentBreakdownSection.tsx';
+    `,
+    resolveDir: process.cwd(),
+    loader: 'tsx',
+  },
+  alias: { '@': './src' },
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  write: false,
+  jsx: 'automatic',
+  loader: { '.css': 'empty' },
+  external: ['react', 'react-dom', 'react-dom/server', 'react/jsx-runtime', 'react-router-dom'],
+});
+
+const gradeSheetModule = { exports: {} };
+const requireFromTest = createRequire(import.meta.url);
+new Function('module', 'exports', 'require', gradeSheetCompiled.outputFiles[0].text)(
+  gradeSheetModule,
+  gradeSheetModule.exports,
+  requireFromTest,
+);
+
+const React = requireFromTest('react');
+const { renderToStaticMarkup } = requireFromTest('react-dom/server');
+const { MemoryRouter } = requireFromTest('react-router-dom');
+const { CourseResultSummary, AssessmentBreakdownSection } = gradeSheetModule.exports;
+
+const sampleItems = [
+  {
+    sourceType: 'ASSIGNMENT',
+    sourceId: 'a-1',
+    title: 'Sorting Lab — Merge & Quick',
+    earnedPoints: 95.5,
+    possiblePoints: 100,
+    submissionId: 'sub-1',
+    gradedAt: '2026-11-26T07:45:00Z',
+  },
+  {
+    sourceType: 'QUIZ',
+    sourceId: 'q-1',
+    title: 'Complexity & Recurrences Quiz',
+    earnedPoints: 87.5,
+    possiblePoints: 100,
+    submissionId: null,
+    gradedAt: '2026-11-27T07:45:00Z',
+  },
+];
+
+test('CourseResultSummary renders published, current-only, updating, and withheld states accurately without leaking hidden grades', () => {
+  const publishedHtml = renderToStaticMarkup(
+    React.createElement(CourseResultSummary, {
+      overall: {
+        current: { earnedPoints: 199, possiblePoints: 220, percentage: 88.1 },
+        finalGrade: { earnedPoints: 195.58, possiblePoints: 220, percentage: 88.9 },
+      },
+      overallStatus: 'READY',
+      items: sampleItems,
+      isFetching: false,
+      onRefresh: () => {},
+    }),
+  );
+  assert.match(publishedHtml, /Course result/);
+  assert.match(publishedHtml, /Published/);
+  assert.match(publishedHtml, /88\.9/);
+  assert.match(publishedHtml, /195\.58 \/ 220 points/);
+  assert.match(publishedHtml, /Released assessments/);
+  assert.doesNotMatch(publishedHtml, /Assessment Composition/i);
+
+  const currentOnlyHtml = renderToStaticMarkup(
+    React.createElement(CourseResultSummary, {
+      overall: {
+        current: { earnedPoints: 91.2, possiblePoints: 100, percentage: 91.2 },
+        finalGrade: null,
+      },
+      overallStatus: 'READY',
+      items: sampleItems,
+      isFetching: false,
+      onRefresh: () => {},
+    }),
+  );
+  assert.match(currentOnlyHtml, /Current course result/);
+  assert.match(currentOnlyHtml, /In progress/);
+  assert.match(currentOnlyHtml, /91\.2/);
+  assert.match(currentOnlyHtml, /91\.2 \/ 100 points/);
+
+  const updatingHtml = renderToStaticMarkup(
+    React.createElement(CourseResultSummary, {
+      overall: null,
+      overallStatus: 'UPDATING',
+      items: sampleItems,
+      isFetching: false,
+      onRefresh: () => {},
+    }),
+  );
+  assert.match(updatingHtml, /Updating/);
+  assert.match(updatingHtml, /Check now/);
+
+  const withheldHtml = renderToStaticMarkup(
+    React.createElement(CourseResultSummary, {
+      overall: null,
+      overallStatus: 'READY',
+      items: sampleItems,
+      isFetching: false,
+      onRefresh: () => {},
+    }),
+  );
+  assert.match(withheldHtml, /Not released/);
+  assert.match(withheldHtml, /Your instructor has not published the final grade yet\./);
+  assert.doesNotMatch(withheldHtml, /88\.9|195\.58|91\.2/);
+});
+
+test('AssessmentBreakdownSection formats assignment fractions, quiz percentages, review links, and empty states', () => {
+  const populatedHtml = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(AssessmentBreakdownSection, {
+        classId: 'demo-class-1',
+        items: sampleItems,
+        filteredItems: sampleItems,
+        sourceFilter: 'ALL',
+        onFilterChange: () => {},
+      }),
+    ),
+  );
+  assert.match(populatedHtml, /Sorting Lab — Merge &amp; Quick/);
+  assert.match(populatedHtml, /95\.5/);
+  assert.match(populatedHtml, /\/ 100/);
+  assert.match(populatedHtml, /87\.5%/);
+  assert.match(populatedHtml, /Percentage score/);
+  assert.match(populatedHtml, /Review Sorting Lab — Merge &amp; Quick/);
+  assert.match(populatedHtml, /Review Complexity &amp; Recurrences Quiz/);
+
+  const filteredEmptyHtml = renderToStaticMarkup(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(AssessmentBreakdownSection, {
+        classId: 'demo-class-1',
+        items: [sampleItems[0]],
+        filteredItems: [],
+        sourceFilter: 'QUIZ',
+        onFilterChange: () => {},
+      }),
+    ),
+  );
+  assert.match(filteredEmptyHtml, /gs-empty/);
+});
+
+
