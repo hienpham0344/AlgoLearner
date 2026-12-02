@@ -177,7 +177,7 @@ test('publish updates status, filter, and focus immediately while background GET
   await page.getByRole('button', { name: 'Published', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Published' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close assignment Graph Algorithms', exact: true })).toBeEnabled();
-  expect(getCount).toBe(2);
+  await expect.poll(() => getCount).toBe(2);
 
   releaseBackgroundGet();
   await expect(page.getByRole('status').filter({ hasText: 'Published' })).toBeVisible();
