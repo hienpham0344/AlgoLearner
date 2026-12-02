@@ -49,9 +49,9 @@ export const GradebookHistoryDrawer: React.FC<GradebookHistoryDrawerProps> = ({
 
   return (
     <div
-      className="gb-overlay"
+      className="gb-override-overlay"
       role="presentation"
-      onClick={event => {
+      onMouseDown={event => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
@@ -113,12 +113,10 @@ export const GradebookHistoryDrawer: React.FC<GradebookHistoryDrawerProps> = ({
           )}
 
           {historyQuery.isLoading ? (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <span className="gb-skeleton-ledger" style={{ marginTop: 0 }}>
-                <i />
-                <i />
-                <i />
-              </span>
+            <div className="gb-history-skeleton" aria-label="Loading gradebook audit history">
+              <i />
+              <i />
+              <i />
             </div>
           ) : historyQuery.isError ? (
             <div className="gb-error" role="alert">
@@ -128,10 +126,8 @@ export const GradebookHistoryDrawer: React.FC<GradebookHistoryDrawerProps> = ({
               </button>
             </div>
           ) : entries.length === 0 ? (
-            <div className="gb-student-empty" style={{ background: '#ffffff', borderRadius: 10, border: '1px solid var(--gb-line)' }}>
-              <span className="gb-student-empty-icon" aria-hidden="true">
-                <History size={20} />
-              </span>
+            <div className="gb-history-empty">
+              <History size={20} aria-hidden="true" />
               <strong>No gradebook history recorded yet</strong>
               <p>
                 {studentFilter

@@ -1,5 +1,5 @@
 export { StudentGradebookPage } from './pages/StudentGradebookPage';
-export { TeacherGradeOverrideHostPage } from './pages/TeacherGradeOverrideHostPage';
+export { TeacherGradebookPage } from './pages/TeacherGradebookPage';
 export { GradeOverrideSheet } from './components/GradeOverrideSheet';
 export {
   GradebookGovernanceControls,

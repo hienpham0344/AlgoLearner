@@ -398,6 +398,20 @@ export function gradebookOverrideStudentDemoPlugin(): Plugin {
         const classId = decodeURIComponent(classMatch[1]);
         const subpath = classMatch[2] ?? '';
         const method = request.method ?? 'GET';
+        const isOverrideOrGovEndpoint =
+          subpath === '/gradebook/me' ||
+          subpath === '/gradebook/visibility' ||
+          subpath === '/gradebook/publications' ||
+          subpath === '/gradebook/history' ||
+          subpath.includes('/override-grade') ||
+          subpath.includes('/evaluations') ||
+          subpath.includes('/grade-overrides');
+
+        if (!classId.startsWith('demo-class') && !isOverrideOrGovEndpoint) {
+          next();
+          return;
+        }
+
         const actor = parseActor(request);
 
         const isTeacherOnly =
@@ -591,42 +605,15 @@ export function gradebookOverrideStudentDemoPlugin(): Plugin {
           return;
         }
 
-        // Teacher Roster GET /gradebook
-        if (subpath === '/gradebook' && method === 'GET') {
-          const search = (url.searchParams.get('search') ?? '').trim().toLowerCase();
-          const filtered = state.students.filter(
-            st => !search || st.username.toLowerCase().includes(search),
-          );
-          const rows = filtered.map(st => ({
-            student: { studentId: st.studentId, username: st.username },
-            grades: state.items.map(item => {
-              if (item.sourceType === 'ASSIGNMENT') {
-                const rec = st.assignmentScores[item.sourceId];
-                return {
-                  sourceType: 'ASSIGNMENT',
-                  sourceId: item.sourceId,
-                  earnedPoints: rec ? rec.finalScore : null,
-                  possiblePoints: item.possiblePoints,
-                  status: rec ? 'GRADED' : 'NOT_SUBMITTED',
-                  published: st.publishedFinalPct !== null,
-                  rejudgePending: false,
-                  provenance: rec
-                    ? {
-                        attemptId: rec.attemptId,
-                        evaluationId: rec.evals[rec.evals.length - 1]?.id ?? null,
-                        quizOverrideId: null,
-                        assignmentRevisionId: 'rev-1',
-                        snapshotKind: 'ASSIGNMENT_ATTEMPT',
-                      }
-                    : null,
-                  progress: { completed: Boolean(rec), submissionCount: rec ? 1 : 0, lateSubmissionCount: 0 },
-                };
-              }
-              const rec = st.quizScores[item.sourceId];
+        const buildTeacherRow = (st: DemoStudentState) => ({
+          student: { studentId: st.studentId, username: st.username },
+          grades: state.items.map(item => {
+            if (item.sourceType === 'ASSIGNMENT') {
+              const rec = st.assignmentScores[item.sourceId];
               return {
-                sourceType: 'QUIZ',
+                sourceType: 'ASSIGNMENT',
                 sourceId: item.sourceId,
-                earnedPoints: rec ? Number(((rec.finalPct / 100) * item.possiblePoints).toFixed(2)) : null,
+                earnedPoints: rec ? rec.finalScore : null,
                 possiblePoints: item.possiblePoints,
                 status: rec ? 'GRADED' : 'NOT_SUBMITTED',
                 published: st.publishedFinalPct !== null,
@@ -634,17 +621,46 @@ export function gradebookOverrideStudentDemoPlugin(): Plugin {
                 provenance: rec
                   ? {
                       attemptId: rec.attemptId,
-                      evaluationId: null,
-                      quizOverrideId: rec.overrides.length || null,
-                      assignmentRevisionId: null,
-                      snapshotKind: 'QUIZ_ATTEMPT',
+                      evaluationId: rec.evals[rec.evals.length - 1]?.id ?? null,
+                      quizOverrideId: null,
+                      assignmentRevisionId: 'rev-1',
+                      snapshotKind: 'ASSIGNMENT_ATTEMPT',
                     }
                   : null,
                 progress: { completed: Boolean(rec), submissionCount: rec ? 1 : 0, lateSubmissionCount: 0 },
               };
-            }),
-            overall: computeStudentTotals(state, st),
-          }));
+            }
+            const rec = st.quizScores[item.sourceId];
+            return {
+              sourceType: 'QUIZ',
+              sourceId: item.sourceId,
+              earnedPoints: rec ? Number(((rec.finalPct / 100) * item.possiblePoints).toFixed(2)) : null,
+              possiblePoints: item.possiblePoints,
+              status: rec ? 'GRADED' : 'NOT_SUBMITTED',
+              published: st.publishedFinalPct !== null,
+              rejudgePending: false,
+              provenance: rec
+                ? {
+                    attemptId: rec.attemptId,
+                    evaluationId: null,
+                    quizOverrideId: rec.overrides.length || null,
+                    assignmentRevisionId: null,
+                    snapshotKind: 'QUIZ_ATTEMPT',
+                  }
+                : null,
+              progress: { completed: Boolean(rec), submissionCount: rec ? 1 : 0, lateSubmissionCount: 0 },
+            };
+          }),
+          overall: computeStudentTotals(state, st),
+        });
+
+        // Teacher Roster GET /gradebook
+        if (subpath === '/gradebook' && method === 'GET') {
+          const search = (url.searchParams.get('search') ?? '').trim().toLowerCase();
+          const filtered = state.students.filter(
+            st => !search || st.username.toLowerCase().includes(search),
+          );
+          const rows = filtered.map(buildTeacherRow);
 
           ok(response, {
             items: rows,
@@ -657,6 +673,18 @@ export function gradebookOverrideStudentDemoPlugin(): Plugin {
               isLast: true,
             },
           });
+          return;
+        }
+
+        const studentDetailMatch = subpath.match(/^\/gradebook\/students\/([^/]+)$/);
+        if (studentDetailMatch && method === 'GET') {
+          const studentId = decodeURIComponent(studentDetailMatch[1]);
+          const st = state.students.find(s => s.studentId === studentId);
+          if (!st) {
+            fail(response, 404, 'RESOURCE_NOT_FOUND', 'Student not found in this classroom.', pathname);
+            return;
+          }
+          ok(response, buildTeacherRow(st));
           return;
         }
 
@@ -696,11 +724,78 @@ export function gradebookOverrideStudentDemoPlugin(): Plugin {
           return;
         }
 
+        if (subpath === '/gradebook/scheme-preview' && method === 'POST') {
+          const body = await readBody(request);
+          const incoming = Array.isArray(body.items) ? body.items : [];
+          const evenWeight = incoming.length ? Math.floor(1_000_000 / incoming.length) : 0;
+          ok(
+            response,
+            incoming.map((item, idx) => {
+              const ref = item as { sourceType?: string; sourceId?: string };
+              return {
+                sourceType: ref.sourceType ?? 'ASSIGNMENT',
+                sourceId: ref.sourceId ?? '',
+                weight: idx === 0 ? 1_000_000 - evenWeight * Math.max(0, incoming.length - 1) : evenWeight,
+                required: true,
+              };
+            }),
+          );
+          return;
+        }
+
+        if (subpath === '/gradebook/scheme' && method === 'PUT') {
+          const body = await readBody(request);
+          const expectedVersion = Number(body.expectedVersion);
+          if (expectedVersion !== state.schemeVersion) {
+            fail(response, 409, 'GRADEBOOK_VERSION_CONFLICT', 'Scheme version conflicted.', pathname);
+            return;
+          }
+          state.schemeVersion += 1;
+          ok(response, {
+            revisionId: state.schemeRevisionId,
+            revisionNumber: state.schemeVersion,
+            mode: String(body.mode ?? 'WEIGHTED'),
+            version: state.schemeVersion,
+            items: Array.isArray(body.items) ? body.items : [],
+            reason: body.reason ? String(body.reason) : 'Updated grade scheme',
+            createdBy: actor.id,
+            createdAt: new Date().toISOString(),
+          });
+          return;
+        }
+
         const itemSubMatch = subpath.match(/^\/gradebook\/items\/([^/]+)\/submissions$/);
         if (itemSubMatch && method === 'GET') {
           const sourceId = decodeURIComponent(itemSubMatch[1]);
+          const sourceType = url.searchParams.get('sourceType') ?? 'ASSIGNMENT';
           const studentId = url.searchParams.get('studentId') ?? '';
           const st = state.students.find(s => s.studentId === studentId);
+          if (sourceType === 'QUIZ') {
+            const quizRec = st?.quizScores[sourceId];
+            ok(response, {
+              items: quizRec
+                ? [
+                    {
+                      attemptId: quizRec.attemptId,
+                      studentId: st!.studentId,
+                      submittedAt: quizRec.submittedAt,
+                      late: false,
+                      status: 'SUBMITTED',
+                      answers: [],
+                    },
+                  ]
+                : [],
+              pagination: {
+                page: 0,
+                size: 20,
+                totalElements: quizRec ? 1 : 0,
+                totalPages: quizRec ? 1 : 0,
+                isFirst: true,
+                isLast: true,
+              },
+            });
+            return;
+          }
           const rec = st?.assignmentScores[sourceId];
           ok(response, {
             items: rec
@@ -744,7 +839,7 @@ export function gradebookOverrideStudentDemoPlugin(): Plugin {
                 id: it.sourceId,
                 classroomId: state.classId,
                 title: it.title,
-                type: 'CODING',
+                type: 'GRADED',
                 status: 'PUBLISHED',
                 maxAttempts: 3,
                 createdAt: it.authoringDate,

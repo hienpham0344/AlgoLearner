@@ -57,8 +57,9 @@ public class GradebookController {
     @GetMapping({"", "/"})
     @Operation(summary = "List the classroom's gradebook rows")
     public PageResponse<TeacherGradebookRow> roster(Authentication principal, @PathVariable UUID classId,
+                                                    @RequestParam(required = false) String search,
                                                     @PageableDefault(size = 20) Pageable page) {
-        return queries.roster(principal, classId, page);
+        return queries.roster(principal, classId, search, page);
     }
 
     @GetMapping("/summary")
@@ -77,8 +78,9 @@ public class GradebookController {
     @GetMapping("/items/{itemId}/submissions")
     @Operation(summary = "List submitted attempts and answers for a classroom item")
     public PageResponse<TeacherSubmissionDetail> submissions(Authentication principal, @PathVariable UUID classId,
-            @PathVariable UUID itemId, @RequestParam SourceType sourceType, @PageableDefault(size = 20) Pageable page) {
-        return queries.submissions(principal, classId, sourceType, itemId, page);
+            @PathVariable UUID itemId, @RequestParam SourceType sourceType,
+            @RequestParam(required = false) UUID studentId, @PageableDefault(size = 20) Pageable page) {
+        return queries.submissions(principal, classId, sourceType, itemId, studentId, page);
     }
 
     @GetMapping("/scheme")

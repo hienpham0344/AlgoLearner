@@ -45,7 +45,7 @@ for (const scheduled of [false, true]) {
     expect(requests).toBe(0);
     await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(publish).toBeDisabled();
-    expect(requests).toBe(1);
+    await expect.poll(() => requests).toBe(1);
     release();
     await expect(page.getByRole('link', { name: assignment.title, exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Draft', exact: true })).toBeFocused();
@@ -177,7 +177,7 @@ test('publish updates status, filter, and focus immediately while background GET
   await page.getByRole('button', { name: 'Published', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Published' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close assignment Graph Algorithms', exact: true })).toBeEnabled();
-  expect(getCount).toBe(2);
+  await expect.poll(() => getCount).toBe(2);
 
   releaseBackgroundGet();
   await expect(page.getByRole('status').filter({ hasText: 'Published' })).toBeVisible();

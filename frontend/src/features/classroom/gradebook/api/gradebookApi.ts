@@ -144,7 +144,7 @@ export function gradebookError(error: unknown): string {
       return 'A different publication request already used this idempotency key. Start a fresh publish action.';
     }
     if (code === 'GRADEBOOK_VERSION_CONFLICT' || status === 409) {
-      return 'The gradebook changed since you opened it. Reload the latest version before applying your changes.';
+      return 'The gradebook changed since you opened it. Reload the scheme before applying your changes.';
     }
     if (code === 'GRADEBOOK_PUBLICATION_NOT_READY') {
       return serverMessage || 'Apply a grade scheme and ensure at least one eligible graded score exists before publishing.';
@@ -154,4 +154,3 @@ export function gradebookError(error: unknown): string {
   }
   return error instanceof Error ? error.message : 'Could not load the gradebook. Try again.';
 }
-

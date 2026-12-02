@@ -321,7 +321,7 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     await page.unroute('**/api/v1/classrooms/demo-class-1/gradebook/me');
   });
 
-  test('teacher gradebook host: unified assignment & quiz overrides, visibility conflict & recovery, idempotent publish, history drawer', async ({
+  test('teacher gradebook workspace: inspector assignment & quiz overrides, visibility conflict & recovery, idempotent publish, history drawer', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -329,13 +329,26 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
 
     await page.goto(`${base}/classrooms/demo-class-1/gradebook`);
     await expect(page).toHaveURL(/\/teacher\/classrooms\/demo-class-1\/gradebook$/);
-    await expect(page.getByRole('heading', { name: 'Gradebook' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Gradebook.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Student performance' })).toBeVisible();
 
-    // 1. Open Assignment Override Drawer from Gradebook Matrix -> check live delta strip + bonus warning -> save -> inspect audit accordion
+    await page.screenshot({
+      path: `${screenshotDir}/teacher-gradebook-desktop.png`,
+      fullPage: true,
+    });
+    await assertNoHorizontalOverflow(page);
+    await assertWcagClean(page);
+
+    // 1. Open Assignment Submission Inspector -> Override score -> check delta + bonus warning -> save -> inspect audit accordion
+    await page
+      .getByRole('button', { name: 'View Sorting Lab — Merge & Quick submissions for learner' })
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Sorting Lab — Merge & Quick' })).toBeVisible();
     await page
       .getByRole('button', { name: 'Override Sorting Lab — Merge & Quick grade for learner' })
       .click();
-    const drawer = page.getByRole('dialog');
+
+    const drawer = page.getByRole('dialog', { name: /learner/i });
     await expect(drawer).toBeVisible();
     await expect(drawer.getByText('Assignment Override Studio (Raw Pts)')).toBeVisible();
 
@@ -353,8 +366,15 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     });
     await assertWcagClean(page);
     await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await page.getByRole('button', { name: 'Close submission details' }).click();
+    await expect(page.getByRole('dialog', { name: 'Sorting Lab — Merge & Quick' })).toBeHidden();
 
-    // 2. Open Quiz Override Drawer from Gradebook Matrix (0-100% scale validation + submit)
+    // 2. Open Quiz Submission Inspector -> Override score (0-100% scale validation + submit)
+    await page
+      .getByRole('button', { name: 'View Complexity & Recurrences Quiz submissions for learner' })
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Complexity & Recurrences Quiz' })).toBeVisible();
     await page
       .getByRole('button', { name: 'Override Complexity & Recurrences Quiz grade for learner' })
       .click();
@@ -368,6 +388,9 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     await drawer.getByRole('button', { name: 'Save override' }).click();
     await expect(drawer.getByText(/Quiz score updated to 92\.5%/)).toBeVisible();
     await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await page.getByRole('button', { name: 'Close submission details' }).click();
+    await expect(page.getByRole('dialog', { name: 'Complexity & Recurrences Quiz' })).toBeHidden();
 
     // 3. Visibility Switch: verify 409 GRADEBOOK_VERSION_CONFLICT reload recovery + real toggle
     let failFirstVisibility = true;
@@ -398,7 +421,7 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     await visibilitySwitch.click();
     await expect(page.getByText(/Overall standing is now hidden/i)).toBeVisible();
 
-    // 4. Publish Popover: verify Idempotency-Key header is sent and publication succeeds for CLASS and STUDENT
+    // 4. Publish Popover: verify Idempotency-Key header is sent and publication succeeds for SINGLE STUDENT
     const seenKeys: string[] = [];
     await page.route('**/api/v1/classrooms/demo-class-1/gradebook/publications', async route => {
       const key = route.request().headers()['idempotency-key'];
@@ -409,6 +432,10 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     await page.getByRole('button', { name: 'Publish final grades' }).click();
     const publishDialog = page.getByRole('dialog', { name: 'Confirm grade publication' });
     await expect(publishDialog).toBeVisible();
+    await page.screenshot({
+      path: `${screenshotDir}/teacher-publish-popover-desktop.png`,
+      fullPage: true,
+    });
     await publishDialog.getByRole('button', { name: 'Single student' }).click();
     await publishDialog.getByRole('button', { name: 'Confirm publish' }).click();
     await expect(page.getByText(/Published 1 grade/i)).toBeVisible();
@@ -420,11 +447,15 @@ test.describe('[FE][4.10] Student Gradebook & Teacher Grade Override', () => {
     const historyDialog = page.getByRole('dialog');
     await expect(historyDialog.getByText('Gradebook audit log')).toBeVisible();
     await expect(historyDialog.getByText('Partial credit for logic').first()).toBeVisible();
+    await page.screenshot({
+      path: `${screenshotDir}/teacher-history-drawer-desktop.png`,
+      fullPage: true,
+    });
     await historyDialog.getByRole('button', { name: 'Close gradebook history drawer' }).click();
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/teacher/classrooms/demo-class-1/gradebook`);
-    await expect(page.getByRole('heading', { name: 'Gradebook' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Gradebook.' })).toBeVisible();
     await page.screenshot({
       path: `${screenshotDir}/teacher-gradebook-mobile.png`,
       fullPage: true,

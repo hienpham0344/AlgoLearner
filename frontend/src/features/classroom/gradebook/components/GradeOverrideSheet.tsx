@@ -250,9 +250,9 @@ export const GradeOverrideSheet: React.FC<GradeOverrideSheetProps> = ({
 
   return (
     <div
-      className="gb-overlay"
+      className="gb-override-overlay"
       role="presentation"
-      onClick={event => {
+      onMouseDown={event => {
         if (event.target === event.currentTarget) onClose();
       }}
     >

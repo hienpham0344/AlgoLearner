@@ -248,4 +248,3 @@ export function describeHistoryDiff(entry: GradebookHistoryEntry): HistoryDiffLi
     { label: 'Published final', before: prevOverall.final, after: currOverall.final },
   ];
 }
-

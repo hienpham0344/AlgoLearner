@@ -8,12 +8,14 @@ import type { GradePublicationResponse, PublicationScope, VisibilityView } from 
 
 interface GradebookVisibilitySwitchProps {
   classId: string;
+  disabled?: boolean;
   onNotice?: (message: string) => void;
   onError?: (message: string) => void;
 }
 
 export const GradebookVisibilitySwitch: React.FC<GradebookVisibilitySwitchProps> = ({
   classId,
+  disabled: externalDisabled = false,
   onNotice,
   onError,
 }) => {
@@ -23,6 +25,7 @@ export const GradebookVisibilitySwitch: React.FC<GradebookVisibilitySwitchProps>
     queryKey: gradebookKeys.visibility(classId),
     queryFn: ({ signal }) => gradebookApi.getVisibility(classId, signal),
     staleTime: 10_000,
+    retry: false,
   });
 
   const toggleMutation = useMutation({
@@ -34,7 +37,7 @@ export const GradebookVisibilitySwitch: React.FC<GradebookVisibilitySwitchProps>
     onSuccess: updated => {
       queryClient.setQueryData(gradebookKeys.visibility(classId), updated);
       void queryClient.invalidateQueries({ queryKey: gradebookKeys.me(classId) });
-      void queryClient.invalidateQueries({ queryKey: gradebookKeys.history(classId, 0, 40) });
+      void queryClient.invalidateQueries({ queryKey: gradebookKeys.history(classId, 0, 50) });
       onNotice?.(
         updated.showOverall
           ? 'Overall standing is now visible to students.'
@@ -53,9 +56,14 @@ export const GradebookVisibilitySwitch: React.FC<GradebookVisibilitySwitchProps>
     },
   });
 
+  if (visibilityQuery.isError) {
+    return null;
+  }
+
   const current = visibilityQuery.data;
   const isOn = Boolean(current?.showOverall);
-  const disabled = visibilityQuery.isLoading || !current || toggleMutation.isPending;
+  const disabled =
+    externalDisabled || visibilityQuery.isLoading || !current || toggleMutation.isPending;
 
   return (
     <button
@@ -232,10 +240,9 @@ export const GradebookPublishPopover: React.FC<GradebookPublishPopoverProps> = (
           {studentOptions.length > 0 && (
             <div style={{ marginBottom: 12 }}>
               <div
-                className="gb-source-filter"
+                className="gb-scope-filter"
                 role="group"
                 aria-label="Publication scope"
-                style={{ width: '100%', justifyContent: 'space-between', marginBottom: 8 }}
               >
                 <button
                   type="button"
@@ -328,6 +335,7 @@ interface GradebookGovernanceControlsProps {
   classId: string;
   schemeVersion: number;
   studentOptions?: PublishStudentOption[];
+  disabled?: boolean;
   onOpenHistory: () => void;
   onNotice?: (message: string) => void;
   onError?: (message: string) => void;
@@ -337,6 +345,7 @@ export const GradebookGovernanceControls: React.FC<GradebookGovernanceControlsPr
   classId,
   schemeVersion,
   studentOptions,
+  disabled = false,
   onOpenHistory,
   onNotice,
   onError,
@@ -345,6 +354,7 @@ export const GradebookGovernanceControls: React.FC<GradebookGovernanceControlsPr
     <div className="gb-gov-bar" aria-label="Gradebook governance controls">
       <GradebookVisibilitySwitch
         classId={classId}
+        disabled={disabled}
         onNotice={onNotice}
         onError={onError}
       />
@@ -362,6 +372,7 @@ export const GradebookGovernanceControls: React.FC<GradebookGovernanceControlsPr
         classId={classId}
         schemeVersion={schemeVersion}
         studentOptions={studentOptions}
+        disabled={disabled}
         onPublished={(_res, msg) => onNotice?.(msg)}
         onError={onError}
       />

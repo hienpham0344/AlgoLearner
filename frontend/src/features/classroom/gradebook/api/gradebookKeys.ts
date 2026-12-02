@@ -22,4 +22,3 @@ export const gradebookKeys = {
   overrideAudit: (classId: string, sourceType: string, sourceId: string, subjectId: string) =>
     [...gradebookKeys.classroom(classId), 'override-audit', sourceType, sourceId, subjectId] as const,
 };
-
