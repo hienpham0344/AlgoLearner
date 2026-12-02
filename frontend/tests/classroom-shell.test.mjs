@@ -232,18 +232,17 @@ test('ClassroomNavigation renders Practice tab for Teacher, Student, and Teacher
   assert.equal(adminPractice, undefined);
 });
 
-test('Admin primary shell uses the governance header and four audit navigation tabs', () => {
+test('Admin primary shell uses the dark governance hero header and four audit navigation tabs', () => {
   const doc = render('ADMIN', 'primary', '/admin/classrooms/c1?tab=inspect');
-  assert.equal(doc.querySelector('.classroom-summary-card'), null);
-  const header = doc.querySelector('.admin-page header');
+  const header = doc.querySelector('.admin-page header.classroom-summary-card');
   assert.ok(header);
   assert.equal(header.querySelector('h1')?.textContent, 'Algorithms');
   assert.equal(header.querySelector('nav a')?.getAttribute('href'), '/admin/classrooms');
-  assert.equal(header.querySelector('.admin-pill')?.textContent, 'ACTIVE');
+  assert.match(header.textContent, /ACTIVE/);
   assert.ok(header.querySelector('button[aria-label="Copy class code"]'));
-  assert.match(header.textContent, /Owner Teacher.*teacher@example.test/);
-  assert.match(header.textContent, /Active Students3/);
-  assert.match(header.textContent, /Join PolicyApproval Required/);
+  assert.match(header.textContent, /Instructor.*teacher@example\.test/);
+  assert.match(header.textContent, /3 students enrolled/);
+  assert.match(header.textContent, /Approval Required/);
   const tabs = [...doc.querySelectorAll('nav[aria-label="Classroom sections"] a')];
   assert.deepEqual(tabs.map(link => link.querySelector('span')?.textContent), [
     'Overview & Policy', 'Members Audit', 'Inspect & Judge Ops', 'Class Analytics',

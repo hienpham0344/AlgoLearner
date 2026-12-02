@@ -239,7 +239,7 @@ export function ClassroomHeaderActions({ model, showPreviewExit = true, teacherD
     };
 
     return <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center lg:justify-end gap-2">
         <Button variant="outline" size="sm" disabled={pending || archived || (!demo && teacherDirectory?.isPending)}
           title={archived ? 'Unarchive the classroom to transfer ownership.' : undefined}
           onClick={() => { setError(''); setNotice(''); setTransferOpen(true); }}
@@ -252,16 +252,16 @@ export function ClassroomHeaderActions({ model, showPreviewExit = true, teacherD
           title={archived ? 'Unarchive the classroom to edit its information.' : undefined}
           onClick={() => { setError(''); setNotice(''); setName(classroom.name); setDescription(classroom.description ?? ''); setEditOpen(true); }}
           leftIcon={<Pencil size={14} aria-hidden="true" />}>Edit Info</Button>
-        <Button variant="outline" size="sm" className="text-rose-800" disabled={pending || Boolean(deletionPolicy)}
+        <Button variant="outline" size="sm" className="text-rose-300" disabled={pending || Boolean(deletionPolicy)}
           aria-describedby={deletionPolicy ? policyId : undefined} title={deletionPolicy}
           onClick={() => request('delete')} leftIcon={<Trash2 size={14} aria-hidden="true" />}>Delete</Button>
       </div>
-      {deletionPolicy && <p id={policyId} className="mt-2 text-xs text-slate-700">{deletionPolicy}</p>}
-      {notice && <p role="status" className="mt-2 text-sm text-emerald-800">{notice}</p>}
-      {!demo && teacherDirectory?.isError && <p role="alert" className="mt-2 text-sm text-rose-800">
-        Unable to load teacher accounts. <button type="button" className="underline" onClick={() => void teacherDirectory.refetch()}>Retry</button>
+      {deletionPolicy && <p id={policyId} className="text-xs text-[#A0A0A0] lg:text-right">{deletionPolicy}</p>}
+      {notice && <p role="status" className="text-xs font-medium text-emerald-300 lg:text-right">{notice}</p>}
+      {!demo && teacherDirectory?.isError && <p role="alert" className="text-xs text-rose-300 lg:text-right">
+        Unable to load teacher accounts. <button type="button" className="underline text-white" onClick={() => void teacherDirectory.refetch()}>Retry</button>
       </p>}
-      {error && !confirmation && !editOpen && !transferOpen && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}
+      {error && !confirmation && !editOpen && !transferOpen && <p role="alert" className="text-xs text-rose-300 lg:text-right">{error}</p>}
       {typeof document !== 'undefined' && (modal || transferOpen) && createPortal(<>
         {transferOpen && <div ref={transferRef}>
           <TransferOwnershipModal isOpen classroom={transferClassroom} teachers={teachers}

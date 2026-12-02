@@ -1,15 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { Check, Copy, KeyRound, Lock, Users } from 'lucide-react';
 import { adminAccountsApi, adminAccountKeys } from '@/features/admin/api/adminAccountsApi';
 import { formatUtcToVn } from '@/features/admin/utils/adminFormatters';
 import { AdminStatusPill } from '@/features/admin/components/AdminEditorialPrimitives';
+import { InteractiveCourseBackground } from '@/features/dashboard/components/InteractiveCourseBackground';
 import type { ClassroomShellModel } from '../hooks/useClassroomShellData';
+import { ClassroomPendingText } from './ClassroomContentSkeletons';
 import { ClassroomHeaderActions } from './ClassroomHeaderActions';
+import { UserAvatar } from './UserAvatar';
 
 export function AdminClassroomGovernanceHeader({ model }: { model: ClassroomShellModel }) {
   const { classroom, classId, counts, isLoading } = model;
   const [copyState, setCopyState] = useState<'copied' | 'failed'>();
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+  }, []);
   const teacherDirectory = useQuery({
     queryKey: [...adminAccountKeys.all, 'classroom-teacher-directory'],
     enabled: Boolean(model.canAccess && classroom && !('ownerName' in classroom)),
@@ -27,11 +35,21 @@ export function AdminClassroomGovernanceHeader({ model }: { model: ClassroomShel
   });
 
   if (!classroom) return isLoading ? (
-    <header className="admin-card space-y-3" role="status" aria-busy="true">
+    <header
+      className="classroom-summary-card relative overflow-hidden mb-7 p-6 sm:p-8 rounded-2xl bg-[#090909] text-white border border-white/12 shadow-[0_16px_36px_-12px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] cursor-default"
+      role="status"
+      aria-busy="true"
+    >
       <span className="sr-only">Loading classroom…</span>
-      <div className="h-3 w-28 animate-pulse rounded bg-slate-200" />
-      <div className="h-7 w-52 max-w-full animate-pulse rounded bg-slate-200" />
-      <div className="h-5 w-80 max-w-full animate-pulse rounded bg-slate-200" />
+      <InteractiveCourseBackground variant="hero" />
+      <div className="relative z-10 space-y-3.5">
+        <div className="flex items-center gap-2">
+          <ClassroomPendingText className="w-16" />
+          <ClassroomPendingText className="w-24" />
+        </div>
+        <ClassroomPendingText className="h-8 w-64 max-w-full" />
+        <ClassroomPendingText className="w-96 max-w-full" />
+      </div>
     </header>
   ) : null;
 
@@ -41,63 +59,145 @@ export function AdminClassroomGovernanceHeader({ model }: { model: ClassroomShel
   const ownerEmail = 'ownerEmail' in classroom ? classroom.ownerEmail : owner?.email;
   const joinPolicy = classroom.codeLocked ? 'Code Locked'
     : !classroom.joiningOpen ? 'Joining Closed'
-      : classroom.joinMode === 'REQUIRE_APPROVAL' ? 'Approval Required' : 'Open';
+      : classroom.joinMode === 'REQUIRE_APPROVAL' ? 'Approval Required' : 'Auto Join';
+  const activeMembersCount = counts.members.status === 'ready' ? counts.members.value : null;
 
   async function copyCode() {
     if (!classCode) return;
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
     try {
       await navigator.clipboard.writeText(classCode);
       setCopyState('copied');
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopyState(current => (current === 'copied' ? undefined : current));
+      }, 2000);
     } catch {
       setCopyState('failed');
     }
   }
 
   return (
-    <header className="admin-card space-y-3">
-      <nav aria-label="Classroom governance breadcrumb" className="flex flex-wrap items-center gap-2 text-sm">
-        <Link to="/admin/classrooms" className="font-semibold underline">Classrooms</Link>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page" className="break-all font-mono">{classCode || classId}</span>
-      </nav>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="min-w-0 break-words text-2xl font-bold tracking-tight">{classroom.name}</h1>
-        <AdminStatusPill tone={classroom.status === 'ACTIVE' ? 'sage' : 'amber'} dot>{classroom.status}</AdminStatusPill>
+    <header
+      className="classroom-summary-card relative overflow-hidden mb-7 p-6 sm:p-8 rounded-2xl bg-[#090909] text-white border border-white/12 shadow-[0_16px_36px_-12px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] cursor-default"
+      aria-labelledby="classroom-title"
+    >
+      <InteractiveCourseBackground variant="hero" />
+      <div
+        className="absolute inset-0 pointer-events-none rounded-2xl"
+        aria-hidden="true"
+        style={{
+          background:
+            'radial-gradient(58% 92% at 14% 48%, rgba(9, 9, 9, 0.72) 0%, rgba(9, 9, 9, 0) 100%)',
+        }}
+      />
+
+      <div className="relative z-10 flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+        <div className="space-y-3.5 flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <nav aria-label="Classroom governance breadcrumb" className="inline-flex items-center gap-1.5 text-[11.5px] text-[#A0A0A0] mr-1">
+              <Link to="/admin/classrooms" className="font-semibold text-[#E5E5E5] hover:text-white underline underline-offset-2">Classrooms</Link>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page" className="break-all font-mono text-[#A0A0A0]">{classCode || classId}</span>
+            </nav>
+
+            <span
+              className={`inline-flex items-center text-[11.5px] font-semibold px-2.5 py-0.5 rounded-md border ${
+                classroom.status === 'ACTIVE'
+                  ? 'bg-white/10 text-[#FFFFFF] border-white/20'
+                  : 'bg-[#171717] text-[#A0A0A0] border-white/10'
+              }`}
+            >
+              {classroom.status}
+            </span>
+
+            <span className="text-[11.5px] font-medium px-2.5 py-0.5 rounded-md bg-white/5 text-[#E5E5E5] border border-white/10">
+              {joinPolicy}
+            </span>
+
+            {classroom.codeLocked && (
+              <span className="inline-flex items-center gap-1 text-[11.5px] font-medium px-2.5 py-0.5 rounded-md bg-white/5 text-[#E5E5E5] border border-white/10">
+                <Lock size={11} className="shrink-0 text-[#A0A0A0]" />
+                Code Locked
+              </span>
+            )}
+          </div>
+
+          <h1
+            id="classroom-title"
+            className="min-w-0 break-words text-2xl sm:text-3xl font-extrabold text-[#FFFFFF] tracking-tight leading-tight"
+          >
+            {classroom.name}
+          </h1>
+
+          <div className="flex items-center gap-3 pt-0.5">
+            <UserAvatar
+              name={ownerName || classroom.ownerId}
+              size="md"
+              presence="ACTIVE"
+              ringColor="ring-[#141517]"
+              className="[&>div:first-child]:bg-[#1c1c1c] [&>div:first-child]:border-white/15 [&>div:first-child]:text-[#E5E5E5] [&>div:first-child]:shadow-inner"
+            />
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#A0A0A0] block leading-tight">
+                Instructor
+              </span>
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-sm font-bold text-[#FFFFFF] leading-tight break-all">
+                  {ownerName || classroom.ownerId}
+                </span>
+                {ownerEmail && <span className="text-xs text-[#A0A0A0] break-all">{ownerEmail}</span>}
+              </div>
+            </div>
+          </div>
+
+          {classroom.description && (
+            <p className="break-words text-xs sm:text-sm text-[#A0A0A0] max-w-3xl leading-relaxed pt-1">
+              {classroom.description}
+            </p>
+          )}
+        </div>
+
+        <div className="classroom-header-actions flex flex-col items-start lg:items-end gap-2 shrink-0 self-start pt-1">
+          <ClassroomHeaderActions key={classId} model={model} showPreviewExit={false} teacherDirectory={teacherDirectory} />
+        </div>
       </div>
-      <dl className="flex flex-wrap items-start gap-x-8 gap-y-3 text-sm">
-        <div className="min-w-0">
-          <dt className="text-xs text-slate-600">Owner Teacher</dt>
-          <dd className="break-all">
-            <strong>{ownerName || classroom.ownerId}</strong>
-            {ownerEmail && <span className="ml-2 text-slate-700">{ownerEmail}</span>}
-          </dd>
+
+      <div className="relative z-10 mt-6 pt-4 border-t border-white/10 flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-[#A0A0A0]">
+        <div className="inline-flex items-center gap-1.5" aria-busy={counts.members.status === 'loading'}>
+          <Users size={14} className="text-[#A0A0A0] shrink-0" />
+          <span>
+            <strong className="font-semibold text-[#FFFFFF] tabular-nums">
+              {counts.members.status === 'loading' ? <span role="status">Loading…</span> : activeMembersCount ?? '—'}
+            </strong>{' '}
+            {activeMembersCount === 1 ? 'student enrolled' : 'students enrolled'}
+          </span>
         </div>
-        <div>
-          <dt className="text-xs text-slate-600">Class Code</dt>
-          <dd className="flex flex-wrap items-center gap-2">
-            <code>{classCode || '—'}</code>
-            {classCode && <button type="button" className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold" aria-label="Copy class code" onClick={copyCode}>
-              {copyState === 'copied' ? 'Copied' : 'Copy'}
-            </button>}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-slate-600">Active Students</dt>
-          <dd className="font-semibold tabular-nums" aria-busy={counts.members.status === 'loading'}>
-            {counts.members.status === 'loading' ? <span role="status">Loading…</span> : counts.members.value ?? '—'}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-slate-600">Join Policy</dt>
-          <dd className="font-semibold">{joinPolicy}</dd>
-        </div>
-      </dl>
-      <span role="status" className={copyState === 'failed' ? 'block text-sm text-rose-800' : 'sr-only'}>
-        {copyState === 'copied' ? 'Class code copied.' : copyState === 'failed' ? 'Copy failed. Select the code to copy it manually.' : ''}
-      </span>
-      {classroom.description && <p className="break-words text-sm text-slate-700">{classroom.description}</p>}
-      <div className="border-t border-slate-200 pt-3">
-        <ClassroomHeaderActions key={classId} model={model} showPreviewExit={false} teacherDirectory={teacherDirectory} />
+
+        {classCode && (
+          <div className="inline-flex items-center gap-1.5 font-mono">
+            <KeyRound size={14} className="text-[#A0A0A0] shrink-0" />
+            <span className="text-[#A0A0A0]">Code:</span>
+            <button
+              type="button"
+              onClick={copyCode}
+              className="classroom-code-copy-btn inline-flex items-center gap-1.5 font-bold text-[#FFFFFF] hover:text-[#E5E5E5] bg-white/10 hover:bg-white/15 border border-white/15 px-2.5 py-0.5 rounded transition-colors"
+              title="Copy class code"
+              aria-label="Copy class code"
+            >
+              <span>{classCode}</span>
+              {copyState === 'copied' ? (
+                <Check size={12} className="text-[#FFFFFF]" />
+              ) : (
+                <Copy size={11} className="text-[#A0A0A0]" />
+              )}
+            </button>
+          </div>
+        )}
+
+        <span role="status" className={copyState === 'failed' ? 'text-xs text-rose-300' : 'sr-only'}>
+          {copyState === 'copied' ? 'Class code copied.' : copyState === 'failed' ? 'Copy failed. Select the code to copy it manually.' : ''}
+        </span>
       </div>
     </header>
   );
