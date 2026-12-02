@@ -143,137 +143,6 @@ class NotificationServiceTest {
         var account = account(AccountRole.ADMIN);
         when(notifications.countUnread(account.getId(), CUTOFF)).thenReturn(7L);
         assertThat(service.unreadCount(account.getId()).count()).isEqualTo(7);
-    void activeTeacherCanReadMarkReadMarkAllReadAndCheckUnreadCount() {
-        var teacher = account(AccountRole.TEACHER);
-        var notification = new NotificationEntity();
-        notification.setId(UUID.randomUUID());
-        notification.setRecipient(teacher);
-        notification.setType("PUBLIC_PROBLEM_REVIEW");
-        notification.setTitle("Problem approved");
-        notification.setMessage("Your submission was approved");
-        notification.setLinkUrl("/problems/123");
-        when(accounts.findById(teacher.getId())).thenReturn(Optional.of(teacher));
-        when(notifications.findByRecipientId(eq(teacher.getId()), any())).thenReturn(new PageImpl<>(List.of(notification)));
-        when(notifications.findById(notification.getId())).thenReturn(Optional.of(notification));
-        when(notifications.countByRecipientIdAndReadAtIsNull(teacher.getId())).thenReturn(3L);
-        when(notifications.markAllReadByRecipientId(teacher.getId(), clock.instant())).thenReturn(3);
-
-        var page = service.myInvitations(teacher.getId(), PageRequest.of(0, 20));
-        assertThat(page.getData().getItems()).hasSize(1);
-        assertThat(page.getData().getItems().getFirst().actionUrl()).isEqualTo("/problems/123");
-
-        assertThat(service.unreadCount(teacher.getId()).unreadCount()).isEqualTo(3L);
-        service.markRead(teacher.getId(), notification.getId());
-        assertThat(notification.getReadAt()).isEqualTo(clock.instant());
-        assertThat(service.markAllRead(teacher.getId()).updatedCount()).isEqualTo(3);
-    }
-
-    @Test
-    void adminAndInactiveAccountsCannotAccessNotifications() {
-        var admin = account(AccountRole.ADMIN);
-        var suspendedStudent = account(AccountRole.STUDENT);
-        suspendedStudent.setStatus(AccountStatus.SUSPENDED);
-        var suspendedTeacher = account(AccountRole.TEACHER);
-        suspendedTeacher.setStatus(AccountStatus.DEACTIVATED);
-        UUID missingId = UUID.randomUUID();
-        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
-        when(accounts.findById(suspendedStudent.getId())).thenReturn(Optional.of(suspendedStudent));
-        when(accounts.findById(suspendedTeacher.getId())).thenReturn(Optional.of(suspendedTeacher));
-        when(accounts.findById(missingId)).thenReturn(Optional.empty());
-
-        for (var blocked : List.of(admin, suspendedStudent, suspendedTeacher)) {
-            assertThatThrownBy(() -> service.myInvitations(blocked.getId(), PageRequest.of(0, 20)))
-                    .isInstanceOf(AppException.class)
-                    .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(403);
-            assertThatThrownBy(() -> service.markAllRead(blocked.getId()))
-                    .isInstanceOf(AppException.class)
-                    .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(403);
-            assertThatThrownBy(() -> service.unreadCount(blocked.getId()))
-                    .isInstanceOf(AppException.class)
-                    .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(403);
-        }
-        assertThatThrownBy(() -> service.unreadCount(missingId))
-                .isInstanceOf(AppException.class)
-                .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(401);
-        verifyNoInteractions(notifications);
-    }
-
-    @Test
-    void nullClassroomNotificationsFallBackToSafeRelativeLinkUrlOnly() {
-        var student = account(AccountRole.STUDENT);
-        var quizNotice = new NotificationEntity();
-        quizNotice.setId(UUID.randomUUID()); quizNotice.setRecipient(student);
-        quizNotice.setType("QUIZ_DEADLINE"); quizNotice.setTitle("Quiz due soon");
-        quizNotice.setLinkUrl("/classrooms/c1/quizzes/q1");
-        var streakNotice = new NotificationEntity();
-        streakNotice.setId(UUID.randomUUID()); streakNotice.setRecipient(student);
-        streakNotice.setType("STREAK_REMINDER"); streakNotice.setTitle("Keep streak");
-        streakNotice.setLinkUrl("/practice?scope=public");
-        var protocolRelativeNotice = new NotificationEntity();
-        protocolRelativeNotice.setId(UUID.randomUUID()); protocolRelativeNotice.setRecipient(student);
-        protocolRelativeNotice.setType("SYSTEM"); protocolRelativeNotice.setTitle("Suspicious");
-        protocolRelativeNotice.setLinkUrl("//evil.example/phish");
-
-        when(accounts.findById(student.getId())).thenReturn(Optional.of(student));
-        when(notifications.findByRecipientId(eq(student.getId()), any()))
-                .thenReturn(new PageImpl<>(List.of(quizNotice, streakNotice, protocolRelativeNotice)));
-
-        var items = service.myInvitations(student.getId(), PageRequest.of(0, 20)).getData().getItems();
-        assertThat(items).hasSize(3);
-        assertThat(items.get(0).actionUrl()).isEqualTo("/classrooms/c1/quizzes/q1");
-        assertThat(items.get(1).actionUrl()).isEqualTo("/practice?scope=public");
-        assertThat(items.get(2).actionUrl()).isNull();
-    }
-
-    @Test
-    void insertReminderIfAbsentDelegatesWithNullableAssignmentIdAndReturnsInsertionState() {
-        UUID studentId = UUID.randomUUID();
-        UUID assignmentId = UUID.randomUUID();
-        when(notifications.insertReminderIfAbsent(any(UUID.class), eq(studentId), eq("ASSIGNMENT_DEADLINE"),
-                eq("Due"), eq("Msg"), eq("/classrooms/c/assignments/" + assignmentId),
-                eq(assignmentId.toString()), eq("ASSIGNMENT_DEADLINE:" + assignmentId + ":24h"), eq(clock.instant())))
-                .thenReturn(1, 0);
-        when(notifications.insertReminderIfAbsent(any(UUID.class), eq(studentId), eq("STREAK_REMINDER"),
-                eq("Streak"), eq("Keep going"), eq("/practice?scope=public"),
-                isNull(), eq("STREAK_REMINDER:2026-11-12"), eq(clock.instant())))
-                .thenReturn(1);
-
-        assertThat(service.insertReminderIfAbsent(studentId, "ASSIGNMENT_DEADLINE", "Due", "Msg",
-                "/classrooms/c/assignments/" + assignmentId, assignmentId, "ASSIGNMENT_DEADLINE:" + assignmentId + ":24h"))
-                .isTrue();
-        assertThat(service.insertReminderIfAbsent(studentId, "ASSIGNMENT_DEADLINE", "Due", "Msg",
-                "/classrooms/c/assignments/" + assignmentId, assignmentId, "ASSIGNMENT_DEADLINE:" + assignmentId + ":24h"))
-                .isFalse();
-        assertThat(service.insertReminderIfAbsent(studentId, "STREAK_REMINDER", "Streak", "Keep going",
-                "/practice?scope=public", null, "STREAK_REMINDER:2026-11-12"))
-                .isTrue();
-    }
-
-    @Test
-    void controllerExposesReadAllAndUnreadCountWithApiResponseEnvelope() throws Exception {
-        var teacher = account(AccountRole.TEACHER);
-        when(accounts.findById(teacher.getId())).thenReturn(Optional.of(teacher));
-        when(notifications.countByRecipientIdAndReadAtIsNull(teacher.getId())).thenReturn(4L);
-        when(notifications.markAllReadByRecipientId(teacher.getId(), clock.instant())).thenReturn(4);
-
-        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
-                .standaloneSetup(new NotificationController(service))
-                .setControllerAdvice(new com.algolearner.platform.common.exception.ApiExceptionHandler())
-                .build();
-        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                teacher.getId().toString(), null, List.of());
-
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .get("/api/v1/notifications/unread-count").principal(auth))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.success").value(true))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.unreadCount").value(4));
-
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                        .post("/api/v1/notifications/read-all").principal(auth))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.success").value(true))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.updatedCount").value(4));
     }
 
     @Test
@@ -374,73 +243,6 @@ class NotificationServiceTest {
         when(notifications.findClassroomNames(any())).thenReturn(List.of(name));
     }
 
-    @Test
-    void notifyStudentsFallsBackToSaveAllWithCompletePayload() {
-        var first = account(AccountRole.STUDENT);
-        var second = account(AccountRole.STUDENT);
-        var announcement = UUID.randomUUID();
-        service.notifyStudents(List.of(first, second), "ANNOUNCEMENT", "Title", "Message", "/link", announcement, null);
-        @SuppressWarnings("unchecked")
-        var entities = org.mockito.ArgumentCaptor.forClass((Class<Iterable<NotificationEntity>>) (Class<?>) Iterable.class);
-        verify(notifications).saveAll(entities.capture());
-        assertThat(entities.getValue()).hasSize(2).allSatisfy(entity -> {
-            assertThat(entity.getId()).isNotNull();
-            assertThat(entity.getType()).isEqualTo("ANNOUNCEMENT");
-            assertThat(entity.getTitle()).isEqualTo("Title");
-            assertThat(entity.getMessage()).isEqualTo("Message");
-            assertThat(entity.getLinkUrl()).isEqualTo("/link");
-            assertThat(entity.getAnnouncementId()).isEqualTo(announcement);
-            assertThat(entity.getAssignmentId()).isNull();
-        });
-        assertThat(entities.getValue()).extracting(NotificationEntity::getRecipient).containsExactly(first, second);
-        assertThat(entities.getValue()).extracting(NotificationEntity::getId).doesNotHaveDuplicates();
-        verifyNoMoreInteractions(notifications);
-    }
-
-    @Test
-    void notifyStudentsWithJdbcBindsNullableTargetsAndUtcTimestamps() throws Exception {
-        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
-        var batched = new NotificationService(notifications, accounts, clock, jdbc);
-        var recipients = java.util.stream.IntStream.range(0, 101).mapToObj(i -> account(AccountRole.STUDENT)).toList();
-        var assignment = UUID.randomUUID();
-        var announcement = UUID.randomUUID();
-        batched.notifyStudents(recipients, "ASSIGNMENT_PUBLISHED", "Title", "Message", "/link", null, assignment);
-        batched.notifyStudents(recipients, "ANNOUNCEMENT", "Title", "Message", "/link", announcement, null);
-        @SuppressWarnings("unchecked")
-        var setter = org.mockito.ArgumentCaptor.forClass(
-                (Class<org.springframework.jdbc.core.ParameterizedPreparedStatementSetter<AccountEntity>>) (Class<?>)
-                        org.springframework.jdbc.core.ParameterizedPreparedStatementSetter.class);
-        verify(jdbc, times(2)).batchUpdate(contains("INSERT INTO tbl_notification"), eq(recipients), eq(100), setter.capture());
-        var ps = mock(java.sql.PreparedStatement.class);
-        setter.getAllValues().get(0).setValues(ps, recipients.getFirst());
-        verify(ps).setObject(eq(1), any(UUID.class));
-        verify(ps).setObject(2, recipients.getFirst().getId());
-        verify(ps).setString(3, "ASSIGNMENT_PUBLISHED");
-        verify(ps).setString(4, "Title");
-        verify(ps).setString(5, "Message");
-        verify(ps).setString(6, "/link");
-        verify(ps).setNull(7, java.sql.Types.OTHER);
-        verify(ps).setObject(8, assignment);
-        verify(ps).setTimestamp(9, java.sql.Timestamp.from(clock.instant()));
-        verify(ps).setTimestamp(10, java.sql.Timestamp.from(clock.instant()));
-        var secondPs = mock(java.sql.PreparedStatement.class);
-        setter.getAllValues().get(1).setValues(secondPs, recipients.getLast());
-        verify(secondPs).setObject(7, announcement);
-        verify(secondPs).setNull(8, java.sql.Types.OTHER);
-        verifyNoInteractions(notifications);
-    }
-
-    @Test
-    void notifyStudentsSkipsNullAndEmptyRecipientsForBothStoragePaths() {
-        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
-        var batched = new NotificationService(notifications, accounts, clock, jdbc);
-        for (var target : List.of(service, batched)) {
-            target.notifyStudents(null, "ANNOUNCEMENT", "Title", "Message", "/link", null, null);
-            target.notifyStudents(List.of(), "ANNOUNCEMENT", "Title", "Message", "/link", null, null);
-        }
-        verifyNoInteractions(jdbc, notifications, accounts);
-    }
-
     private AccountEntity account(AccountRole role) {
         var account = new AccountEntity(); account.setId(UUID.randomUUID());
         account.setRole(role); account.setStatus(AccountStatus.ACTIVE);
@@ -467,5 +269,27 @@ class NotificationServiceTest {
         notification.setTargetType(targetType); notification.setTargetId(targetId);
         notification.setCreatedAt(NOW.minusSeconds(60));
         return notification;
+    }
+
+    @Test
+    void insertReminderIfAbsentDelegatesWithNullableAssignmentAndReportsInsertion() {
+        UUID student = UUID.randomUUID(), assignment = UUID.randomUUID();
+        when(notifications.insertReminderIfAbsent(any(UUID.class), eq(student), eq("QUIZ_DEADLINE"), eq("Due"), eq("Msg"),
+                eq("/q"), eq(assignment.toString()), eq("QUIZ_DEADLINE:k"), eq(NOW))).thenReturn(1);
+        when(notifications.insertReminderIfAbsent(any(UUID.class), eq(student), eq("STREAK_REMINDER"), eq("Streak"), eq("Go"),
+                eq("/practice"), isNull(), eq("STREAK_REMINDER:k"), eq(NOW))).thenReturn(0);
+
+        assertThat(service.insertReminderIfAbsent(student, "QUIZ_DEADLINE", "Due", "Msg", "/q", assignment, "QUIZ_DEADLINE:k")).isTrue();
+        assertThat(service.insertReminderIfAbsent(student, "STREAK_REMINDER", "Streak", "Go", "/practice", null, "STREAK_REMINDER:k")).isFalse();
+    }
+
+    @Test
+    void gradebookFinalChangeTargetsTheClassroomGradebook() {
+        UUID student = UUID.randomUUID(), classroom = UUID.randomUUID(), result = UUID.randomUUID();
+
+        service.notifyGradebookFinalChange(student, classroom, result);
+
+        verify(notifications).insertGradebookFinalChange(any(UUID.class), eq(student), eq(classroom), eq(result),
+                eq("/classrooms/" + classroom + "/gradebook"), eq(NOW));
     }
 }

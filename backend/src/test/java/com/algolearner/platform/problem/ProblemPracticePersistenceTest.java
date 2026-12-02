@@ -28,12 +28,11 @@ class ProblemPracticePersistenceTest {
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_classroom_membership(classroom_id UUID,student_id UUID,status VARCHAR(20))");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_assignment_code_job(job_id UUID)");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_lesson(id UUID PRIMARY KEY,classroom_id UUID,status TEXT)");
-            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_notification(id UUID PRIMARY KEY,recipient_id UUID,type TEXT,title TEXT,message TEXT,link_url TEXT,classroom_id UUID,target_type TEXT,target_id UUID,classroom_invitation_id UUID,announcement_id UUID,assignment_id UUID,dedup_key TEXT,read_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)");
+            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_notification(id UUID PRIMARY KEY,recipient_id UUID,type TEXT CONSTRAINT tbl_notification_type_check CHECK(type='SYSTEM'),title TEXT,message TEXT,link_url TEXT,classroom_id UUID,target_type TEXT,target_id UUID,classroom_invitation_id UUID,announcement_id UUID,assignment_id UUID,dedup_key TEXT,read_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)");
             jdbc.getJdbcTemplate().execute("CREATE UNIQUE INDEX uq_notification_recipient_dedup ON tbl_notification(recipient_id,dedup_key) WHERE dedup_key IS NOT NULL");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_lesson_linked_item(lesson_id UUID,item_type TEXT,item_id UUID)");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_audit_log(id BIGSERIAL PRIMARY KEY,actor_id UUID,actor_role TEXT,target_type TEXT,target_id TEXT,action TEXT,before_state TEXT,after_state TEXT,reason TEXT,correlation_id TEXT,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)");
             migration(jdbc,"V202611180008__persistent_isolated_judge.sql");migration(jdbc,"V202611180010__public_problem_and_class_practice.sql");
-            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_notification(type text CONSTRAINT tbl_notification_type_check CHECK(type='SYSTEM'))");
             migration(jdbc,"V202611280001__public_practice_catalog.sql");
             migration(jdbc,"V202611280002__public_practice_security.sql");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_public_course_unit(content_blocks JSONB)");
@@ -43,8 +42,7 @@ class ProblemPracticePersistenceTest {
             jdbc.update("INSERT INTO tbl_classroom_membership VALUES(:class,:student,'ACTIVE')",Map.of("class",classroom,"student",student));
             var tx=new TransactionTemplate(new DataSourceTransactionManager(ds));var json=new ObjectMapper();
             var judge=new JdbcJudgeGateway(jdbc,json,tx);var clock=Clock.fixed(Instant.parse("2026-11-18T12:00:00Z"),ZoneOffset.UTC);
-            var audit=new AuditService(jdbc.getJdbcTemplate(),clock);var problem=new ProblemService(jdbc,json,judge,audit,clock,new com.algolearner.platform.notification.NotificationPublisher(jdbc,clock));
-            var audit=new AuditService(jdbc.getJdbcTemplate(),clock);var problem=new ProblemService(jdbc,json,judge,audit,clock,org.mockito.Mockito.mock(ProblemReviewNotifier.class));
+            var audit=new AuditService(jdbc.getJdbcTemplate(),clock);var problem=new ProblemService(jdbc,json,judge,audit,clock,new ProblemReviewNotifier(jdbc,new com.algolearner.platform.notification.NotificationPublisher(jdbc,clock)));
             var practice=new ClassPracticeService(jdbc,json,judge,problem,problem,audit);
             var content=new ProblemService.Content("Echo","Read and echo",Set.of(Language.PYTHON),
                     List.of(new TestCaseSnapshot("sample","sample",true,false),new TestCaseSnapshot("hidden secret","hidden answer",false,false)),new Limits(10,2000,65536),Feedback.TESTCASE_STATUS);

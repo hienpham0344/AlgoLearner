@@ -292,7 +292,6 @@ public class QuizService {
         owner(actor,classroom); var quizRow=quiz(classroom,quizId,true);
         var students=jdbc.query("select distinct student_id from tbl_quiz_attempt where quiz_id=? and status='SUBMITTED' and score is not null and not grade_published",(rs,n)->rs.getObject(1,UUID.class),quizId);
         jdbc.update("update tbl_quiz_attempt set grade_published=true,version=version+1,updated_at=? where quiz_id=? and status='SUBMITTED' and score is not null and not grade_published",ts(now()),quizId);
-        students.forEach(student->lessons.recomputeForItem(classroom,LinkedItemType.QUIZ,quizId,student));
         students.forEach(student->notifyQuizGrade(com.algolearner.platform.notification.NotificationType.GRADE_PUBLISHED,quizRow,student,
                 "Đã công bố điểm: "+quizRow.title(),null,"PUBLISHED:"+student));
         students.forEach(student -> {

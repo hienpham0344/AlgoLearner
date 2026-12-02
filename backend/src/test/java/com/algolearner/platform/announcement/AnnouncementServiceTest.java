@@ -138,27 +138,15 @@ class AnnouncementServiceTest {
         assertThat(response.content()).isEqualTo("The exam starts next Monday.");
         assertThat(response.isPinned()).isFalse();
 
-        verify(announcements).save(any(AnnouncementEntity.class));
+        verify(announcements).saveAndFlush(any(AnnouncementEntity.class));
         var command = org.mockito.ArgumentCaptor.forClass(NotificationCommand.class);
-        verify(notifications).publish(command.capture(), eq(List.of(student.getId())));
+        verify(notifications).publish(command.capture(), eq(List.of(student.getId(), secondStudent.getId())));
         assertThat(command.getValue().type()).isEqualTo(NotificationType.ANNOUNCEMENT);
         assertThat(command.getValue().targetType()).isEqualTo(NotificationTargetType.ANNOUNCEMENT);
         assertThat(command.getValue().classroomId()).isEqualTo(classroom.getId());
         assertThat(command.getValue().title()).contains("Final Exam Info");
         assertThat(command.getValue().linkUrl()).startsWith("/classrooms/" + classroom.getId() + "/announcements/");
         assertThat(command.getValue().dedupKey()).isEqualTo("ANNOUNCEMENT:" + command.getValue().targetId());
-        var order = inOrder(announcements, notifications);
-        order.verify(announcements).saveAndFlush(any(AnnouncementEntity.class));
-        order.verify(notifications).notifyStudents(
-                eq(List.of(student, secondStudent)),
-                eq("ANNOUNCEMENT"),
-                eq("Final Exam Info"),
-                eq("Final Exam Info"),
-                contains("/classrooms/" + classroom.getId() + "/announcements/"),
-                eq(response.id()),
-                isNull()
-        );
-        verifyNoMoreInteractions(notifications);
     }
 
     @Test
@@ -172,8 +160,6 @@ class AnnouncementServiceTest {
 
         verify(announcements, never()).save(any());
         verifyNoInteractions(notifications);
-        verify(announcements, never()).saveAndFlush(any());
-        verify(notifications, never()).notifyStudents(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

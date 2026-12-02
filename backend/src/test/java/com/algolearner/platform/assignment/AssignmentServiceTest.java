@@ -17,6 +17,7 @@ import com.algolearner.platform.notification.NotificationPublisher;
 import com.algolearner.platform.lesson.LessonLinkedItemRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -932,9 +933,11 @@ class AssignmentServiceTest {
 
         var order = inOrder(assignments, notifications);
         order.verify(assignments).saveAndFlush(assignment);
-        order.verify(notifications).notifyStudents(List.of(student, second), "ASSIGNMENT_PUBLISHED",
-                "New assignment: " + assignment.getTitle(), assignment.getTitle(),
-                "/classrooms/" + classroom.getId() + "/assignments/" + assignment.getId(), null, assignment.getId());
+        var command = ArgumentCaptor.forClass(com.algolearner.platform.notification.NotificationCommand.class);
+        order.verify(notifications).publish(command.capture(), eq(List.of(student.getId(), second.getId())));
+        assertThat(command.getValue().type()).isEqualTo(com.algolearner.platform.notification.NotificationType.ASSIGNMENT_PUBLISHED);
+        assertThat(command.getValue().linkUrl()).isEqualTo("/classrooms/" + classroom.getId() + "/assignments/" + assignment.getId());
+        assertThat(command.getValue().dedupKey()).isEqualTo("ASSIGNMENT_PUBLISHED:" + assignment.getId());
         verifyNoMoreInteractions(notifications);
     }
 

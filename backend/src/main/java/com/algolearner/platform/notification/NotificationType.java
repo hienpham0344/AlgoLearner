@@ -1,6 +1,6 @@
 package com.algolearner.platform.notification;
 
-/** SRS 4.13 event catalogue. Streak reminders (FR-NOT-003) are deferred for the MVP and intentionally absent. */
+/** SRS 4.13 event catalogue. */
 public enum NotificationType {
     CLASS_INVITATION,
     CLASS_JOIN_APPROVED,
@@ -10,8 +10,11 @@ public enum NotificationType {
     ASSIGNMENT_LOCKED,
     ASSIGNMENT_REOPENED,
     ASSIGNMENT_REJUDGE,
+    QUIZ_DEADLINE,
+    STREAK_REMINDER,
     GRADE_PUBLISHED,
     GRADE_CHANGED,
+    GRADEBOOK_FINAL_CHANGED,
     PUBLIC_COURSE_REVIEW,
     PUBLIC_PROBLEM_REVIEW,
     SYSTEM

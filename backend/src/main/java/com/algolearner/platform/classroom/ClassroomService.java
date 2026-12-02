@@ -58,15 +58,14 @@ public class ClassroomService {
                             ClassroomJoinRequestRepository requests, ClassroomInvitationRepository invitations,
                             NotificationRepository notifications, AccountRepository accounts, Clock clock,
                             ClassroomPairLock pairLock, EntityManager entityManager, AuditService audit, AccountIdentityResolver identityResolver,
-                            ClassroomPracticeRepository practices, NotificationPublisher notificationPublisher) {
-                            ClassroomPracticeRepository practices, GradebookRepository gradebooks,
+                            ClassroomPracticeRepository practices, NotificationPublisher notificationPublisher,
+                            GradebookRepository gradebooks,
                             GradeSchemeRevisionRepository gradeSchemeRevisions) {
         this.classrooms = classrooms; this.memberships = memberships; this.requests = requests;
         this.invitations = invitations; this.notifications = notifications; this.accounts = accounts; this.clock = clock;
         this.pairLock = pairLock; this.entityManager = entityManager;
         this.audit = audit; this.identityResolver = identityResolver;
-        this.notificationPublisher = notificationPublisher;
-        this.practices = practices;
+        this.practices = practices; this.notificationPublisher = notificationPublisher;
         this.gradebooks = gradebooks;
         this.gradeSchemeRevisions = gradeSchemeRevisions;
     }

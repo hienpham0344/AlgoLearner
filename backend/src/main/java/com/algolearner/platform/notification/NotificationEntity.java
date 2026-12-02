@@ -32,8 +32,6 @@ public class NotificationEntity extends BaseAuditableEntity {
     private UUID targetId;
     @Column(name = "dedup_key", length = 200)
     private String dedupKey;
-    @Column(name = "gradebook_result_id")
-    private UUID gradebookResultId;
     @jakarta.validation.constraints.Size(max = 255)
     @Column(name = "title", length = 255)
     private String title;
@@ -41,8 +39,6 @@ public class NotificationEntity extends BaseAuditableEntity {
     private String message;
     @Column(name = "link_url")
     private String linkUrl;
-    @Column(name = "dedupe_key", length = 128)
-    private String dedupeKey;
     @Column(nullable = false, length = 40) private String type;
     @Column(name = "read_at") private Instant readAt;
     @Column(name = "deleted_at") private Instant deletedAt;

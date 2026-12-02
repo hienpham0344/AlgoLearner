@@ -303,12 +303,6 @@ public class AssignmentService {
         notifications.publish(new NotificationCommand(type, NotificationTargetType.ASSIGNMENT, assignment.getId(), classroomId,
                 title, assignment.getClassroom().getName(), "/classrooms/" + classroomId + "/assignments/" + assignment.getId(),
                 dedupKey), recipients);
-        UUID classroomId = saved.getClassroom().getId();
-        var activeMembers = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE);
-        notifications.notifyStudents(activeMembers.stream()
-                        .map(ClassroomMembershipEntity::getStudent).toList(),
-                "ASSIGNMENT_PUBLISHED", "New assignment: " + saved.getTitle(), saved.getTitle(),
-                "/classrooms/" + classroomId + "/assignments/" + saved.getId(), null, saved.getId());
     }
 
     @Transactional

@@ -43,11 +43,4 @@ public final class NotificationDtos {
                              @Schema(description = "Route to navigate to; null when access is denied") String actionUrl,
                              @Schema(description = "TARGET_NOT_FOUND or ACCESS_DENIED when not accessible") String reason,
                              Instant readAt) { }
-    public record InvitationNotificationView(UUID id, UUID invitationId, UUID classroomId,
-            String classroomName, String status, Instant expiresAt, Instant createdAt, Instant readAt,
-            String type, String title, String message, String targetType, UUID targetId, String actionUrl) { }
-
-    public record MarkAllReadResponse(int updatedCount) { }
-
-    public record UnreadCountResponse(long unreadCount) { }
 }
