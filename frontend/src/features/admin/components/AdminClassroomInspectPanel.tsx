@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Terminal } from 'lucide-react';
 import { classroomError } from '@/features/classroom/api/classroomApi';
 import {
   adminClassroomInspectApi as api,
@@ -54,6 +55,10 @@ function Status({ value }: { value: string }) {
   const tone = ['ACTIVE', 'PUBLISHED', 'GRADED', 'COMPLETE', 'AVAILABLE'].includes(value) ? 'sage'
     : ['ARCHIVED', 'PENDING', 'SUBMITTED', 'REJUDGING', 'LATE'].includes(value) ? 'amber' : 'neutral';
   return <AdminStatusPill tone={tone}>{value.replace(/_/g, ' ')}</AdminStatusPill>;
+}
+
+function CountPill({ count, label }: { count: number; label: string }) {
+  return <AdminStatusPill tone="neutral" mono>{count} {label}{count === 1 ? '' : 's'}</AdminStatusPill>;
 }
 
 function applyDemoOperation(data: AdminClassroomInspectDemo, assignmentId: string, input: OperationInput): AdminClassroomInspectDemo {
@@ -170,66 +175,100 @@ function InspectWorkspace({ mode, classroomId, classroomStatus, classroomName }:
   const writePolicy = 'This classroom is archived. Unarchive it to run judge operations.';
   const policyId = useId();
   return (
-    <section className="admin-card min-w-0 space-y-4" aria-label={classroomName ? `Inspect & Judge Ops for ${classroomName}` : 'Inspect & Judge Ops'}>
-      <div className="admin-tabs" role="group" aria-label="Inspection sections">
-        <button type="button" className={`admin-tab ${section === 'assignments' ? 'is-active' : ''}`}
-          aria-pressed={section === 'assignments'} onClick={() => setSection('assignments')}>Assignments &amp; Judge Ops</button>
-        <button type="button" className={`admin-tab ${section === 'practices' ? 'is-active' : ''}`}
-          aria-pressed={section === 'practices'} onClick={() => setSection('practices')}>Classroom Practices (Read-Only)</button>
-      </div>
-      {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+    <section className="admin-inspect" aria-label={classroomName ? `Inspect & Judge Ops for ${classroomName}` : 'Inspect & Judge Ops'}>
+      <header className="admin-inspect-header-strip">
+        <div className="admin-inspect-intro">
+          <span className="admin-inspect-icon"><Terminal size={18} aria-hidden="true" /></span>
+          <div>
+            <h2 className="admin-card-title">Judge Operations &amp; Inspection</h2>
+            <p className="admin-inspect-helper">Rejudge official submissions, audit evaluation history, and adjust working testcase weights.</p>
+          </div>
+        </div>
+        <div className="admin-inspect-switcher" role="group" aria-label="Inspection sections">
+          <button type="button" className="admin-btn" aria-pressed={section === 'assignments'}
+            onClick={() => setSection('assignments')}>Assignments &amp; Judge Ops</button>
+          <button type="button" className="admin-btn" aria-pressed={section === 'practices'}
+            onClick={() => setSection('practices')}>Classroom Practices (Read-Only)</button>
+        </div>
+      </header>
+      {notice && <p role="status" className="admin-inspect-notice">{notice}</p>}
       {section === 'assignments' ? <>
-        <h2 className="admin-card-title">Classroom assignments</h2>
-        {assignments.length > 0 ? <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(13rem,1fr)_minmax(0,3fr)]">
-          <ul className="space-y-2" aria-label="Classroom assignments">
+        <section className="admin-card">
+          <header className="admin-card-header admin-inspect-card-header">
+            <h3 className="admin-card-title">Classroom assignments</h3>
+            {(!live || assignmentsQuery.data) && <CountPill count={assignments.length} label="assignment" />}
+          </header>
+          {assignments.length > 0 ? <ul className="admin-inspect-assignment-grid" aria-label="Classroom assignments">
             {assignments.map(item => <li key={item.assignmentId}>
-              <button type="button" aria-pressed={assignmentId === item.assignmentId} onClick={() => setSelection(item.assignmentId)}
-                className="admin-inspect-assignment-card w-full rounded-lg border border-slate-200 p-3 text-left text-sm hover:bg-slate-50 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50">
-                <span className="block font-bold">{item.title}</span>
-                <span className="admin-inspect-assignment-meta mt-1 flex flex-wrap items-center gap-2 text-xs"><span>{item.type}</span><Status value={item.status} /></span>
-                <span className="mt-2 block text-xs text-slate-700">Deadline {formatUtcToVn(item.deadline)}</span>
-                <span className="block text-xs text-slate-700">{item.submittedAttemptCount} submitted · {item.gradedAttemptCount} graded · {getCodeQuestions(item).length} code questions</span>
+              <button type="button" className="admin-inspect-assignment-card" aria-pressed={assignmentId === item.assignmentId}
+                onClick={() => setSelection(item.assignmentId)}>
+                <span className="admin-inspect-assignment-heading">
+                  <strong>{item.title}</strong><Status value={item.status} />
+                </span>
+                <span className="admin-inspect-assignment-meta">
+                  <AdminStatusPill tone="neutral" mono>{item.type}</AdminStatusPill>
+                  {item.deadline ? `Due ${formatUtcToVn(item.deadline)}` : 'No deadline'}
+                </span>
+                <span className="admin-inspect-assignment-stats">
+                  {item.submittedAttemptCount} submitted · {item.gradedAttemptCount} graded · {getCodeQuestions(item).length} <abbr title="code questions">code Q</abbr>
+                </span>
               </button>
             </li>)}
-          </ul>
-          {assignment && <div className="min-w-0 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-              <h3 className="font-bold">{assignment.title}</h3>
-              <button type="button" className="admin-btn admin-btn-primary" disabled={archived}
-                title={archived ? writePolicy : undefined} aria-describedby={archived ? policyId : undefined}
-                onClick={() => begin({ kind: 'rejudge' })}>Rejudge Assignment</button>
-            </div>
-            {archived && <p id={policyId} className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{writePolicy}</p>}
-            <TestcaseWeights assignment={assignment} archived={archived} policyId={policyId}
-              onEdit={question => begin({ kind: 'weights', question })} />
-            <section className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-bold">Official submissions</h3>
+          </ul> : <ResourceState resource="assignments" loading={live && assignmentsQuery.isPending} error={assignmentsQuery.error}
+            retry={() => void assignmentsQuery.refetch()} />}
+        </section>
+        {assignment && <>
+          <section className="admin-card">
+            <header className="admin-inspect-selected-header">
+              <div>
+                <h3 className="admin-inspect-title">{assignment.title}</h3>
+                <div className="admin-inspect-assignment-meta">
+                  <AdminStatusPill tone="neutral" mono>{assignment.type}</AdminStatusPill>
+                  <Status value={assignment.status} />
+                  <span>{assignment.deadline ? `Deadline ${formatUtcToVn(assignment.deadline)}` : 'No deadline'}</span>
+                  <span>{assignment.submittedAttemptCount} submitted · {assignment.gradedAttemptCount} graded</span>
+                </div>
+              </div>
+              <div className="admin-inspect-actions">
                 {live && submissionsQuery.data && <button type="button" className={secondaryButton}
                   disabled={submissionsQuery.isFetching} onClick={() => void submissionsQuery.refetch()}>Refresh submissions</button>}
+                <button type="button" className="admin-btn admin-btn-primary" disabled={archived}
+                  title={archived ? writePolicy : undefined} aria-describedby={archived ? policyId : undefined}
+                  onClick={() => begin({ kind: 'rejudge' })}>Rejudge Assignment</button>
               </div>
-              {submissions.length ? <SubmissionsTable submissions={submissions} onView={setViewedAttempt} /> :
-                <ResourceState resource="submissions" loading={live && submissionsQuery.isPending} error={submissionsQuery.error}
-                  retry={() => void submissionsQuery.refetch()} />}
-            </section>
-          </div>}
-        </div> : <ResourceState resource="assignments" loading={live && assignmentsQuery.isPending} error={assignmentsQuery.error}
-          retry={() => void assignmentsQuery.refetch()} />}
-      </> : <>
-        <h2 className="admin-card-title">Classroom practices</h2>
-        <p className="text-sm text-slate-700"><strong>Read-only.</strong> Admins inspect practices. Teachers author them.</p>
+            </header>
+            {archived && <p id={policyId} className="admin-inspect-notice admin-inspect-notice--archived">{writePolicy}</p>}
+            <div className="admin-card-header admin-inspect-card-header">
+              <h4 className="admin-card-title">Official submissions</h4>
+              {(!live || submissionsQuery.data) && <CountPill count={submissions.length} label="submission" />}
+            </div>
+            {submissions.length ? <SubmissionsTable submissions={submissions} onView={setViewedAttempt} /> :
+              <ResourceState resource="submissions" loading={live && submissionsQuery.isPending} error={submissionsQuery.error}
+                retry={() => void submissionsQuery.refetch()} />}
+          </section>
+          <TestcaseWeights assignment={assignment} archived={archived} policyId={policyId}
+            onEdit={question => begin({ kind: 'weights', question })} />
+        </>}
+      </> : <section className="admin-card">
+        <header className="admin-card-header admin-inspect-card-header">
+          <div>
+            <h3 className="admin-card-title">Classroom practices</h3>
+            <p className="admin-inspect-helper"><AdminStatusPill tone="neutral">Read-only</AdminStatusPill> Admins inspect practices. Teachers author them.</p>
+          </div>
+          {(!live || practicesPage) && <CountPill count={practicesPage?.pagination.totalElements ?? practices.length} label="practice" />}
+        </header>
         {practices.length ? <PracticesTable practices={practices} /> :
           <ResourceState resource="practices" loading={live && practicesQuery.isPending} error={practicesQuery.error}
             retry={() => void practicesQuery.refetch()} />}
         {(practicePage > 0 || (practicesPage?.pagination.totalPages ?? 0) > 1) &&
-          <nav aria-label="Practice pages" className="flex flex-wrap items-center gap-3 text-sm">
+          <nav aria-label="Practice pages" className="admin-inspect-pagination">
             <button type="button" className={secondaryButton} disabled={practicePage === 0}
               onClick={() => setPracticePage(page => page - 1)}>Previous</button>
             <span>Page {practicePage + 1}</span>
             <button type="button" className={secondaryButton} disabled={!practicesPage || practicesPage.pagination.isLast}
               onClick={() => setPracticePage(page => page + 1)}>Next</button>
           </nav>}
-      </>}
+      </section>}
       {operation && assignment && <JudgeOperationDrawer operation={operation} assignment={assignment} archived={archived}
         pending={mutation.isPending} error={mutation.error} onClose={() => setOperation(undefined)}
         onSubmit={input => mutation.mutate({ id: assignmentId, input })} />}
@@ -248,57 +287,71 @@ function TestcaseWeights({ assignment, archived, policyId, onEdit }: {
   assignment: AdminAssignmentSummary; archived: boolean; policyId: string; onEdit: (question: AdminAssignmentQuestionSummary) => void;
 }) {
   const questions = getCodeQuestions(assignment);
-  return <section className="space-y-2">
-    <h3 className="font-bold">Testcase Weights</h3>
-    {questions.length === 0 ? <p className="text-sm text-slate-600">This assignment has no code questions.</p> : <>
-      <p className="text-sm text-slate-700">Updates working question weights. The teacher must publish a new revision for future attempts.</p>
-      <ul className="space-y-2">
+  return <section className="admin-card">
+    <header className="admin-card-header admin-inspect-card-header">
+      <div>
+        <h3 className="admin-card-title">Testcase Weights</h3>
+        <p className="admin-inspect-helper">Updates working question weights. The teacher must publish a new revision for future attempts.</p>
+      </div>
+      <CountPill count={questions.length} label="code question" />
+    </header>
+    {questions.length === 0 ? <p className="admin-inspect-muted">This assignment has no code questions.</p> :
+      <ul className="admin-inspect-weight-list">
         {questions.map(question => {
           const weights = question.codeCaseWeights ?? [];
           const hasTestcases = (question.codeTestcaseCount ?? weights.length) > 0;
           const blocked = !question.canEditCodeCaseWeights || !hasTestcases;
-          return <li key={question.questionId} className="space-y-2 rounded-lg border border-slate-200 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong className="text-sm">{question.title}</strong>
-              <button type="button" className={secondaryButton} aria-label={`Edit Weights for ${question.title}`}
-                disabled={archived || blocked} aria-describedby={archived ? policyId : undefined}
-                title={blocked ? 'Testcase weights are unavailable for this question.' : undefined}
-                onClick={() => onEdit(question)}>Edit Weights</button>
+          return <li key={question.questionId} className="admin-inspect-weight-row">
+            <div>
+              <strong>{question.title}</strong>
+              {weights.length ? <dl className="admin-inspect-weight-chips">
+                {weights.map((weight, index) => <div key={index}>
+                  <dt>TC #{index + 1}</dt><dd>{weight}</dd>
+                </div>)}
+                <div className="admin-inspect-weight-total"><dt>Total</dt>
+                  <dd>{weightFormat.format(weights.reduce((total, value) => total + value, 0))}</dd>
+                </div>
+              </dl> : <p className="admin-inspect-helper">No explicit testcase weights.</p>}
+              {blocked && <p className="admin-inspect-helper">Testcase weights are unavailable for this question.</p>}
             </div>
-            {weights.length ? <dl className="flex flex-wrap gap-2 text-xs">
-              {weights.map((weight, index) => <div key={index} className="flex gap-1.5 rounded bg-slate-100 px-2 py-1">
-                <dt>TC #{index + 1}</dt><dd className="font-semibold tabular-nums">{weight}</dd>
-              </div>)}
-              <div className="flex gap-1.5 rounded bg-slate-100 px-2 py-1"><dt>Total</dt>
-                <dd className="font-semibold tabular-nums">{weightFormat.format(weights.reduce((total, value) => total + value, 0))}</dd>
-              </div>
-            </dl> : <p className="text-sm text-slate-600">No explicit testcase weights.</p>}
-            {blocked && <p className="text-xs text-slate-700">Testcase weights are unavailable for this question.</p>}
+            <button type="button" className={secondaryButton} aria-label={`Edit Weights for ${question.title}`}
+              disabled={archived || blocked} aria-describedby={archived ? policyId : undefined}
+              title={blocked ? 'Testcase weights are unavailable for this question.' : undefined}
+              onClick={() => onEdit(question)}>Edit Weights</button>
           </li>;
         })}
-      </ul>
-    </>}
+      </ul>}
   </section>;
 }
 
 function SubmissionsTable({ submissions, onView }: {
   submissions: AdminSubmissionSummary[]; onView: (submission: AdminSubmissionSummary) => void;
 }) {
-  return <div className="admin-table-wrap" role="region" aria-label="Official submissions table" tabIndex={0}>
-    <table className="admin-table">
-      <thead><tr>{['Student', 'Attempt #', 'Status', 'Score / Max', 'Submitted At (UTC+7)', 'Graded At (UTC+7)', 'Late',
-        'Snapshot / Grade source', 'Evaluations', 'Actions'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+  return <div className="admin-table-wrap admin-inspect-submissions-scroll" role="region" aria-label="Official submissions table" tabIndex={0}>
+    <table className="admin-table admin-inspect-submissions">
+      <thead><tr>
+        <th scope="col">Student</th>
+        <th scope="col">Status</th>
+        <th scope="col">Score</th>
+        <th scope="col">Submitted (UTC+7)</th>
+        <th scope="col">Snapshot</th>
+        <th scope="col" className="admin-table-number">Runs</th>
+        <th scope="col" className="admin-table-number">Action</th>
+      </tr></thead>
       <tbody>{submissions.map(row => <tr key={row.attemptId}>
-        <th scope="row" className="font-semibold"><span className="block">{row.studentFullName || '—'}</span>
-          <span className="block font-normal text-slate-700">{row.studentEmail}</span></th>
-        <td>{row.attemptNumber}</td><td><Status value={row.status} /></td>
-        <td className="whitespace-nowrap">{row.score ?? '—'} / {row.maxScore ?? '—'}</td>
-        <td className="whitespace-nowrap">{formatUtcToVn(row.submittedAt)}</td>
-        <td className="whitespace-nowrap">{formatUtcToVn(row.gradedAt)}</td>
-        <td>{row.late ? <Status value="LATE" /> : '—'}</td>
-        <td>{row.snapshotProvenance}<span className="block text-xs text-slate-700">{row.gradeSource ?? '—'}</span></td>
-        <td>{row.evaluationCount}</td>
-        <td><button type="button" className={secondaryButton}
+        <th scope="row" className="font-semibold">{row.studentFullName || '—'}
+          <span className="admin-inspect-table-secondary">{row.studentEmail}</span></th>
+        <td>
+          <span className="admin-inspect-attempt admin-inspect-mono">#{row.attemptNumber}</span>
+          <div className="admin-inspect-pills"><Status value={row.status} />{row.late && <Status value="LATE" />}</div>
+        </td>
+        <td><strong>{row.score ?? '—'} / {row.maxScore ?? '—'}</strong>
+          <span className="admin-inspect-table-secondary admin-inspect-mono">{row.gradeSource ?? '—'}</span></td>
+        <td className="admin-inspect-mono">{formatUtcToVn(row.submittedAt)}
+          {row.gradedAt !== null && <span className="admin-inspect-table-secondary">Graded {formatUtcToVn(row.gradedAt)}</span>}</td>
+        <td className="admin-inspect-mono">{row.snapshotProvenance}</td>
+        <td className="admin-table-number">{row.evaluationCount}</td>
+        <td className="admin-table-number"><button type="button" className={secondaryButton}
           aria-label={`View Evaluations for ${row.studentFullName || row.studentEmail}, attempt ${row.attemptNumber}`}
           onClick={() => onView(row)}>View Evaluations</button></td>
       </tr>)}</tbody>
@@ -308,17 +361,17 @@ function SubmissionsTable({ submissions, onView }: {
 
 function PracticesTable({ practices }: { practices: AdminClassroomPracticeSummary[] }) {
   return <div className="admin-table-wrap" role="region" aria-label="Classroom practices table" tabIndex={0}>
-    <table className="admin-table">
+    <table className="admin-table admin-inspect-practices">
       <thead><tr>{['Title', 'Problem type', 'Status & availability', 'Allowed languages', 'Limits', 'Updated At (UTC+7)']
         .map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{practices.map(practice => <tr key={practice.id}>
         <th scope="row" className="font-semibold">{practice.title}</th>
         <td>{practice.problemType}</td>
-        <td><div className="flex flex-wrap gap-1"><Status value={practice.status} /><Status value={practice.available ? 'AVAILABLE' : 'UNAVAILABLE'} /></div></td>
-        <td><div className="flex flex-wrap gap-1">{practice.allowedLanguages.map(language =>
+        <td><div className="admin-inspect-pills"><Status value={practice.status} /><Status value={practice.available ? 'AVAILABLE' : 'UNAVAILABLE'} /></div></td>
+        <td><div className="admin-inspect-pills">{practice.allowedLanguages.map(language =>
           <AdminStatusPill key={language} tone="neutral" mono>{language}</AdminStatusPill>)}</div></td>
-        <td className="whitespace-nowrap">{practice.timeLimitMs} ms / {practice.memoryLimitMb} MB</td>
-        <td className="whitespace-nowrap">{formatUtcToVn(practice.updatedAt)}</td>
+        <td>{practice.timeLimitMs} ms / {practice.memoryLimitMb} MB</td>
+        <td className="admin-inspect-mono">{formatUtcToVn(practice.updatedAt)}</td>
       </tr>)}</tbody>
     </table>
   </div>;

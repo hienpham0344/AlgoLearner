@@ -377,6 +377,57 @@ test('Admin transfer, archive, edit and delete open their dedicated dialogs', as
 
 const panel = (classroomStatus = 'ACTIVE') => h(AdminClassroomInspectPanel, { mode: 'demo', classroomId: 'c1', classroomStatus });
 
+test('inspect switches sections and keeps official submissions and weights in separate cards', async () => {
+  const ui = await mount(panel());
+  const doc = ui.document;
+  try {
+    const switcher = doc.querySelector('[role="group"][aria-label="Inspection sections"]');
+    assert.ok(switcher.closest('.admin-inspect-header-strip'));
+    const assignments = button(switcher, 'Assignments & Judge Ops');
+    const practices = button(switcher, 'Classroom Practices (Read-Only)');
+    assert.equal(assignments.getAttribute('aria-pressed'), 'true');
+    assert.equal(practices.getAttribute('aria-pressed'), 'false');
+
+    const region = doc.querySelector('[aria-label="Official submissions table"]');
+    assert.deepEqual([...region.querySelectorAll('thead th[scope="col"]')].map(cell => cell.textContent),
+      ['Student', 'Status', 'Score', 'Submitted (UTC+7)', 'Snapshot', 'Runs', 'Action']);
+    const row = region.querySelector('tbody tr');
+    assert.equal(row.cells.length, 7);
+    assert.match(row.cells[0].textContent, /Linh Nguyễn.*linh@example.test/);
+    assert.match(row.cells[1].textContent, /#1.*GRADED/);
+    assert.doesNotMatch(row.cells[1].textContent, /LATE/);
+    assert.match(row.cells[2].textContent, /8 \/ 10.*AUTO/);
+    assert.match(row.cells[3].textContent, /22\/10\/2026 17:10.*Graded 22\/10\/2026 17:11/);
+    assert.equal(row.cells[4].textContent, 'ORIGINAL');
+    assert.equal(row.cells[5].textContent, '1');
+    assert.ok(button(row.cells[6], 'View Evaluations'));
+    const submissionsCard = region.closest('.admin-card');
+    const weightsCard = button(doc, 'Edit Weights').closest('.admin-card');
+    assert.ok(submissionsCard && weightsCard);
+    assert.notEqual(submissionsCard, weightsCard);
+    assert.ok(button(submissionsCard, 'Rejudge Assignment'));
+
+    const [code, essay] = doc.querySelectorAll('button.admin-inspect-assignment-card');
+    assert.equal(code.getAttribute('aria-pressed'), 'true');
+    await ui.click(essay);
+    assert.equal(code.getAttribute('aria-pressed'), 'false');
+    assert.equal(essay.getAttribute('aria-pressed'), 'true');
+    assert.match(weightsCard.textContent, /This assignment has no code questions\./);
+
+    await ui.click(practices);
+    assert.equal(assignments.getAttribute('aria-pressed'), 'false');
+    assert.equal(practices.getAttribute('aria-pressed'), 'true');
+    assert.ok(doc.querySelector('[aria-label="Classroom practices table"]'));
+    assert.equal(doc.querySelector('button.admin-inspect-assignment-card'), null);
+    await ui.click(assignments);
+    assert.equal(assignments.getAttribute('aria-pressed'), 'true');
+    assert.equal(practices.getAttribute('aria-pressed'), 'false');
+    assert.match(doc.querySelector('button.admin-inspect-assignment-card[aria-pressed="true"]').textContent, /Dynamic Programming Notes/);
+  } finally {
+    await ui.cleanup();
+  }
+});
+
 test('demo inspect rejudges with a reason and preserves immutable evaluation history', async () => {
   const ui = await mount(panel());
   const doc = ui.document;

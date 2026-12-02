@@ -1,26 +1,312 @@
-/* Override .classroom-workspace button inline-flex/nowrap rules for stacked assignment selector cards */
+.admin-inspect {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.admin-inspect-header-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 14px;
+  border: 1px solid #d6e2d1;
+  border-radius: 10px;
+  background: #f8faf8;
+}
+
+.admin-inspect-intro {
+  display: flex;
+  flex: 1 1 310px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-inspect-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--admin-sage-surface);
+  color: var(--admin-sage);
+}
+
+.admin-inspect-helper,
+.admin-inspect-muted {
+  color: var(--admin-secondary-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.admin-inspect-helper { margin: 4px 0 0; }
+.admin-inspect-muted { margin: 0; }
+
+.admin-inspect-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--dash-line);
+  border-radius: 10px;
+  background: var(--admin-paper);
+}
+
+.admin-inspect-switcher > .admin-btn {
+  min-height: 32px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--admin-secondary-ink);
+  white-space: normal !important;
+}
+
+.admin-inspect-switcher > .admin-btn:hover { background: var(--dash-hover); }
+.admin-inspect-switcher > .admin-btn[aria-pressed='true'] {
+  border-color: var(--admin-sage);
+  background: var(--admin-sage-surface);
+  color: var(--admin-sage);
+}
+
+.admin-inspect-notice {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid #d6e2d1;
+  border-radius: 8px;
+  background: #f8faf8;
+  color: var(--admin-sage);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.admin-inspect-notice--archived {
+  margin-bottom: 14px;
+  border-color: #ebd8ab;
+  background: var(--admin-amber-surface);
+  color: var(--admin-amber);
+}
+
+.admin-inspect-card-header { align-items: flex-start; }
+
+.admin-inspect-assignment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-inspect-assignment-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--dash-line);
+  border-radius: 8px;
+  background: var(--admin-surface);
+  color: var(--dash-ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+.admin-inspect-assignment-card:hover { background: var(--admin-paper); }
+.admin-inspect-assignment-card[aria-pressed='true'] {
+  border-color: var(--admin-sage);
+  background: #f8faf8;
+}
+
+/* Keep the assignment card stacked inside the classroom workspace. */
 .classroom-workspace button.admin-inspect-assignment-card {
   display: flex !important;
   flex-direction: column !important;
   align-items: stretch !important;
   justify-content: flex-start !important;
   white-space: normal !important;
-  text-align: left !important;
-  min-width: 0;
 }
 
 .classroom-workspace button.admin-inspect-assignment-card > span {
-  display: block !important;
-  white-space: normal !important;
-  justify-content: flex-start !important;
-  text-align: left !important;
+  white-space: normal;
+}
+
+.admin-inspect-assignment-heading,
+.classroom-workspace button.admin-inspect-assignment-card > .admin-inspect-assignment-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 
-.classroom-workspace button.admin-inspect-assignment-card > span.admin-inspect-assignment-meta {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: wrap !important;
-  align-items: center !important;
-  justify-content: flex-start !important;
+.admin-inspect-assignment-heading > strong { font-weight: 700; }
+.admin-inspect-assignment-heading > .admin-pill { flex: none; }
+
+.admin-inspect-assignment-meta,
+.classroom-workspace button.admin-inspect-assignment-card > .admin-inspect-assignment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px 8px;
+  color: var(--admin-secondary-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-inspect-assignment-stats,
+.classroom-workspace button.admin-inspect-assignment-card > .admin-inspect-assignment-stats {
+  display: block;
+  color: var(--admin-secondary-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-inspect-assignment-stats abbr { text-decoration: none; }
+
+.admin-inspect-selected-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--dash-line);
+}
+
+.admin-inspect-title {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 740;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+
+.admin-inspect-actions,
+.admin-inspect-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.admin-inspect-actions { gap: 8px; }
+
+.admin-inspect .admin-table { table-layout: fixed; }
+.admin-inspect .admin-table :is(th, td) { padding-inline: 10px; overflow-wrap: anywhere; }
+.admin-inspect .admin-table thead th { white-space: normal; }
+.admin-inspect .admin-table tbody tr:hover { background: #f8faf8; }
+
+.admin-inspect-submissions-scroll { container-type: inline-size; }
+.admin-inspect-submissions { min-width: 660px; }
+.admin-inspect-submissions thead th:nth-child(2) { width: 15%; }
+.admin-inspect-submissions thead th:nth-child(3) { width: 11%; }
+.admin-inspect-submissions thead th:nth-child(4) { width: 20%; }
+.admin-inspect-submissions thead th:nth-child(5) { width: 11%; }
+.admin-inspect-submissions thead th:nth-child(6) { width: 6%; }
+.admin-inspect-submissions thead th:last-child { width: 146px; }
+.admin-inspect-submissions .admin-btn { white-space: nowrap; }
+
+.admin-inspect-mono {
+  font-family: var(--admin-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-inspect-table-secondary,
+.admin-inspect-attempt {
+  display: block;
+  color: var(--admin-secondary-ink);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.admin-inspect-table-secondary { margin-top: 2px; }
+.admin-inspect-attempt { margin-bottom: 4px; }
+
+.admin-inspect-weight-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-inspect-weight-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--dash-line);
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.admin-inspect-weight-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 5px 0 0;
+}
+
+.admin-inspect-weight-chips > div {
+  display: flex;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--admin-paper);
+  color: var(--admin-secondary-ink);
+  font: 500 11px / 1.4 var(--admin-mono);
+}
+
+.admin-inspect-weight-chips dt::after { content: ':'; }
+.admin-inspect-weight-chips dd { margin: 0; font-weight: 650; }
+.admin-inspect-weight-chips > .admin-inspect-weight-total {
+  background: var(--admin-sage-surface);
+  color: var(--admin-sage);
+}
+
+.admin-inspect-practices { min-width: 590px; }
+.admin-inspect-practices thead th:nth-child(2) { width: 13%; }
+.admin-inspect-practices thead th:nth-child(3) { width: 18%; }
+.admin-inspect-practices thead th:nth-child(n+4) { width: 16%; }
+
+.admin-inspect-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--admin-secondary-ink);
+  font-size: 13px;
+}
+
+.admin-inspect :is(.admin-btn, .admin-inspect-assignment-card, .admin-table-wrap):focus-visible {
+  outline: 2px solid var(--admin-sage);
+  outline-offset: 2px;
+}
+
+@container (max-width: 660px) {
+  .admin-inspect-submissions tr > :last-child {
+    position: sticky;
+    inset-inline-end: 0;
+    background: var(--admin-surface);
+    box-shadow: -1px 0 var(--dash-line);
+  }
+
+  .admin-inspect-submissions thead tr > :last-child { background: var(--admin-paper); }
+  .admin-inspect-submissions tbody tr:hover > :last-child { background: #f8faf8; }
 }
