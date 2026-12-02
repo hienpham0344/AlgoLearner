@@ -33,6 +33,27 @@ public interface AssignmentAttemptRepository extends JpaRepository<AssignmentAtt
     @EntityGraph(attributePaths = {"student"})
     List<AssignmentAttemptEntity> findByAssignmentIdOrderByCreatedAtDesc(UUID assignmentId);
 
+    @EntityGraph(attributePaths = "student")
+    List<AssignmentAttemptEntity> findByAssignmentIdAndSubmittedAtIsNotNullOrderByCreatedAtDescIdDesc(UUID assignmentId);
+
+    interface AttemptCounts {
+        UUID getAssignmentId();
+        long getTotal();
+        long getSubmitted();
+        long getGraded();
+    }
+
+    @Query("""
+            select a.assignment.id as assignmentId, count(a) as total,
+                   sum(case when a.submittedAt is not null then 1 else 0 end) as submitted,
+                   sum(case when a.submittedAt is not null and a.status = :gradedStatus then 1 else 0 end) as graded
+            from AssignmentAttemptEntity a
+            where a.assignment.id in :assignmentIds
+            group by a.assignment.id
+            """)
+    List<AttemptCounts> countByAssignmentIds(@Param("assignmentIds") Collection<UUID> assignmentIds,
+                                            @Param("gradedStatus") AttemptStatus gradedStatus);
+
     @Query(value="""
             SELECT t.id FROM tbl_assignment_attempt t
             WHERE t.submitted_at IS NOT NULL AND t.status IN ('SUBMITTED','GRADED')

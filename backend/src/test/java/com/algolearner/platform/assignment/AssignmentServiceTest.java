@@ -13,10 +13,12 @@ import com.algolearner.platform.classroom.MembershipStatus;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ResourceNotFoundException;
 import com.algolearner.platform.common.exception.ErrorCode;
+import com.algolearner.platform.common.security.AccountAccess;
 import com.algolearner.platform.notification.NotificationService;
 import com.algolearner.platform.lesson.LessonLinkedItemRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -893,6 +895,139 @@ class AssignmentServiceTest {
                 "New assignment: " + assignment.getTitle(), assignment.getTitle(),
                 "/classrooms/" + classroom.getId() + "/assignments/" + assignment.getId(), null, assignment.getId());
         verifyNoMoreInteractions(notifications);
+    }
+
+    @Test
+    void adminInspectionPermissionReadsAccountWithoutAcquiringLocks() {
+        var jdbc = mock(JdbcTemplate.class);
+        var accountAccess = mock(AccountAccess.class);
+        var access = new AssignmentGradingAccess(jdbc, accountAccess, accounts, clock);
+        var admin = new AccountEntity();
+        admin.setId(UUID.randomUUID());
+        admin.setRole(AccountRole.ADMIN);
+        admin.setStatus(AccountStatus.ACTIVE);
+        when(accountAccess.activeRole(admin.getId())).thenReturn("ADMIN");
+        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
+        var permission = AssignmentGradingAccess.Permission.INSPECT_CLASSROOM_ASSIGNMENTS;
+        assertThat(access.requireAdmin(admin.getId(), permission)).isSameAs(admin);
+
+        admin.setLoginLockedUntil(clock.instant().plusSeconds(60));
+        assertThatThrownBy(() -> access.requireAdmin(admin.getId(), permission)).isInstanceOf(ApiException.class);
+        admin.setLoginLockedUntil(clock.instant());
+        assertThat(access.requireAdmin(admin.getId(), permission)).isSameAs(admin);
+        admin.setStatus(AccountStatus.SUSPENDED);
+        admin.setSuspensionEndsAt(clock.instant().minusSeconds(60));
+        assertThatThrownBy(() -> access.requireAdmin(admin.getId(), permission)).isInstanceOf(ApiException.class);
+        admin.setStatus(AccountStatus.ACTIVE);
+        when(accountAccess.activeRole(admin.getId())).thenThrow(new ApiException(ErrorCode.FORBIDDEN_OPERATION, "Restricted"));
+        assertThatThrownBy(() -> access.requireAdmin(admin.getId(), permission)).isInstanceOf(ApiException.class);
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void adminAssignmentListBatchesCountsAndQuestions() {
+        var access = mock(AssignmentGradingAccess.class);
+        var admin = UUID.randomUUID();
+        service = adminService(access);
+        classroom.setStatus(ClassroomStatus.ARCHIVED);
+        var empty = AssignmentEntity.builder().id(UUID.randomUUID()).classroom(classroom).title("Empty").build();
+        var ids = List.of(assignment.getId(), empty.getId());
+        var codeWithoutSnapshot = AssignmentQuestionEntity.builder().id(UUID.randomUUID()).assignment(assignment)
+                .questionType(QuestionType.CODE).title("Missing snapshot").build();
+        var malformedCode = AssignmentQuestionEntity.builder().id(UUID.randomUUID()).assignment(assignment)
+                .questionType(QuestionType.CODE).title("Malformed snapshot").codeContentSnapshot("{}").build();
+        when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
+        when(assignments.findByClassroomIdOrderByCreatedAtDescIdDesc(classroom.getId()))
+                .thenReturn(List.of(assignment, empty));
+        var counts = mock(AssignmentAttemptRepository.AttemptCounts.class);
+        when(counts.getAssignmentId()).thenReturn(assignment.getId());
+        when(counts.getTotal()).thenReturn(4L);
+        when(counts.getSubmitted()).thenReturn(2L);
+        when(counts.getGraded()).thenReturn(1L);
+        when(attempts.countByAssignmentIds(ids, AttemptStatus.GRADED)).thenReturn(List.of(counts));
+        when(questions.findByAssignmentIdInAndRetiredFalseOrderByDisplayOrderAscIdAsc(ids))
+                .thenReturn(List.of(codeWithoutSnapshot, malformedCode));
+
+        var result = service.adminAssignments(admin, classroom.getId());
+
+        assertThat(result).extracting(AssignmentDtos.AdminAssignmentSummary::assignmentId).containsExactlyElementsOf(ids);
+        assertThat(result.getFirst().totalAttemptCount()).isEqualTo(4);
+        assertThat(result.getFirst().submittedAttemptCount()).isEqualTo(2);
+        assertThat(result.getFirst().gradedAttemptCount()).isEqualTo(1);
+        assertThat(result.getFirst().questions()).hasSize(2).allSatisfy(question -> {
+            assertThat(question.codeCaseWeights()).isNull();
+            assertThat(question.codeTestcaseCount()).isNull();
+            assertThat(question.canEditCodeCaseWeights()).isFalse();
+        });
+        assertThat(result.getLast().totalAttemptCount()).isZero();
+        assertThat(result.getLast().submittedAttemptCount()).isZero();
+        assertThat(result.getLast().gradedAttemptCount()).isZero();
+        assertThat(result.getLast().questions()).isEmpty();
+        verify(access).requireAdmin(admin, AssignmentGradingAccess.Permission.INSPECT_CLASSROOM_ASSIGNMENTS);
+        verify(attempts).countByAssignmentIds(ids, AttemptStatus.GRADED);
+        verify(questions).findByAssignmentIdInAndRetiredFalseOrderByDisplayOrderAscIdAsc(ids);
+        verifyNoMoreInteractions(attempts, questions);
+    }
+
+    @Test
+    void adminAssignmentListSkipsBatchQueriesForEmptyClassroom() {
+        var access = mock(AssignmentGradingAccess.class);
+        service = adminService(access);
+        when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
+
+        assertThat(service.adminAssignments(UUID.randomUUID(), classroom.getId())).isEmpty();
+
+        verifyNoInteractions(attempts, questions);
+    }
+
+    @Test
+    void adminSubmissionsBatchEvaluationSummariesWithoutLockingAssignment() {
+        var access = mock(AssignmentGradingAccess.class);
+        var evaluations = mock(AssignmentEvaluationHistory.class);
+        var admin = UUID.randomUUID();
+        service = adminService(access);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "evaluations", evaluations);
+        when(classrooms.findById(classroom.getId())).thenReturn(Optional.of(classroom));
+        when(assignments.findByIdAndClassroomId(assignment.getId(), classroom.getId())).thenReturn(Optional.of(assignment));
+        var trusted = scoredAttempt(assignment, 2, 7, 10);
+        trusted.setSnapshotProvenance("TRUSTED");
+        trusted.setCurrentEvaluationId(UUID.randomUUID());
+        var pending = scoredAttempt(assignment, 3, 2, 5);
+        pending.setStatus(AttemptStatus.SUBMITTED);
+        var legacy = scoredAttempt(assignment, 1, 2, 5);
+        legacy.setCurrentEvaluationId(null);
+        var official = List.of(pending, trusted, legacy);
+        when(attempts.findByAssignmentIdAndSubmittedAtIsNotNullOrderByCreatedAtDescIdDesc(assignment.getId()))
+                .thenReturn(official);
+        when(evaluations.submissionSummaries(official)).thenReturn(Map.of(
+                pending.getId(), new AssignmentEvaluationHistory.SubmissionEvaluation(1, pending.getCurrentEvaluationId(),
+                        "REJUDGE", false, clock.instant()),
+                trusted.getId(), new AssignmentEvaluationHistory.SubmissionEvaluation(2, trusted.getCurrentEvaluationId(),
+                        "MANUAL", true, clock.instant())));
+
+        var result = service.adminSubmissions(admin, classroom.getId(), assignment.getId());
+
+        assertThat(result).extracting(AssignmentDtos.AdminSubmissionSummary::attemptId)
+                .containsExactly(pending.getId(), trusted.getId(), legacy.getId());
+        assertThat(result.getFirst().maxScore()).isNull();
+        assertThat(result.getFirst().gradedAt()).isNull();
+        assertThat(result.getFirst().gradeSource()).isEqualTo("REJUDGE");
+        assertThat(result.get(1).maxScore()).isEqualByComparingTo("10");
+        assertThat(result.get(1).gradedAt()).isEqualTo(clock.instant());
+        assertThat(result.get(1).gradeSource()).isEqualTo("MANUAL");
+        assertThat(result.get(1).evaluationCount()).isEqualTo(2);
+        assertThat(result.getLast().maxScore()).isNull();
+        assertThat(result.getLast().evaluationCount()).isZero();
+        verify(access).requireAdmin(admin, AssignmentGradingAccess.Permission.INSPECT_CLASSROOM_ASSIGNMENTS);
+        verify(assignments).findByIdAndClassroomId(assignment.getId(), classroom.getId());
+        verify(attempts).findByAssignmentIdAndSubmittedAtIsNotNullOrderByCreatedAtDescIdDesc(assignment.getId());
+        verify(evaluations).submissionSummaries(official);
+        verifyNoMoreInteractions(assignments, attempts, evaluations);
+    }
+
+    private AssignmentService adminService(AssignmentGradingAccess access) {
+        return new AssignmentService(assignments, questions, options, attempts, answers, rejudgeLogs,
+                classrooms, memberships, accounts, notifications, linkedItems, clock, null, access, null);
     }
 
     private AssignmentAttemptEntity scoredAttempt(AssignmentEntity owner, int number, int score, int maximum) {
