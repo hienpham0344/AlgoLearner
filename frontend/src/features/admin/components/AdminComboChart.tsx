@@ -142,7 +142,7 @@ export function AdminComboChart({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] font-medium text-[#222427]">
           <span className="inline-flex items-center gap-1.5">
             <span
-              className="inline-block h-2.5 w-2.5 rounded-[2px] border border-[#9db199] bg-[#c5d4c1]"
+              className="inline-block h-2.5 w-2.5 rounded-[2px] border border-[#3a3d42] bg-[#494d53]"
               aria-hidden="true"
             />
             <span>
@@ -152,11 +152,11 @@ export function AdminComboChart({
           {hasLineData && (
             <span className="inline-flex items-center gap-1.5">
               <span className="relative inline-flex w-4 items-center justify-center" aria-hidden="true">
-                <span className="h-[2px] w-full bg-[#222427]" />
-                <span className="absolute h-2 w-2 rounded-full border-[1.5px] border-white bg-[#222427]" />
+                <span className="h-[2.5px] w-full rounded-full bg-[#315641]" />
+                <span className="absolute h-2 w-2 rounded-full border-[1.5px] border-white bg-[#315641]" />
               </span>
               <span>
-                Line: <strong className="font-semibold">{lineLabel}</strong>
+                Line: <strong className="font-semibold text-[#315641]">{lineLabel}</strong>
               </span>
             </span>
           )}
@@ -177,11 +177,11 @@ export function AdminComboChart({
           {highlighted.date ? ` · ${formatVnDateOnly(highlighted.date)}` : ''}
         </span>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">
-          <span className="text-[#315641]">
+          <span className="text-[#222427]">
             {barLabel}: <strong>{formatMetric(highlighted.barValue, barSuffix)}</strong>
           </span>
           {highlighted.lineValue !== null && (
-            <span className="text-[#222427]">
+            <span className="text-[#315641]">
               {lineLabel}: <strong>{formatMetric(highlighted.lineValue, lineSuffix)}</strong>
             </span>
           )}
@@ -230,7 +230,7 @@ export function AdminComboChart({
                   x={SVG_W - PAD_R + 8}
                   y={y + 3.5}
                   textAnchor="start"
-                  fill="#222427"
+                  fill="#315641"
                   fontSize="10"
                   fontFamily="JetBrains Mono, monospace"
                 >
@@ -295,11 +295,9 @@ export function AdminComboChart({
                 y={pt.barY}
                 width={barW}
                 height={pt.barH}
-                rx={4}
-                fill={isActive ? '#315641' : '#c5d4c1'}
-                stroke={isActive ? '#264332' : '#9eb398'}
-                strokeWidth={1}
-                opacity={isDimmed ? 0.52 : 1}
+                rx={3}
+                fill={isActive ? '#222427' : '#494d53'}
+                opacity={isDimmed ? 0.42 : 1}
               />
               {/* Period label on X-axis */}
               <text
@@ -322,8 +320,17 @@ export function AdminComboChart({
           <g style={{ pointerEvents: 'none' }}>
             <polyline
               fill="none"
-              stroke="#222427"
-              strokeWidth={2.25}
+              stroke="#ffffff"
+              strokeWidth={5}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              opacity={0.85}
+              points={linePointsAttr}
+            />
+            <polyline
+              fill="none"
+              stroke="#315641"
+              strokeWidth={2.5}
               strokeLinejoin="round"
               strokeLinecap="round"
               points={linePointsAttr}
@@ -336,10 +343,10 @@ export function AdminComboChart({
                   <circle
                     cx={pt.cx}
                     cy={pt.lineY}
-                    r={isActive ? 5.2 : 3.8}
-                    fill={isActive ? '#315641' : '#222427'}
+                    r={isActive ? 5.2 : 4}
+                    fill={isActive ? '#244231' : '#315641'}
                     stroke="#ffffff"
-                    strokeWidth={2}
+                    strokeWidth={2.2}
                   />
                   {/* Compact data value label on active or latest dot */}
                   {isActive && pt.lineValue !== null && (() => {
@@ -361,7 +368,7 @@ export function AdminComboChart({
                           width={badgeW}
                           height={16}
                           rx={4}
-                          fill="#222427"
+                          fill="#315641"
                         />
                         <text
                           x={badgeX + badgeW / 2}
