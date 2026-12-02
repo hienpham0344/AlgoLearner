@@ -19,6 +19,7 @@ const page = {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.__adminInspectApiTest = {
   async get(path, config) {
+    if (path === '/classrooms/c1/members') return globalThis.__adminMembersApiTest(config.params);
     requests.push(['GET', path, config?.params]);
     return { data: path.endsWith('/practices') ? page : { data: [path] } };
   },
@@ -36,6 +37,7 @@ const compiled = await build({
   stdin: {
     contents: `
       export { AdminClassroomDetailPage } from './src/features/classroom/admin/pages/AdminClassroomDetailPage';
+      export { BackendClassroomPage } from './src/features/classroom/pages/BackendClassroomPage';
       export { AdminClassroomInspectPanel } from './src/features/admin/components/AdminClassroomInspectPanel';
       export * from './src/features/admin/api/adminClassroomInspectApi';
     `,
@@ -51,9 +53,14 @@ const compiled = await build({
     name: 'classroom-fixtures',
     setup(build) {
       const modules = new Map([
-        ['apiClient', 'export const apiClient = globalThis.__adminInspectApiTest;'],
+        ['apiClient', `
+          export const apiClient = globalThis.__adminInspectApiTest;
+          export const SESSION_REFRESHED_EVENT = 'session-refreshed';
+          export const UNAUTHORIZED_EVENT = 'unauthorized';
+        `],
+        ['useAuth', 'export function useAuth() { return { user: { id: "admin" } }; }'],
         ['ClassroomLayout', 'export function ClassroomLayout({children}) { return <main>{children}</main> }'],
-        ['ClassroomPrimaryLayout', 'export function useClassroomPrimaryOutlet() { return null; }'],
+        ['ClassroomPrimaryLayout', 'export function useClassroomPrimaryOutlet() { return globalThis.__adminInspectSourceTest?.outletModel ?? null; }'],
         ['ClassroomSourceContext', `
           export function useClassroomSource() { return globalThis.__adminInspectSourceTest; }
           export function useOptionalClassroomSource() { return useClassroomSource(); }
@@ -75,7 +82,7 @@ const compiled = await build({
         ['classroomPrefetch', 'export function prefetchClassroomSection() {}'],
         ['AdminClassAnalyticsPanel', 'export function AdminClassAnalyticsPanel() { return <h2>Class analytics</h2> }'],
       ]);
-      build.onResolve({ filter: /(?:^|\/)(apiClient|ClassroomLayout|ClassroomPrimaryLayout|ClassroomSourceContext|useClassroomShellData|classroomPrefetch|AdminClassAnalyticsPanel)(?:\.[jt]sx?)?$/ },
+      build.onResolve({ filter: /(?:^|\/)(apiClient|useAuth|ClassroomLayout|ClassroomPrimaryLayout|ClassroomSourceContext|useClassroomShellData|classroomPrefetch|AdminClassAnalyticsPanel)(?:\.[jt]sx?)?$/ },
         args => ({ path: args.path.split('/').at(-1).split('.')[0], namespace: 'classroom-fixtures' }));
       build.onLoad({ filter: /.*/, namespace: 'classroom-fixtures' }, args => ({ loader: 'tsx', contents: modules.get(args.path) }));
     },
@@ -84,7 +91,7 @@ const compiled = await build({
 
 const bundle = { exports: {} };
 new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(bundle, bundle.exports, require);
-const { AdminClassroomDetailPage, AdminClassroomInspectPanel, adminClassroomInspectApi, adminClassroomInspectKeys } = bundle.exports;
+const { AdminClassroomDetailPage, BackendClassroomPage, AdminClassroomInspectPanel, adminClassroomInspectApi, adminClassroomInspectKeys } = bundle.exports;
 
 function setupClassroom(members = [], status = 'ACTIVE') {
   const classroom = {
@@ -165,6 +172,137 @@ async function mount(element) {
 function button(root, label) {
   return [...root.querySelectorAll('button')].find(item => item.textContent.trim() === label);
 }
+
+const auditMembers = [
+  { studentId: 's1', fullName: 'Ada Nguyen', username: 'ada+algo', email: 'ada@example.test', status: 'ACTIVE', joinedAt: '2026-10-19T19:00:00Z' },
+  { studentId: 's2', fullName: 'Bao Tran', username: 'bao', email: 'bao@example.test', status: 'LEFT', joinedAt: '2026-10-19T11:00:00Z', endedAt: '2026-10-23T19:00:00Z' },
+  { studentId: 's3', fullName: 'Chi Le', status: 'REMOVED', joinedAt: '2026-10-19T11:00:00Z' },
+];
+const membersRoute = '/admin/classrooms/c1?section=members';
+
+test('Admin Members Audit shows enrollment details, owner, and read-only controls', () => {
+  setupClassroom(auditMembers);
+  const doc = renderStatic(renderAdmin(membersRoute));
+  const table = doc.querySelector('.admin-table.admin-members-table');
+  assert.ok(table);
+  assert.deepEqual([...table.querySelectorAll('thead th')].map(th => th.textContent),
+    ['Student', 'Email', 'Status', 'Joined (UTC+7)', 'Ended (UTC+7)']);
+  assert.match(doc.body.textContent, /Read-only Enrollment Audit · Viewing classroom enrollment history does not modify student memberships or grades\./);
+  assert.match(doc.body.textContent, /Classroom Owner.*Teacher One.*one@example\.test.*Owner/);
+  assert.match(doc.body.textContent, /Active Students1Currently enrolled/);
+  assert.match(doc.body.textContent, /Historical Records2Preserved for audit & gradebook/);
+  assert.ok(table.querySelector('a[href="/u/ada%2Balgo"]'));
+  assert.match(table.textContent, /@ada\+algo/);
+  const [active, left, removed] = table.tBodies[0].rows;
+  assert.equal(active.cells[3].textContent, '20/10/2026');
+  assert.equal(active.cells[4].textContent, '—');
+  assert.equal(left.cells[4].textContent, '24/10/2026');
+  assert.equal(removed.cells[1].textContent, '—');
+  assert.equal(removed.cells[0].querySelector('strong').textContent, 'Chi Le');
+  assert.equal(removed.cells[2].querySelector('.admin-pill--crimson').textContent, 'REMOVED');
+  for (const control of doc.querySelectorAll('button, a, [role="button"]')) {
+    assert.doesNotMatch(control.getAttribute('aria-label') ?? control.textContent.trim(), /^(Direct Add|Remove|Invite|Approve|Reject)\b/i);
+  }
+});
+
+test('Admin Members Audit searches names, email, and usernames and can reset its filters', async () => {
+  setupClassroom(auditMembers);
+  const ui = await mount(renderAdmin(membersRoute));
+  const doc = ui.document;
+  const search = doc.querySelector('[aria-label="Filter enrollment records"]');
+  const rows = () => [...doc.querySelectorAll('.admin-members-table tbody tr')].map(row => row.cells[0].textContent);
+  try {
+    for (const [query, name] of [[' ADA NGUYEN ', /Ada Nguyen/], ['bao@example', /Bao Tran/], ['@ada+algo', /Ada Nguyen/]]) {
+      await ui.fill(search, query);
+      assert.equal(rows().length, 1);
+      assert.match(rows()[0], name);
+    }
+    await ui.click(doc.querySelector('[aria-label="Clear search"]'));
+    assert.equal(rows().length, 3);
+    await ui.click(button(doc, 'Active (1)'));
+    await ui.fill(search, 'missing');
+    assert.match(doc.body.textContent, /No enrollment records match/);
+    await ui.click(button(doc, 'Reset filters'));
+    assert.equal(search.value, '');
+    assert.equal(button(doc, 'All (3)').getAttribute('aria-pressed'), 'true');
+    assert.equal(rows().length, 3);
+  } finally {
+    await ui.cleanup();
+  }
+});
+
+test('Admin Members Audit switches between all, active, and historical enrollment statuses', async () => {
+  setupClassroom(auditMembers);
+  const ui = await mount(renderAdmin(membersRoute));
+  const doc = ui.document;
+  const statuses = () => [...doc.querySelectorAll('.admin-members-table tbody tr')].map(row => row.cells[2].textContent);
+  try {
+    for (const [label, expected] of [
+      ['Active (1)', ['ACTIVE']],
+      ['Historical (2)', ['LEFT', 'REMOVED']],
+      ['All (3)', ['ACTIVE', 'LEFT', 'REMOVED']],
+    ]) {
+      const selected = button(doc, label);
+      await ui.click(selected);
+      assert.equal(selected.getAttribute('aria-pressed'), 'true');
+      assert.equal(doc.querySelectorAll('button[aria-pressed="true"]').length, 1);
+      assert.deepEqual(statuses(), expected);
+    }
+  } finally {
+    await ui.cleanup();
+  }
+});
+
+test('Live Admin Members Audit keeps page controls through a failed request and can return to the previous page', async () => {
+  setupClassroom();
+  const source = globalThis.__adminInspectSourceTest;
+  source.outletModel = {
+    classroom: { id: 'c1', classCode: 'LIVE26', ownerId: 'teacher-id', status: 'ACTIVE' },
+    counts: { members: { status: 'ready', value: 21 } },
+  };
+  const requestedPages = [];
+  let rejectPage;
+  globalThis.__adminMembersApiTest = async ({ page, size }) => {
+    requestedPages.push(page);
+    if (page === 1) return new Promise((_, reject) => { rejectPage = reject; });
+    return { data: { data: {
+      items: [{ studentId: 's1', username: 'ada', email: 'ada@example.test', status: 'ACTIVE', joinedAt: '2026-10-19T19:00:00Z' }],
+      pagination: { page, size, totalElements: 21, totalPages: 2, isFirst: true, isLast: false },
+    } } };
+  };
+  const route = h(MemoryRouter, { initialEntries: [membersRoute] },
+    h(Routes, {}, h(Route, { path: '/admin/classrooms/:id', element: h(BackendClassroomPage, { role: 'ADMIN' }) })));
+  const ui = await mount(route);
+  const doc = ui.document;
+  try {
+    await act(async () => {});
+    const table = doc.querySelector('.admin-members-table');
+    assert.equal(table.querySelector('a').getAttribute('href'), '/u/ada');
+    assert.equal(table.tBodies[0].rows[0].cells[4].textContent, '—');
+    assert.match(doc.body.textContent, /Active Students21Currently enrolled/);
+    assert.match(doc.body.textContent, /teacher-id/);
+    assert.match(doc.body.textContent, /1 shown \/ 21 total/);
+    assert.match(doc.body.textContent, /Search and status filters apply to the current page\./);
+    assert.equal(button(doc, 'Previous').disabled, true);
+    await ui.click(button(doc, 'Next'));
+    assert.match(doc.querySelector('[role="status"]').textContent, /Loading enrollment records/);
+    assert.match(doc.querySelector('nav[aria-label="Enrollment pages"]').textContent, /Page 2 of 2/);
+    await act(async () => {
+      rejectPage(new Error('Request failed'));
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    assert.ok(doc.querySelector('[role="alert"]'));
+    assert.equal(button(doc, 'Next').disabled, true);
+    await ui.click(button(doc, 'Previous'));
+    assert.ok(doc.querySelector('.admin-members-table'));
+    assert.equal(doc.querySelector('[role="alert"]'), null);
+    assert.deepEqual(requestedPages.slice(0, 2), [0, 1]);
+    assert.equal(button(doc, 'Direct Add'), undefined);
+  } finally {
+    await ui.cleanup();
+    delete globalThis.__adminMembersApiTest;
+  }
+});
 
 test('Admin governance header shows dedicated actions and blocks Delete with retained demo records', () => {
   setupClassroom([{ studentId: 's1', status: 'LEFT' }]);

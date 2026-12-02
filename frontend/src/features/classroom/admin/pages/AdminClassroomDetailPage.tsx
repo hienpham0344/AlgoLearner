@@ -2,12 +2,10 @@ import { useEffect } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { AdminClassAnalyticsPanel } from '@/features/admin/components/AdminClassAnalyticsPanel';
 import { AdminClassroomInspectPanel } from '@/features/admin/components/AdminClassroomInspectPanel';
-import { AdminStatusPill } from '@/features/admin/components/AdminEditorialPrimitives';
-import { formatVnDateOnly } from '@/features/admin/utils/adminFormatters';
+import { AdminClassroomMembersAuditPanel } from '../components/AdminClassroomMembersAuditPanel';
 import { RecentClassroomAuditTrail } from '../../components/ClassroomHeader';
 import { ClassroomPolicyOverview } from '../../components/ClassroomPolicyOverview';
 import { ClassroomShell, useClassroomPrimaryOutlet } from '../../components/ClassroomShell';
-import { UserAvatar } from '../../components/UserAvatar';
 import { useClassroomSource } from '../../context/ClassroomSourceContext';
 import { classroomHref, normalizeClassroomSearch, resolveClassroomSection, type ClassroomSection } from '../../navigation/classroomNavigation';
 
@@ -43,32 +41,12 @@ function AdminClassroomContent({ id, section }: { id: string; section: Classroom
     studentCount={classroom.members.filter(member => member.status === 'ACTIVE').length} />;
 
   if (section === 'members') return (
-    <section className="admin-card space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="admin-card-title">Members Audit</h2>
-          <p className="text-sm text-slate-700">Active and historical enrollment records</p>
-        </div>
-        <AdminStatusPill tone="neutral">{classroom.members.length} records</AdminStatusPill>
-      </div>
-      {classroom.members.length === 0 ? <p className="text-sm text-slate-700">No enrollment records.</p>
-        : <ul className="divide-y divide-slate-200">
-          {classroom.members.map(member => <li key={member.studentId} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <UserAvatar name={member.fullName} size="md" presence={member.status === 'ACTIVE' ? 'ACTIVE' : 'OFFLINE'} />
-              <div className="min-w-0 break-words">
-                <strong className="block text-sm">{member.fullName}</strong>
-                <span className="text-xs text-slate-700">{member.email}</span>
-              </div>
-            </div>
-            <div className="space-y-1 text-xs text-slate-700">
-              <AdminStatusPill tone={member.status === 'ACTIVE' ? 'sage' : 'neutral'}>{member.status}</AdminStatusPill>
-              <p>Joined {formatVnDateOnly(member.joinedAt)}</p>
-              {member.endedAt && <p>Ended {formatVnDateOnly(member.endedAt)}</p>}
-            </div>
-          </li>)}
-        </ul>}
-    </section>
+    <AdminClassroomMembersAuditPanel
+      classroomCode={classroom.classCode}
+      ownerName={classroom.ownerName}
+      ownerEmail={classroom.ownerEmail}
+      members={classroom.members}
+    />
   );
 
   const canHardDelete = classroom.members.length === 0;

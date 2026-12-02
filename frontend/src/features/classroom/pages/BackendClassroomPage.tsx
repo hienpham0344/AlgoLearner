@@ -12,6 +12,7 @@ import { useClassroomSource } from '../context/ClassroomSourceContext';
 import type { ClassroomShellModel } from '../hooks/useClassroomShellData';
 import { classroomHref, normalizeClassroomSearch, resolveClassroomSection, type ClassroomSection } from '../navigation/classroomNavigation';
 import { BackendClassroomPeoplePanel } from '../components/BackendClassroomPeoplePanel';
+import { AdminClassroomMembersAuditPanel } from '../admin/components/AdminClassroomMembersAuditPanel';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import {
   classroomApi,
@@ -273,6 +274,9 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
 
   const base = `/${role.toLowerCase()}/classrooms`;
   const content = model?.classroom;
+  const auditPagination = role === 'ADMIN' && section === 'members'
+    ? (members.data ?? client.getQueryData<PaginatedData<ClassroomMemberRecord>>(classroomKeys.members(id || '', 0)))?.pagination
+    : undefined;
   const canManageEnrollment = Boolean(content && !isPreview && role === 'TEACHER' && content.ownerId === user?.id);
   if (!id) return <ClassroomLayout role={role} persona={persona} breadcrumbChild={content?.name}>
       <BackendClassroomListView
@@ -507,7 +511,25 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
             );
           })()}
 
-          {section === 'members' && role !== 'STUDENT' && !isPreview && resourcesSupported && (
+          {section === 'members' && role === 'ADMIN' && !isPreview && resourcesSupported && (
+            <AdminClassroomMembersAuditPanel
+              classroomCode={content.classCode ?? ''}
+              ownerName={('ownerName' in content && content.ownerName) || content.ownerId}
+              ownerEmail={'ownerEmail' in content ? content.ownerEmail : undefined}
+              members={members.data?.items.map(({ studentId, username, email, status, joinedAt }) => ({
+                studentId, fullName: username.trim() || email.trim() || studentId, username, email, status, joinedAt,
+              })) ?? []}
+              totalElements={auditPagination?.totalElements}
+              activeTotalCount={model?.counts.members.status === 'ready' ? model.counts.members.value : undefined}
+              page={memberPage}
+              totalPages={auditPagination?.totalPages}
+              onPageChange={setMemberPage}
+              loading={members.isPending}
+              error={members.isError ? classroomError(members.error) : undefined}
+            />
+          )}
+
+          {section === 'members' && role === 'TEACHER' && !isPreview && resourcesSupported && (
             <div className={members.isPending && !members.data ? undefined : 'classroom-content-reveal'}>
               <BackendClassroomPeoplePanel
                 role={role}
