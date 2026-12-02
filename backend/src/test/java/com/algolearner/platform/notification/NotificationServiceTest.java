@@ -49,13 +49,137 @@ class NotificationServiceTest {
     }
 
     @Test
-    void teacherCannotReadStudentInbox() {
+    void activeTeacherCanReadMarkReadMarkAllReadAndCheckUnreadCount() {
+        var teacher = account(AccountRole.TEACHER);
+        var notification = new NotificationEntity();
+        notification.setId(UUID.randomUUID());
+        notification.setRecipient(teacher);
+        notification.setType("PUBLIC_PROBLEM_REVIEW");
+        notification.setTitle("Problem approved");
+        notification.setMessage("Your submission was approved");
+        notification.setLinkUrl("/problems/123");
+        when(accounts.findById(teacher.getId())).thenReturn(Optional.of(teacher));
+        when(notifications.findByRecipientId(eq(teacher.getId()), any())).thenReturn(new PageImpl<>(List.of(notification)));
+        when(notifications.findById(notification.getId())).thenReturn(Optional.of(notification));
+        when(notifications.countByRecipientIdAndReadAtIsNull(teacher.getId())).thenReturn(3L);
+        when(notifications.markAllReadByRecipientId(teacher.getId(), clock.instant())).thenReturn(3);
+
+        var page = service.myInvitations(teacher.getId(), PageRequest.of(0, 20));
+        assertThat(page.getData().getItems()).hasSize(1);
+        assertThat(page.getData().getItems().getFirst().actionUrl()).isEqualTo("/problems/123");
+
+        assertThat(service.unreadCount(teacher.getId()).unreadCount()).isEqualTo(3L);
+        service.markRead(teacher.getId(), notification.getId());
+        assertThat(notification.getReadAt()).isEqualTo(clock.instant());
+        assertThat(service.markAllRead(teacher.getId()).updatedCount()).isEqualTo(3);
+    }
+
+    @Test
+    void adminAndInactiveAccountsCannotAccessNotifications() {
+        var admin = account(AccountRole.ADMIN);
+        var suspendedStudent = account(AccountRole.STUDENT);
+        suspendedStudent.setStatus(AccountStatus.SUSPENDED);
+        var suspendedTeacher = account(AccountRole.TEACHER);
+        suspendedTeacher.setStatus(AccountStatus.DEACTIVATED);
+        UUID missingId = UUID.randomUUID();
+        when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));
+        when(accounts.findById(suspendedStudent.getId())).thenReturn(Optional.of(suspendedStudent));
+        when(accounts.findById(suspendedTeacher.getId())).thenReturn(Optional.of(suspendedTeacher));
+        when(accounts.findById(missingId)).thenReturn(Optional.empty());
+
+        for (var blocked : List.of(admin, suspendedStudent, suspendedTeacher)) {
+            assertThatThrownBy(() -> service.myInvitations(blocked.getId(), PageRequest.of(0, 20)))
+                    .isInstanceOf(AppException.class)
+                    .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(403);
+            assertThatThrownBy(() -> service.markAllRead(blocked.getId()))
+                    .isInstanceOf(AppException.class)
+                    .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(403);
+            assertThatThrownBy(() -> service.unreadCount(blocked.getId()))
+                    .isInstanceOf(AppException.class)
+                    .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(403);
+        }
+        assertThatThrownBy(() -> service.unreadCount(missingId))
+                .isInstanceOf(AppException.class)
+                .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(401);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void nullClassroomNotificationsFallBackToSafeRelativeLinkUrlOnly() {
+        var student = account(AccountRole.STUDENT);
+        var quizNotice = new NotificationEntity();
+        quizNotice.setId(UUID.randomUUID()); quizNotice.setRecipient(student);
+        quizNotice.setType("QUIZ_DEADLINE"); quizNotice.setTitle("Quiz due soon");
+        quizNotice.setLinkUrl("/classrooms/c1/quizzes/q1");
+        var streakNotice = new NotificationEntity();
+        streakNotice.setId(UUID.randomUUID()); streakNotice.setRecipient(student);
+        streakNotice.setType("STREAK_REMINDER"); streakNotice.setTitle("Keep streak");
+        streakNotice.setLinkUrl("/practice?scope=public");
+        var protocolRelativeNotice = new NotificationEntity();
+        protocolRelativeNotice.setId(UUID.randomUUID()); protocolRelativeNotice.setRecipient(student);
+        protocolRelativeNotice.setType("SYSTEM"); protocolRelativeNotice.setTitle("Suspicious");
+        protocolRelativeNotice.setLinkUrl("//evil.example/phish");
+
+        when(accounts.findById(student.getId())).thenReturn(Optional.of(student));
+        when(notifications.findByRecipientId(eq(student.getId()), any()))
+                .thenReturn(new PageImpl<>(List.of(quizNotice, streakNotice, protocolRelativeNotice)));
+
+        var items = service.myInvitations(student.getId(), PageRequest.of(0, 20)).getData().getItems();
+        assertThat(items).hasSize(3);
+        assertThat(items.get(0).actionUrl()).isEqualTo("/classrooms/c1/quizzes/q1");
+        assertThat(items.get(1).actionUrl()).isEqualTo("/practice?scope=public");
+        assertThat(items.get(2).actionUrl()).isNull();
+    }
+
+    @Test
+    void insertReminderIfAbsentDelegatesWithNullableAssignmentIdAndReturnsInsertionState() {
+        UUID studentId = UUID.randomUUID();
+        UUID assignmentId = UUID.randomUUID();
+        when(notifications.insertReminderIfAbsent(any(UUID.class), eq(studentId), eq("ASSIGNMENT_DEADLINE"),
+                eq("Due"), eq("Msg"), eq("/classrooms/c/assignments/" + assignmentId),
+                eq(assignmentId.toString()), eq("ASSIGNMENT_DEADLINE:" + assignmentId + ":24h"), eq(clock.instant())))
+                .thenReturn(1, 0);
+        when(notifications.insertReminderIfAbsent(any(UUID.class), eq(studentId), eq("STREAK_REMINDER"),
+                eq("Streak"), eq("Keep going"), eq("/practice?scope=public"),
+                isNull(), eq("STREAK_REMINDER:2026-11-12"), eq(clock.instant())))
+                .thenReturn(1);
+
+        assertThat(service.insertReminderIfAbsent(studentId, "ASSIGNMENT_DEADLINE", "Due", "Msg",
+                "/classrooms/c/assignments/" + assignmentId, assignmentId, "ASSIGNMENT_DEADLINE:" + assignmentId + ":24h"))
+                .isTrue();
+        assertThat(service.insertReminderIfAbsent(studentId, "ASSIGNMENT_DEADLINE", "Due", "Msg",
+                "/classrooms/c/assignments/" + assignmentId, assignmentId, "ASSIGNMENT_DEADLINE:" + assignmentId + ":24h"))
+                .isFalse();
+        assertThat(service.insertReminderIfAbsent(studentId, "STREAK_REMINDER", "Streak", "Keep going",
+                "/practice?scope=public", null, "STREAK_REMINDER:2026-11-12"))
+                .isTrue();
+    }
+
+    @Test
+    void controllerExposesReadAllAndUnreadCountWithApiResponseEnvelope() throws Exception {
         var teacher = account(AccountRole.TEACHER);
         when(accounts.findById(teacher.getId())).thenReturn(Optional.of(teacher));
-        assertThatThrownBy(() -> service.myInvitations(teacher.getId(), PageRequest.of(0, 20)))
-                .isInstanceOf(AppException.class)
-                .extracting(error -> ((AppException) error).getHttpStatus().value()).isEqualTo(403);
-        verifyNoInteractions(notifications);
+        when(notifications.countByRecipientIdAndReadAtIsNull(teacher.getId())).thenReturn(4L);
+        when(notifications.markAllReadByRecipientId(teacher.getId(), clock.instant())).thenReturn(4);
+
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new NotificationController(service))
+                .setControllerAdvice(new com.algolearner.platform.common.exception.ApiExceptionHandler())
+                .build();
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                teacher.getId().toString(), null, List.of());
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/notifications/unread-count").principal(auth))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.success").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.unreadCount").value(4));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/notifications/read-all").principal(auth))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.success").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.updatedCount").value(4));
     }
 
     @Test

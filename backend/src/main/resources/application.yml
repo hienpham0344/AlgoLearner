@@ -68,6 +68,7 @@ app:
     max-pixels: ${AVATAR_MAX_PIXELS:16000000}
     allowed-types: ${AVATAR_ALLOWED_TYPES:image/jpeg,image/png}
   judge:
+    # Default 'mock' for local/CI without Docker daemon; set JUDGE_PROVIDER=docker for live sandbox execution.
     provider: ${JUDGE_PROVIDER:mock}
     run-limit-per-minute: ${JUDGE_RUN_LIMIT_PER_MINUTE:5}
     recovery-delay-ms: ${JUDGE_RECOVERY_DELAY_MS:30000}
@@ -80,6 +81,7 @@ app:
       image-java: ${JUDGE_DOCKER_IMAGE_JAVA:eclipse-temurin:21-alpine}
       image-python: ${JUDGE_DOCKER_IMAGE_PYTHON:python:3.11-alpine}
       command-timeout-seconds: ${JUDGE_DOCKER_COMMAND_TIMEOUT_SECONDS:15}
+      pull-never: ${JUDGE_DOCKER_PULL_NEVER:true}
   files:
     supabase-url: ${SUPABASE_STORAGE_URL:}
     service-key: ${SUPABASE_STORAGE_SERVICE_KEY:}

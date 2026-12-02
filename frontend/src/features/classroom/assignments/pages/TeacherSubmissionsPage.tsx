@@ -2,12 +2,15 @@ import { useQuery } from '@tanstack/react-query';
 import { assignmentApi } from '../api/assignmentApi';
 import { assignmentKeys } from '../api/assignmentKeys';
 import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   RefreshCw,
   AlertTriangle,
   Search,
+  FileText,
+  Paperclip,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
@@ -23,6 +26,7 @@ import {
 } from '../hooks/useTeacherSubmissions';
 import type {
   AttemptGrantRequest,
+  AttemptView,
   GradeEssayRequest,
   OverrideGradeRequest,
   RejudgeRequest,
@@ -53,9 +57,16 @@ export const TeacherSubmissionsPage: React.FC = () => {
 
 function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: string; assignmentId: string; model: ClassroomShellModel }) {
   const source = useClassroomSource();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedAttemptId = searchParams.get('attemptId');
   const enabled = model.canAccess && source.assessmentSupported;
   const { data: assignment } = useAssignmentDetail(classId, assignmentId, { enabled });
-  const { data: submissions = [], isLoading: submissionsLoading } = useQuery({
+  const {
+    data: submissions = [],
+    isLoading: submissionsLoading,
+    isPending: submissionsPending,
+    isError: submissionsError,
+  } = useQuery({
     queryKey: assignmentKeys.submissions(classId, assignmentId),
     queryFn: ({ signal }) => assignmentApi.getSubmissions(classId, assignmentId, signal),
     enabled: Boolean(classId && assignmentId) && enabled,
@@ -69,6 +80,10 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isRejudgeModalOpen, setIsRejudgeModalOpen] = useState(false);
+  const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(requestedAttemptId);
+  const [missingAttemptNotice, setMissingAttemptNotice] = useState(false);
+  const handledDeepLinkRef = useRef<string | null>(null);
+  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
 
   // Modal active targets
   const [selectedEssayTarget, setSelectedEssayTarget] = useState<{
@@ -92,6 +107,81 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
   } | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!requestedAttemptId) {
+      handledDeepLinkRef.current = null;
+      setMissingAttemptNotice(false);
+      return;
+    }
+    if (!enabled || model.isLoading || submissionsLoading || submissionsPending || submissionsError) return;
+    if (handledDeepLinkRef.current === requestedAttemptId) return;
+
+    const matched = submissions.find((sub) => sub.id === requestedAttemptId);
+    handledDeepLinkRef.current = requestedAttemptId;
+    if (matched) {
+      setSelectedAttemptId(matched.id);
+      setMissingAttemptNotice(false);
+      const rowEl = rowRefs.current.get(matched.id);
+      if (rowEl && typeof rowEl.scrollIntoView === 'function') {
+        rowEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    } else {
+      setSelectedAttemptId(null);
+      setMissingAttemptNotice(true);
+    }
+  }, [enabled, model.isLoading, requestedAttemptId, submissions, submissionsError, submissionsLoading, submissionsPending]);
+
+  const selectedAttempt = selectedAttemptId
+    ? submissions.find((sub) => sub.id === selectedAttemptId) ?? null
+    : null;
+
+  const resolveEssayQuestion = (questionId: string, attempt: AttemptView) => {
+    const question =
+      assignment?.questions?.find((item) => item.id === questionId) ??
+      attempt.questions?.find((item) => item.id === questionId);
+    return {
+      title: question?.title || 'Essay Question',
+      maxPoints: question?.points ?? 20,
+    };
+  };
+
+  const selectAttempt = (attemptId: string) => {
+    handledDeepLinkRef.current = attemptId;
+    setSelectedAttemptId(attemptId);
+    setMissingAttemptNotice(false);
+    const next = new URLSearchParams(searchParams);
+    next.set('attemptId', attemptId);
+    setSearchParams(next, { replace: true });
+  };
+
+  const clearSelectedAttempt = () => {
+    handledDeepLinkRef.current = null;
+    setSelectedAttemptId(null);
+    setMissingAttemptNotice(false);
+    if (searchParams.has('attemptId')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('attemptId');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const openEssayGrading = (attempt: AttemptView, questionId?: string) => {
+    const essayAnswers = attempt.answers?.filter((a) => a.textAnswer || a.fileId) ?? [];
+    const targetAnswer = questionId
+      ? essayAnswers.find((a) => a.questionId === questionId)
+      : essayAnswers.find((a) => a.score === null || a.score === undefined) ?? essayAnswers[0];
+    if (!targetAnswer) return;
+    const meta = resolveEssayQuestion(targetAnswer.questionId, attempt);
+    setSelectedEssayTarget({
+      attemptId: attempt.id,
+      questionId: targetAnswer.questionId,
+      questionTitle: meta.title,
+      maxPoints: meta.maxPoints,
+      currentScore: targetAnswer.score,
+      currentFeedback: targetAnswer.feedback,
+    });
+  };
 
   const filteredSubmissions = submissions.filter((sub) => {
     if (!searchQuery.trim()) return true;
@@ -191,6 +281,161 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
           </div>
         )}
 
+        {missingAttemptNotice && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+          >
+            <span>The requested submission attempt could not be found in this assignment.</span>
+            <button
+              type="button"
+              onClick={clearSelectedAttempt}
+              className="rounded p-1 text-amber-900 hover:bg-amber-100"
+              aria-label="Dismiss notice"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {selectedAttempt && (
+          <section
+            aria-label="Selected submission"
+            data-selected-attempt-id={selectedAttempt.id}
+            className="rounded-2xl border border-slate-300 bg-white p-5 shadow-xs space-y-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Focused Submission
+                  </span>
+                  <span className="px-2 py-0.5 rounded font-semibold text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    {selectedAttempt.status}
+                  </span>
+                  {selectedAttempt.isLate && (
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                      Late
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {selectedAttempt.studentName || 'Student'} · Attempt #{selectedAttempt.attemptNumber}
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Submitted {formatVietnamDateTime(selectedAttempt.submittedAt)} (UTC+7)
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setSelectedOverrideTarget({
+                      attemptId: selectedAttempt.id,
+                      studentName: selectedAttempt.studentName || 'Student',
+                      currentScore: selectedAttempt.finalScore,
+                    })
+                  }
+                  className="h-8 text-xs font-semibold"
+                >
+                  Override Score
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setSelectedGrantTarget({
+                      studentId: selectedAttempt.studentId,
+                      studentName: selectedAttempt.studentName || 'Student',
+                    })
+                  }
+                  className="h-8 text-xs font-semibold"
+                >
+                  Grant +1
+                </Button>
+                <button
+                  type="button"
+                  onClick={clearSelectedAttempt}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <X size={14} aria-hidden="true" />
+                  <span>Clear selection</span>
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const essayAnswers = selectedAttempt.answers?.filter((a) => a.textAnswer || a.fileId) ?? [];
+              if (essayAnswers.length === 0) {
+                return (
+                  <p className="text-xs text-slate-600">
+                    No essay responses on this submission. You can still override the final score or grant extra attempts above.
+                  </p>
+                );
+              }
+              return (
+                <div className="space-y-3">
+                  {essayAnswers.map((answer) => {
+                    const meta = resolveEssayQuestion(answer.questionId, selectedAttempt);
+                    const isGraded = answer.score !== null && answer.score !== undefined;
+                    return (
+                      <div
+                        key={answer.id || answer.questionId}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <FileText size={14} aria-hidden="true" className="text-slate-600" />
+                            <h3 className="text-xs font-bold text-slate-900">
+                              {meta.title} <span className="font-normal text-slate-500">(Max {meta.maxPoints} pts)</span>
+                            </h3>
+                            <span
+                              className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                                isGraded
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  : 'border-sky-200 bg-sky-50 text-sky-900'
+                              }`}
+                            >
+                              {isGraded ? `Scored: ${answer.score} / ${meta.maxPoints}` : 'Pending review'}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => openEssayGrading(selectedAttempt, answer.questionId)}
+                            className="h-8 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
+                          >
+                            {isGraded ? 'Update Essay Grade' : 'Grade Essay'}
+                          </Button>
+                        </div>
+                        {answer.textAnswer && (
+                          <p className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-800">
+                            {answer.textAnswer}
+                          </p>
+                        )}
+                        {answer.fileId && (
+                          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                            <Paperclip size={13} aria-hidden="true" />
+                            <span>Attached essay file ({answer.fileId})</span>
+                          </div>
+                        )}
+                        {answer.feedback && (
+                          <p className="text-xs text-slate-600">
+                            <strong className="font-semibold text-slate-800">Feedback:</strong> {answer.feedback}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </section>
+        )}
+
         {/* Search Bar */}
         <div className="flex items-center justify-between gap-4">
           <div className="relative max-w-sm w-full">
@@ -234,10 +479,29 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
                     </tr>
                   )) : filteredSubmissions.length === 0 ? <tr><td colSpan={8} className="p-12 text-center text-slate-500">No submissions found for this assignment.</td></tr> : filteredSubmissions.map((sub) => {
                     const studentDisplay = sub.studentName || 'Student';
+                    const isSelected = selectedAttemptId === sub.id;
 
                     return (
-                      <tr key={sub.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-3.5 px-4 font-bold text-slate-900">{studentDisplay}</td>
+                      <tr
+                        key={sub.id}
+                        ref={(node) => {
+                          if (node) rowRefs.current.set(sub.id, node);
+                          else rowRefs.current.delete(sub.id);
+                        }}
+                        data-attempt-id={sub.id}
+                        data-selected={isSelected ? 'true' : undefined}
+                        className={`transition-colors ${isSelected ? 'bg-sky-50/70 ring-1 ring-inset ring-sky-300' : 'hover:bg-slate-50/50'}`}
+                      >
+                        <td className="py-3.5 px-4 font-bold text-slate-900">
+                          <button
+                            type="button"
+                            onClick={() => selectAttempt(sub.id)}
+                            aria-pressed={isSelected}
+                            className="text-left font-bold text-slate-900 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                          >
+                            {studentDisplay}
+                          </button>
+                        </td>
                         <td className="py-3.5 px-4 text-slate-600">#{sub.attemptNumber}</td>
                         <td className="py-3.5 px-4 text-slate-600">
                           {formatVietnamDateTime(sub.submittedAt)}
@@ -273,17 +537,8 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const essayAns = sub.answers.find((a) => a.textAnswer || a.fileId);
-                                  if (essayAns) {
-                                    setSelectedEssayTarget({
-                                      attemptId: sub.id,
-                                      questionId: essayAns.questionId,
-                                      questionTitle: 'Essay Question',
-                                      maxPoints: 20,
-                                      currentScore: essayAns.score,
-                                      currentFeedback: essayAns.feedback,
-                                    });
-                                  }
+                                  selectAttempt(sub.id);
+                                  openEssayGrading(sub);
                                 }}
                                 className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold"
                                 title="Grade Essay"

@@ -12,7 +12,7 @@ export function ClassroomStudentOverview({ model }: { model: ClassroomShellModel
   const navigate = useNavigate();
   const { classroom, lessons, counts } = model;
   if (!classroom || !model.canAccess) return null;
-  const href = (section: 'overview' | 'lessons' | 'assignments' | 'quizzes' | 'announcements' | 'classmates', announcementId?: string) =>
+  const href = (section: 'overview' | 'lessons' | 'assignments' | 'quizzes' | 'practice' | 'announcements' | 'classmates', announcementId?: string) =>
     classroomHref({ role: model.role, classId: model.classId, section, preview: source.isPreview, announcementId });
   const lessonHref = (id: string) => {
     const [path, query] = href('lessons').split('?');
@@ -42,11 +42,17 @@ export function ClassroomStudentOverview({ model }: { model: ClassroomShellModel
       </section>
       <section className="classroom-glass-card p-6"><h2 className="text-base font-bold text-slate-900 mb-2">Class Syllabus &amp; Description</h2><p className="text-sm text-slate-600 whitespace-pre-wrap leading-relaxed">{classroom.description || 'No description provided yet.'}</p></section>
       <section className="classroom-glass-card p-6">
-        <h2 className="text-sm font-bold text-slate-900 mb-3">Assignments &amp; Quizzes</h2>
-        <div className="flex flex-wrap gap-4">{(['assignments', 'quizzes'] as const).map(section => <Link key={section} to={href(section)} className="text-sm font-semibold text-slate-900 hover:underline">
-          {section === 'assignments' ? 'Class assignments' : 'Class quizzes'}
-          {counts[section].status === 'ready' && <span aria-hidden="true"> ({counts[section].value})</span>}
-        </Link>)}</div>
+        <h2 className="text-sm font-bold text-slate-900 mb-3">Assignments, Quizzes &amp; Practice</h2>
+        <div className="flex flex-wrap gap-4">
+          {(['assignments', 'quizzes'] as const).map(section => <Link key={section} to={href(section)} className="text-sm font-semibold text-slate-900 hover:underline">
+            {section === 'assignments' ? 'Class assignments' : 'Class quizzes'}
+            {counts[section].status === 'ready' && <span aria-hidden="true"> ({counts[section].value})</span>}
+          </Link>)}
+          <Link to={href('practice')} className="inline-flex items-center gap-1 text-sm font-semibold text-slate-900 hover:underline">
+            <span>Class practice</span>
+            <ArrowUpRight size={14} className="text-slate-600" aria-hidden="true" />
+          </Link>
+        </div>
         {!source.assessmentSupported && <p className="mt-2 text-xs text-slate-600">Assessments are unavailable in this demo.</p>}
       </section>
     </div>

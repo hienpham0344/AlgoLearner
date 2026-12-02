@@ -2,6 +2,7 @@ package com.algolearner.platform.assignment;
 
 import com.algolearner.platform.auth.AccountEntity;
 import com.algolearner.platform.auth.AccountRepository;
+import com.algolearner.platform.auth.AccountRole;
 import com.algolearner.platform.auth.AccountStatus;
 import com.algolearner.platform.classroom.ClassroomEntity;
 import com.algolearner.platform.classroom.ClassroomMembershipRepository;
@@ -9,6 +10,7 @@ import com.algolearner.platform.classroom.ClassroomMembershipEntity;
 import com.algolearner.platform.classroom.ClassroomRepository;
 import com.algolearner.platform.classroom.ClassroomStatus;
 import com.algolearner.platform.classroom.MembershipStatus;
+import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
 import com.algolearner.platform.common.exception.ResourceNotFoundException;
@@ -18,10 +20,17 @@ import com.algolearner.platform.lesson.LessonStatus;
 import com.algolearner.platform.lesson.LinkedItemType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -65,6 +74,8 @@ public class AssignmentService {
     private AssignmentLessonProgressProvider lessonProgress;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.algolearner.platform.classroom.ClassroomService classroomService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NamedParameterJdbcTemplate namedJdbc;
     private final AssignmentGradingAccess gradingAccess;
     private final com.algolearner.platform.audit.AuditService audit;
 
@@ -1386,6 +1397,115 @@ public class AssignmentService {
                 showGrades ? ans.getScore() : null, showGrades ? ans.getFeedback() : null,
                 ans.getAnswerVersion(), ans.getStoredFileId()
         );
+    }
+
+    void setNamedJdbc(NamedParameterJdbcTemplate namedJdbc) {
+        this.namedJdbc = namedJdbc;
+    }
+
+    public PageResponse<AssignmentDtos.ReviewQueueItemView> teacherReviewQueue(
+            UUID actorId,
+            @Nullable UUID classroomId,
+            @Nullable String q,
+            Pageable pageable) {
+        var actor = accounts.findById(actorId)
+                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED_ACCESS, "Account not found"));
+        if (actor.getStatus() != AccountStatus.ACTIVE || actor.getRole() != AccountRole.TEACHER) {
+            throw new ApiException(ErrorCode.FORBIDDEN_OPERATION, "Only active Teachers may access the review queue");
+        }
+        if (namedJdbc == null) {
+            throw new ApiException(ErrorCode.FEATURE_DATA_UNAVAILABLE, "Review queue data source is not configured");
+        }
+
+        int pageNumber = pageable == null ? 0 : Math.max(pageable.getPageNumber(), 0);
+        int pageSize = pageable == null ? 20 : Math.min(Math.max(pageable.getPageSize(), 1), 100);
+        long offset = (long) pageNumber * pageSize;
+
+        var params = new MapSqlParameterSource()
+                .addValue("actorId", actorId)
+                .addValue("limit", pageSize)
+                .addValue("offset", offset);
+
+        var where = new StringBuilder("""
+                FROM tbl_assignment_attempt t
+                JOIN tbl_assignment a ON a.id = t.assignment_id
+                JOIN tbl_classroom c ON c.id = a.classroom_id
+                JOIN tbl_account u ON u.id = t.student_id
+                WHERE c.owner_id = :actorId
+                  AND c.status = 'ACTIVE'
+                  AND t.submitted_at IS NOT NULL
+                  AND t.status = 'SUBMITTED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM tbl_assignment_evaluation e
+                      WHERE e.id = t.current_evaluation_id AND e.complete
+                  )
+                """);
+
+        if (classroomId != null) {
+            where.append(" AND c.id = :classroomId");
+            params.addValue("classroomId", classroomId);
+        }
+        if (q != null && !q.isBlank()) {
+            String escaped = q.trim()
+                    .replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_");
+            where.append("""
+                     AND (
+                        a.title ILIKE :search ESCAPE '\\'
+                        OR COALESCE(u.full_name, '') ILIKE :search ESCAPE '\\'
+                        OR u.username ILIKE :search ESCAPE '\\'
+                        OR c.name ILIKE :search ESCAPE '\\'
+                    )
+                    """);
+            params.addValue("search", "%" + escaped + "%");
+        }
+
+        Long totalCount = namedJdbc.queryForObject("SELECT COUNT(*) " + where, params, Long.class);
+        long total = totalCount == null ? 0L : totalCount;
+        var effectivePage = PageRequest.of(pageNumber, pageSize);
+        if (total == 0L || offset >= total) {
+            return PageResponse.fromPage(new PageImpl<>(List.of(), effectivePage, total));
+        }
+
+        String selectSql = """
+                SELECT t.id AS attempt_id,
+                       c.id AS classroom_id,
+                       c.name AS classroom_name,
+                       a.id AS assignment_id,
+                       a.title AS assignment_title,
+                       u.id AS student_id,
+                       COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS student_name,
+                       u.username AS student_username,
+                       t.attempt_number,
+                       t.submitted_at,
+                       t.is_late,
+                       (SELECT COUNT(*)
+                        FROM tbl_assignment_question q
+                        LEFT JOIN tbl_assignment_answer ans
+                               ON ans.attempt_id = t.id AND ans.question_id = q.id
+                        WHERE q.assignment_id = a.id
+                          AND q.question_type = 'ESSAY'
+                          AND ans.score IS NULL) AS pending_essay_count
+                """ + where + " ORDER BY t.submitted_at DESC, t.id ASC LIMIT :limit OFFSET :offset";
+
+        List<AssignmentDtos.ReviewQueueItemView> items = namedJdbc.query(selectSql, params, (rs, rowNum) -> {
+            Timestamp submittedTs = rs.getTimestamp("submitted_at");
+            return new AssignmentDtos.ReviewQueueItemView(
+                    rs.getObject("attempt_id", UUID.class),
+                    rs.getObject("classroom_id", UUID.class),
+                    rs.getString("classroom_name"),
+                    rs.getObject("assignment_id", UUID.class),
+                    rs.getString("assignment_title"),
+                    rs.getObject("student_id", UUID.class),
+                    rs.getString("student_name"),
+                    rs.getString("student_username"),
+                    rs.getInt("attempt_number"),
+                    submittedTs == null ? null : submittedTs.toInstant(),
+                    rs.getBoolean("is_late"),
+                    rs.getInt("pending_essay_count"));
+        });
+        return PageResponse.fromPage(new PageImpl<>(items, effectivePage, total));
     }
 
     private void requireOfficialAttempt(AssignmentAttemptEntity attempt) {

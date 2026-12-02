@@ -690,6 +690,54 @@ class PracticeApiTest extends com.algolearner.platform.support.PostgresIntegrati
         assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_audit_log WHERE target_id = ?", Long.class, id)).isEqualTo(before);
     }
 
+    @Test @DisplayName("Owner teacher can rejudge a submission against current testcases; student, other teacher and admin are forbidden")
+    void rejudgeSubmissionHappyPathAndIdor() throws Exception {
+        String id = publishedPractice(null);
+        nextVerdict = PracticeVerdict.WRONG_ANSWER;
+        String submissionId = submit(student, id);
+        assertThat(completions.count()).isZero();
+
+        String hiddenId = hiddenTestcaseId(id);
+        mvc.perform(put(BASE + "/{p}/testcases/{t}", classroom.getId(), id, hiddenId).param("rejudge", "true").with(actor(teacher))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"input\":\"NEW-IN\",\"expectedOutput\":\"NEW-OUT\",\"sample\":false}"))
+                .andExpect(status().isOk());
+        entityManager.flush();
+        entityManager.clear();
+
+        // Non-owners and students are rejected (403); unauthenticated is 401
+        AccountEntity admin = account("admin-rejudge", AccountRole.ADMIN);
+        mvc.perform(post(BASE + "/{p}/submissions/{s}/rejudge", classroom.getId(), id, submissionId).with(actor(otherTeacher)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(BASE + "/{p}/submissions/{s}/rejudge", classroom.getId(), id, submissionId).with(actor(student)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(BASE + "/{p}/submissions/{s}/rejudge", classroom.getId(), id, submissionId).with(actor(outsider)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(BASE + "/{p}/submissions/{s}/rejudge", classroom.getId(), id, submissionId).with(actor(admin)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(BASE + "/{p}/submissions/{s}/rejudge", classroom.getId(), id, submissionId))
+                .andExpect(status().isUnauthorized());
+
+        // Owner teacher rejudges against v2 and now achieves ACCEPTED -> clears PENDING_REJUDGE, creates completion, records audit
+        nextVerdict = PracticeVerdict.ACCEPTED;
+        String response = mvc.perform(post(BASE + "/{p}/submissions/{s}/rejudge", classroom.getId(), id, submissionId).with(actor(teacher)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(submissionId))
+                .andExpect(jsonPath("$.data.verdict").value("ACCEPTED"))
+                .andExpect(jsonPath("$.data.testcaseVersion").value(2))
+                .andExpect(jsonPath("$.data.testsPassed").value(2))
+                .andExpect(jsonPath("$.data.totalTests").value(2))
+                .andExpect(jsonPath("$.data.runtimeMs").value(7))
+                .andExpect(jsonPath("$.data.memoryKb").value(1024))
+                .andExpect(jsonPath("$.data.rejudgeStatus").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(response).doesNotContain(HIDDEN_OUT).doesNotContain("judgeDetails");
+
+        assertThat(completions.count()).isEqualTo(1);
+        List<String> actions = jdbc.queryForList("SELECT action FROM tbl_audit_log WHERE target_type = 'CLASSROOM_PRACTICE' AND target_id = ? ORDER BY id",
+                String.class, id);
+        assertThat(actions).contains("PRACTICE_SUBMISSION_REJUDGED");
+    }
+
     // ---- helpers
     private String publishedPractice(UUID lessonId) throws Exception {
         String lesson = lessonId == null ? "" : "\"lessonId\":\"" + lessonId + "\",";

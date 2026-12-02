@@ -141,32 +141,106 @@ test('a failed mark-read rolls back only that item while another read succeeds',
   } finally { fail(); succeed(); }
 });
 
-test('teacher notifications reuse the dashboard preview without calling the student feed', async ({ page }) => {
+test('teacher notifications use the unified notifications feed and support individual and mark-all read', async ({ page }) => {
   await installBackendFixture(page);
   await page.addInitScript(() => localStorage.setItem('algolearner_token', 'fixture-teacher'));
+  let items = [
+    {
+      id: 'teacher-notice-1',
+      title: 'New student submission',
+      message: 'Alice submitted Algorithms Homework 1.',
+      readAt: null as string | null,
+      actionUrl: '/classrooms/class-one/assignments/assignment-one',
+    },
+    {
+      id: 'teacher-notice-2',
+      title: 'Essay pending review',
+      message: 'Bob submitted an essay awaiting grading.',
+      readAt: null as string | null,
+      actionUrl: '/classrooms/class-one/assignments/assignment-two',
+    },
+    {
+      id: 'teacher-notice-3',
+      title: 'Course review approved',
+      message: 'Your public course contribution is published.',
+      readAt: null as string | null,
+      actionUrl: '/courses/course-one',
+    },
+  ].map(item => ({
+    ...item,
+    type: 'CLASSROOM_UPDATE',
+    targetType: 'CLASSROOM',
+    targetId: 'class-one',
+    invitationId: null,
+    classroomId: 'class-one',
+    classroomName: 'Algorithms',
+    status: 'INFO',
+    expiresAt: null,
+    createdAt: time,
+  }));
+
   let feeds = 0;
-  let previews = 0;
-  page.on('request', request => { if (new URL(request.url()).pathname === '/api/v1/notifications') feeds++; });
-  await page.route(url => url.pathname === '/api/v1/classrooms', route => route.fulfill({ json: { data: paged([]) } }));
-  await page.route('**/api/v1/dashboards/teacher', route => {
-    previews++;
-    const empty = { items: [], totalElements: 0, hasMore: false };
-    return route.fulfill({ json: { data: {
-      role: 'TEACHER', generatedAt: time, displayTimeZone: 'Asia/Ho_Chi_Minh', classrooms: empty,
-      classroomStatistics: empty, openOrUpcomingAssignments: empty, ungradedSubmissions: empty, recentSubmissions: empty,
-      pendingContributions: { courseCount: 0, problemCount: 0 },
-      recentNotifications: { items: [{ notificationId: 'teacher-notice', title: 'New student submission', readAt: null, createdAt: time,
-        actionUrl: '/classrooms/class-one/assignments/assignment-one' }], totalElements: 1, hasMore: false },
-    } } });
+  let teacherDashboardCalls = 0;
+  let singleReads = 0;
+  let markAllCalls = 0;
+
+  page.on('request', request => {
+    if (request.url().includes('/api/v1/dashboards/teacher')) teacherDashboardCalls++;
   });
+  await page.route(url => url.pathname === '/api/v1/classrooms', route => route.fulfill({ json: { data: paged([]) } }));
+  await page.route(url => url.pathname === '/api/v1/notifications', route => {
+    feeds++;
+    return route.fulfill({ json: { data: paged(items) } });
+  });
+  await page.route('**/api/v1/notifications/*/read', async route => {
+    singleReads++;
+    const match = route.request().url().match(/\/notifications\/([^/]+)\/read/);
+    const targetId = match?.[1];
+    if (targetId) {
+      items = items.map(item => (item.id === targetId ? { ...item, readAt: time } : item));
+    }
+    await route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/v1/notifications/read-all', async route => {
+    markAllCalls++;
+    const updatedCount = items.filter(item => item.readAt === null).length;
+    items = items.map(item => ({ ...item, readAt: item.readAt ?? time }));
+    await route.fulfill({ json: { success: true, data: { updatedCount } } });
+  });
+
   await page.goto(`${base}/teacher/classrooms`);
-  await expect.poll(() => previews).toBe(1);
-  await page.locator('.notification-dropdown > button').click();
+  await expect.poll(() => feeds).toBe(1);
+  expect(teacherDashboardCalls).toBe(0);
+
+  const bell = page.locator('.notification-dropdown > button');
+  await expect(bell).toHaveAttribute('aria-label', '3 unread notifications');
+  await bell.click();
+
   const panel = page.getByRole('dialog', { name: 'Notifications', exact: true });
-  await expect(panel.getByRole('link', { name: /New student submission/ })).toHaveAttribute('href', '/teacher/classrooms/class-one/assignments/assignment-one');
-  await expect(panel.getByRole('button', { name: /Mark .* as read/ })).toHaveCount(0);
-  expect(feeds).toBe(0);
-  expect(previews).toBe(1);
+  await expect(panel.getByRole('link', { name: /New student submission/ })).toHaveAttribute(
+    'href',
+    '/teacher/classrooms/class-one/assignments/assignment-one',
+  );
+  const markAllDropdownBtn = panel.getByRole('button', { name: 'Mark all as read', exact: true });
+  await expect(markAllDropdownBtn).toBeEnabled();
+
+  await panel.getByRole('button', { name: 'Mark New student submission as read', exact: true }).click();
+  await expect(panel.locator('[data-notification-id="teacher-notice-1"]')).toHaveAttribute('data-unread', 'false');
+  await expect.poll(() => singleReads).toBe(1);
+  await expect(bell).toHaveAttribute('aria-label', '2 unread notifications');
+
+  await markAllDropdownBtn.click();
+  await expect(panel.locator('[data-notification-id="teacher-notice-2"]')).toHaveAttribute('data-unread', 'false');
+  await expect(panel.locator('[data-notification-id="teacher-notice-3"]')).toHaveAttribute('data-unread', 'false');
+  await expect.poll(() => markAllCalls).toBe(1);
+  await expect(markAllDropdownBtn).toBeDisabled();
+  await expect(bell).toHaveAttribute('aria-label', 'Notifications');
+
+  await panel.getByRole('link', { name: /View all notifications/ }).click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(page.locator('.notification-page-row[data-notification-id="teacher-notice-2"]')).toHaveAttribute('data-unread', 'false');
+  await expect(page.getByRole('button', { name: 'Mark all as read', exact: true })).toBeDisabled();
+  expect(teacherDashboardCalls).toBe(0);
 });
 
 test('student notifications paginate the complete feed and reuse the previous page cache', async ({ page }) => {

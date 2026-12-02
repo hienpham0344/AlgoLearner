@@ -17,12 +17,14 @@ public class JudgeExecutionConfiguration {
     }
 
     @Bean
+    @Profile("!mock")
     @ConditionalOnProperty(name = "app.judge.provider", havingValue = "mock")
     JudgeExecutionPort mockJudgeExecutionPort() {
         return new MockJudgeExecutionPort();
     }
 
     @Bean
+    @Profile("!mock")
     @ConditionalOnProperty(name = "app.judge.provider", havingValue = "docker")
     JudgeExecutionPort dockerJudgeExecutionPort(
             @Value("${app.judge.docker.image-java:eclipse-temurin:21-alpine}") String imageJava,

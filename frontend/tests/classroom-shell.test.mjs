@@ -26,6 +26,8 @@ const compiled = await build({
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => args.path === 'source' ? ({ loader: 'tsx', contents: `export function ClassroomSourceProvider({children}) { return children; } export function useClassroomSource(){ const {useLocation}=require('react-router-dom'); const loc=useLocation(); const isPreview=loc.search.includes('preview=student'); return { effectiveRole: isPreview ? 'STUDENT' : loc.pathname.startsWith('/student/') ? 'STUDENT' : loc.pathname.startsWith('/admin/') ? 'ADMIN' : 'TEACHER', isPreview }; }` }) : null);
     build.onResolve({ filter: /useClassroomShellData(?:\.tsx?)?$/ }, () => ({ path: 'data', namespace: 'fixture' }));
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => args.path === 'data' ? ({ loader: 'tsx', contents: `export function useClassroomShellData(){ return { classroom:{id:'c1',name:'Algorithms',description:'Course',classCode:'SECRET',codeLocked:false,ownerId:'teacher',members:[]}, counts:{members:{status:'loading'},pendingRequests:{status:'loading'},lessons:{status:'loading'},assignments:{status:'unavailable'},quizzes:{status:'ready',value:0}}, persona:{id:'teacher',fullName:'Teacher'}, canManage:true, canAccess:true, isLoading:false, error:'', retry(){} }; }` }) : null);
+    build.onResolve({ filter: /classroomPrefetch(?:\.ts)?$/ }, () => ({ path: 'prefetch', namespace: 'fixture' }));
+    build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => args.path === 'prefetch' ? ({ loader: 'ts', contents: `export function prefetchClassroomSection() {}` }) : null);
   } }],
 });
 const bundle = { exports: {} };
@@ -187,8 +189,45 @@ test('ClassroomNavigation triggers prefetchClassroomSection on hover and focus w
       [['TEACHER', 'lessons'], ['TEACHER', 'assignments']],
       'focusing a section link should prefetch that section',
     );
+
+    const practiceLink = links.find(link => link.textContent?.trim() === 'Practice');
+    assert.ok(practiceLink, 'expected Practice link');
+    await act(async () => {
+      practiceLink.dispatchEvent(new mounted.dom.window.MouseEvent('mouseover', { bubbles: true }));
+    });
+    assert.deepEqual(
+      prefetchCalls,
+      [['TEACHER', 'lessons'], ['TEACHER', 'assignments'], ['TEACHER', 'practice']],
+      'hovering Practice should prefetch practice section',
+    );
   } finally {
     delete globalThis.__prefetchCalls;
     await mounted.cleanup();
   }
+});
+
+test('ClassroomNavigation renders Practice tab for Teacher, Student, and Teacher student preview (and hides for Admin)', () => {
+  const teacherDoc = render('TEACHER', 'primary', '/teacher/classrooms/c1');
+  const teacherPractice = [...teacherDoc.querySelectorAll('a.classroom-subnav-link')].find(
+    link => link.textContent?.trim() === 'Practice',
+  );
+  assert.equal(teacherPractice?.getAttribute('href'), '/teacher/classrooms/c1/practice');
+
+  const studentDoc = render('STUDENT', 'primary', '/student/classrooms/c1');
+  const studentPractice = [...studentDoc.querySelectorAll('a.classroom-subnav-link')].find(
+    link => link.textContent?.trim() === 'Practice',
+  );
+  assert.equal(studentPractice?.getAttribute('href'), '/student/classrooms/c1/practice');
+
+  const previewDoc = render('TEACHER', 'primary', '/teacher/classrooms/c1?preview=student');
+  const previewPractice = [...previewDoc.querySelectorAll('a.classroom-subnav-link')].find(
+    link => link.textContent?.trim() === 'Practice',
+  );
+  assert.equal(previewPractice?.getAttribute('href'), '/teacher/classrooms/c1/practice?preview=student');
+
+  const adminDoc = render('ADMIN', 'primary', '/admin/classrooms/c1');
+  const adminPractice = [...adminDoc.querySelectorAll('a.classroom-subnav-link')].find(
+    link => link.textContent?.trim() === 'Practice',
+  );
+  assert.equal(adminPractice, undefined);
 });
