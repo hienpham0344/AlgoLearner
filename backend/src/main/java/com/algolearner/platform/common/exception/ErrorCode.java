@@ -11,6 +11,7 @@ public enum ErrorCode {
     GRADEBOOK_NOT_FOUND(HttpStatus.NOT_FOUND, "Gradebook not found"),
     GRADEBOOK_PUBLICATION_NOT_READY(HttpStatus.UNPROCESSABLE_ENTITY, "No eligible grades to publish"),
     GRADEBOOK_IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "Idempotency key was already used for a different request"),
+    SYSTEM_REPORT_EXPORT_LIMIT_EXCEEDED(HttpStatus.UNPROCESSABLE_ENTITY, "System report exceeds the export limits"),
     GRADEBOOK_EXPORT_LIMIT_EXCEEDED(HttpStatus.UNPROCESSABLE_ENTITY, "Gradebook exceeds the export limits"),
     GRADEBOOK_ITEM_UNGRADED(HttpStatus.UNPROCESSABLE_ENTITY, "Ungraded items cannot be included in a grade scheme"),
     GRADEBOOK_ITEM_HIDDEN(HttpStatus.UNPROCESSABLE_ENTITY, "A hidden classroom item cannot be included in a new grade scheme"),

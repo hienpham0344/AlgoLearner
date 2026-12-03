@@ -4,6 +4,9 @@ import com.algolearner.platform.audit.AuditService;
 import com.algolearner.platform.audit.AuditService.RequestContext;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
+import com.algolearner.platform.common.export.CsvSpreadsheetWriter;
+import com.algolearner.platform.common.export.SpreadsheetWriter;
+import com.algolearner.platform.common.export.XlsxSpreadsheetWriter;
 import com.algolearner.platform.grading.GradebookDtos.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -68,13 +71,8 @@ public class GradebookExportService {
         }
     }
 
-    interface SheetWriter extends AutoCloseable {
-        void row(List<?> cells) throws IOException;
-        void finish() throws IOException;
-        @Override void close() throws IOException;
-    }
-
-    record Download(Path path, Format format, UUID schemeRevision) implements AutoCloseable {
+    record Download(Path path, Format format, UUID schemeRevision, UUID gradebookId, UUID actorId,
+                    long rows, int items) implements AutoCloseable {
         String filename(UUID classroom) {
             return "gradebook-" + classroom + "." + format.name().toLowerCase(Locale.ROOT);
         }
@@ -91,14 +89,14 @@ public class GradebookExportService {
 
     record ExportAudit(String scope, UUID schemeRevisionId, String format, long rows, int items) { }
 
-    @Transactional(isolation = Isolation.REPEATABLE_READ, rollbackFor = IOException.class)
-    public Download export(Authentication principal, UUID classroom, String requestedFormat, RequestContext request) throws IOException {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, rollbackFor = IOException.class)
+    public Download export(Authentication principal, UUID classroom, String requestedFormat, String search) throws IOException {
         var actor = access.requireTeacherRead(principal, classroom);
         var format = Format.parse(requestedFormat);
         var gradebook = schemes.find(classroom);
         var scheme = schemes.active(gradebook);
         var catalog = reads.items(classroom);
-        var roster = reads.roster(classroom, PageRequest.of(0, PAGE_SIZE));
+        var roster = reads.roster(classroom, PageRequest.of(0, PAGE_SIZE), search);
         int rowLimit = format == Format.XLSX ? Math.min(maxStudents, XLSX_ROWS) : maxStudents;
         int itemLimit = format == Format.XLSX ? Math.min(maxItems, XLSX_ITEMS) : maxItems;
         if (roster.getTotalElements() > rowLimit || catalog.size() > itemLimit) {
@@ -107,7 +105,8 @@ public class GradebookExportService {
         }
 
         var path = Files.createTempFile("gradebook-", "." + format.name().toLowerCase(Locale.ROOT));
-        var file = new Download(path, format, scheme.revisionId());
+        var file = new Download(path, format, scheme.revisionId(), gradebook.getId(), actor,
+                roster.getTotalElements(), catalog.size());
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
                 if (status != STATUS_COMMITTED) {
@@ -121,7 +120,8 @@ public class GradebookExportService {
             }
         });
 
-        try (SheetWriter writer = format == Format.CSV ? new GradebookCsvWriter(path) : new GradebookXlsxWriter(path)) {
+        try (SpreadsheetWriter writer = format == Format.CSV
+                ? new CsvSpreadsheetWriter(path) : new XlsxSpreadsheetWriter(path, "Gradebook")) {
             writer.row(header(catalog));
             for (;;) {
                 var studentIds = roster.stream().map(StudentIdentity::studentId).toList();
@@ -132,14 +132,18 @@ public class GradebookExportService {
                     writer.row(row(catalog, dashboard));
                 }
                 if (!roster.hasNext()) break;
-                roster = reads.roster(classroom, roster.nextPageable());
+                roster = reads.roster(classroom, roster.nextPageable(), search);
             }
             writer.finish();
         }
-        var metadata = new ExportAudit("CLASS", scheme.revisionId(), format.name(), roster.getTotalElements(), catalog.size());
-        audit.recordGradebook(classroom, gradebook.getId(), actor, "GRADEBOOK_EXPORTED", null, null, null,
-                json.writeValueAsString(metadata), request);
         return file;
+    }
+
+    @Transactional
+    public void recordDelivered(UUID classroom, Download file, RequestContext request) throws IOException {
+        var metadata = new ExportAudit("CLASS", file.schemeRevision(), file.format().name(), file.rows(), file.items());
+        audit.recordGradebook(classroom, file.gradebookId(), file.actorId(), "GRADEBOOK_EXPORTED", null, null, null,
+                json.writeValueAsString(metadata), request);
     }
 
     private static List<String> header(List<GradeItem> catalog) {
