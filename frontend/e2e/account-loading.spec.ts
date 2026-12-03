@@ -47,6 +47,7 @@ for (const tab of ['privacy', 'account', 'security']) {
 
 test('admin rows keep identity slots while account actions wait for real status', async ({ page }) => {
   await session(page, 'admin');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   let release: () => void = () => {};
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/v1/admin/accounts?**', async route => {
@@ -54,16 +55,23 @@ test('admin rows keep identity slots while account actions wait for real status'
     await route.fulfill({ json: { data: { items: [{ id: 'student-one', username: 'learner', email: 'learner@example.test', role: 'STUDENT', status: 'ACTIVE', createdAt: timestamp }], pagination: { page: 0, size: 20, totalElements: 1, totalPages: 1, isFirst: true, isLast: true } } } });
   });
   await page.goto(`${base}/admin/accounts`);
-  await expect(page.getByRole('heading', { name: 'Account management' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
   await expect(page.locator('ul[aria-busy="true"] .loading-value')).not.toHaveCount(0);
-  const selectors = ['main h1', 'main ul > li', 'main ul > li h2', 'main ul > li p'];
+  const selectors = ['main h1', '.admin-acct-ledger .admin-acct-row', '.admin-acct-row .admin-acct-name', '.admin-acct-row .admin-acct-email'];
+  const identityPosition = await pendingTextPosition(page.locator('.admin-acct-row .admin-acct-name').first());
   const before = await coordinates(page, selectors);
-  const identityPosition = await pendingTextPosition(page.locator('main ul > li h2').first());
-  await expect(page.getByRole('button', { name: 'Suspend', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Actions for / })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Suspend account…', exact: true })).toHaveCount(0);
   release();
-  await expect(page.getByRole('heading', { name: 'learner', exact: true })).toBeVisible();
-  await expectTextPosition(page.getByRole('heading', { name: 'learner', exact: true }), identityPosition);
+  const identity = page.getByRole('button', { name: 'View details for learner (@learner)', exact: true });
+  await expect(identity).toBeVisible();
+  await expect(page.locator('ul[aria-busy="true"]')).toHaveCount(0);
+  await expectTextPosition(identity, identityPosition);
   await unchanged(page, selectors, before);
+  const actions = page.getByRole('button', { name: 'Actions for learner', exact: true });
+  await expect(actions).toBeEnabled();
+  await actions.click();
+  await expect(page.getByRole('menuitem', { name: 'Suspend account…', exact: true })).toBeEnabled();
 });
 
 for (const width of [1280, 390]) {
