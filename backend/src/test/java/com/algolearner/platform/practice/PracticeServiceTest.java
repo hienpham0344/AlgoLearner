@@ -725,6 +725,93 @@ class PracticeServiceTest {
                 .isEqualTo(PracticeStatus.ARCHIVED);
     }
 
+    // ================================================================ rejudge submission (Group 2 BE)
+
+    @Test @DisplayName("rejudgeSubmission runs outside transaction, updates verdict/metrics/version, clears PENDING_REJUDGE, upserts completion and audits")
+    void rejudgeSubmissionHappyPath() {
+        practice.setTestcaseVersion(2);
+        var s2 = testcase("1 2", "3", true, 0, 2);
+        var h2 = testcase("H2-IN", "H2-OUT", false, 1, 2);
+        stubVersion(2, s2, h2);
+
+        var sub = submissionOf(student);
+        sub.setTestcaseVersion(1);
+        sub.setVerdict(PracticeVerdict.WRONG_ANSWER);
+        sub.setTestsPassed(1);
+        sub.setTotalTests(2);
+        sub.setRejudgeStatus(RejudgeStatus.PENDING_REJUDGE);
+        when(submissions.findByIdAndPracticeId(sub.getId(), practice.getId())).thenReturn(Optional.of(sub));
+
+        var seenTx = new AtomicInteger(-1);
+        when(judge.submit(any())).thenAnswer(invocation -> {
+            seenTx.set(openTransactions.get());
+            return new PracticeJudgePort.SubmitResult(PracticeVerdict.ACCEPTED, 2, 18, 2048, "sanitized");
+        });
+
+        var view = service.rejudgeSubmission(teacher.getId(), classroom.getId(), practice.getId(), sub.getId());
+
+        assertThat(seenTx.get()).isZero();
+        assertThat(openTransactions.get()).isZero();
+        assertThat(view.verdict()).isEqualTo(PracticeVerdict.ACCEPTED);
+        assertThat(view.testcaseVersion()).isEqualTo(2);
+        assertThat(view.testsPassed()).isEqualTo(2);
+        assertThat(view.totalTests()).isEqualTo(2);
+        assertThat(view.runtimeMs()).isEqualTo(18);
+        assertThat(view.memoryKb()).isEqualTo(2048);
+        assertThat(view.rejudgeStatus()).isNull();
+        assertThat(sub.getJudgeDetails()).isEqualTo("sanitized");
+
+        var reqCaptor = ArgumentCaptor.forClass(PracticeJudgePort.SubmitRequest.class);
+        verify(judge).submit(reqCaptor.capture());
+        assertThat(reqCaptor.getValue().testcaseVersion()).isEqualTo(2);
+        assertThat(reqCaptor.getValue().sourceCode()).isEqualTo("x");
+
+        verify(submissions).saveAndFlush(sub);
+        verify(completions).insertIfAbsent(student.getId(), practice.getId(), sub.getId(), clock.instant());
+        verify(audit).record(eq(teacher.getId()), eq("TEACHER"), eq("CLASSROOM_PRACTICE"), eq(practice.getId().toString()),
+                eq("PRACTICE_SUBMISSION_REJUDGED"),
+                eq("submission=" + sub.getId() + ",v1,WRONG_ANSWER,1/2"),
+                eq("submission=" + sub.getId() + ",v2,ACCEPTED,2/2"),
+                isNull(), isNull());
+    }
+
+    @Test @DisplayName("rejudgeSubmission rejects non-owner teacher, student, admin, suspended teacher, and handles conflicts/outages")
+    void rejudgeSubmissionAuthAndErrorPaths() {
+        var sub = submissionOf(student);
+        when(submissions.findByIdAndPracticeId(sub.getId(), practice.getId())).thenReturn(Optional.of(sub));
+
+        assertForbidden(() -> service.rejudgeSubmission(otherTeacher.getId(), classroom.getId(), practice.getId(), sub.getId()));
+        assertForbidden(() -> service.rejudgeSubmission(student.getId(), classroom.getId(), practice.getId(), sub.getId()));
+        var admin = account(AccountRole.ADMIN);
+        assertForbidden(() -> service.rejudgeSubmission(admin.getId(), classroom.getId(), practice.getId(), sub.getId()));
+
+        teacher.setStatus(AccountStatus.SUSPENDED);
+        assertForbidden(() -> service.rejudgeSubmission(teacher.getId(), classroom.getId(), practice.getId(), sub.getId()));
+        teacher.setStatus(AccountStatus.ACTIVE);
+
+        assertThatThrownBy(() -> service.rejudgeSubmission(teacher.getId(), classroom.getId(), practice.getId(), UUID.randomUUID()))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        doThrow(new JudgeServiceUnavailableException("down")).when(judge).submit(any());
+        assertThatThrownBy(() -> service.rejudgeSubmission(teacher.getId(), classroom.getId(), practice.getId(), sub.getId()))
+                .isInstanceOf(JudgeServiceUnavailableException.class);
+        verify(submissions, never()).saveAndFlush(any());
+        verify(completions, never()).insertIfAbsent(any(), any(), any(), any());
+
+        doReturn(new PracticeJudgePort.SubmitResult(PracticeVerdict.WRONG_ANSWER, 1, 9, 512, null)).when(judge).submit(any());
+        var updated = service.rejudgeSubmission(teacher.getId(), classroom.getId(), practice.getId(), sub.getId());
+        assertThat(updated.verdict()).isEqualTo(PracticeVerdict.WRONG_ANSWER);
+        assertThat(updated.rejudgeStatus()).isNull();
+        verify(completions, never()).insertIfAbsent(any(), any(), any(), any());
+
+        doAnswer(invocation -> {
+            practice.setTestcaseVersion(2);
+            return new PracticeJudgePort.SubmitResult(PracticeVerdict.ACCEPTED, 2, 10, 512, null);
+        }).when(judge).submit(any());
+        assertThatThrownBy(() -> service.rejudgeSubmission(teacher.getId(), classroom.getId(), practice.getId(), sub.getId()))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getErrorCode()).isEqualTo("PRACTICE_TESTCASES_CHANGED"));
+    }
+
     // ---- helpers
     private static void assertForbidden(Runnable call) {
         assertThatThrownBy(call::run).isInstanceOfSatisfying(ApiException.class,

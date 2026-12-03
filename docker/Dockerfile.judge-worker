@@ -1,0 +1,22 @@
+# Multi-stage Dockerfile for standalone trusted JudgeWorkerMain (SRS 4.9 / 4.6 / 4.12).
+# Never run API processes inside this container; only the worker mounts /var/run/docker.sock.
+
+FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
+WORKDIR /build
+COPY backend/pom.xml ./pom.xml
+RUN mvn -B -q dependency:go-offline
+COPY backend/src ./src
+RUN mvn -B -q compile dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/dependency
+
+FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache docker-cli bash
+WORKDIR /app
+COPY --from=builder /build/target/classes /app/classes
+COPY --from=builder /build/target/dependency /app/libs
+COPY backend/judge-worker/run.sh /app/run.sh
+RUN chmod +x /app/run.sh && mkdir -p /tmp/algolearner-judge
+
+ENV JUDGE_CLASSPATH="/app/classes:/app/libs/*"
+ENV JUDGE_WORK_DIR="/tmp/algolearner-judge"
+
+ENTRYPOINT ["/app/run.sh"]

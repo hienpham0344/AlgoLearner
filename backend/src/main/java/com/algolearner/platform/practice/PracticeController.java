@@ -102,6 +102,20 @@ public class PracticeController {
         return service.classSubmissions(actor(auth), classroomId, practiceId, studentId, pageable);
     }
 
+    @PostMapping("/{practiceId}/submissions/{submissionId}/rejudge")
+    @Operation(summary = "Rejudge a single submission against the current testcase version (owner Teacher only)")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Submission rejudged"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Not the classroom owner"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Practice or submission not found"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Testcases changed while rejudging"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "Code judge unavailable")
+    })
+    public ApiResponse<SubmissionView> rejudgeSubmission(Authentication auth, @PathVariable UUID classroomId,
+                                                         @PathVariable UUID practiceId, @PathVariable UUID submissionId) {
+        return ApiResponse.success(service.rejudgeSubmission(actor(auth), classroomId, practiceId, submissionId));
+    }
+
     // ---- shared reads
     @GetMapping
     @Operation(summary = "List practices: all for the owner Teacher, PUBLISHED only for active students")

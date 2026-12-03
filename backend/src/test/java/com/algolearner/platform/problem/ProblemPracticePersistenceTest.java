@@ -23,25 +23,31 @@ class ProblemPracticePersistenceTest {
         jdbc.getJdbcTemplate().execute("CREATE SCHEMA "+schema);
         try {
             var properties=new Properties();properties.setProperty("currentSchema",schema);ds.setConnectionProperties(properties);
-            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_account(id UUID PRIMARY KEY,role VARCHAR(20),status VARCHAR(20))");
+            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_account(id UUID PRIMARY KEY,username VARCHAR(50) NOT NULL UNIQUE,role VARCHAR(20),status VARCHAR(20))");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_classroom(id UUID PRIMARY KEY,owner_id UUID,status VARCHAR(20))");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_classroom_membership(classroom_id UUID,student_id UUID,status VARCHAR(20))");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_assignment_code_job(job_id UUID)");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_lesson(id UUID PRIMARY KEY,classroom_id UUID,status TEXT)");
+            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_notification(id UUID PRIMARY KEY,recipient_id UUID,type TEXT CONSTRAINT tbl_notification_type_check CHECK(type='SYSTEM'),title TEXT,message TEXT,link_url TEXT,classroom_id UUID,target_type TEXT,target_id UUID,classroom_invitation_id UUID,announcement_id UUID,assignment_id UUID,dedup_key TEXT,read_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)");
+            jdbc.getJdbcTemplate().execute("CREATE UNIQUE INDEX uq_notification_recipient_dedup ON tbl_notification(recipient_id,dedup_key) WHERE dedup_key IS NOT NULL");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_lesson_linked_item(lesson_id UUID,item_type TEXT,item_id UUID)");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_audit_log(id BIGSERIAL PRIMARY KEY,actor_id UUID,actor_role TEXT,target_type TEXT,target_id TEXT,action TEXT,before_state TEXT,after_state TEXT,reason TEXT,correlation_id TEXT,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)");
             migration(jdbc,"V202611180008__persistent_isolated_judge.sql");migration(jdbc,"V202611180010__public_problem_and_class_practice.sql");
-            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_notification(type text CONSTRAINT tbl_notification_type_check CHECK(type='SYSTEM'))");
             migration(jdbc,"V202611280001__public_practice_catalog.sql");
             migration(jdbc,"V202611280002__public_practice_security.sql");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_public_course_unit(content_blocks JSONB)");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_judge_problem(context_type TEXT,context_id UUID)");
-            UUID teacher=account(jdbc,"TEACHER"),otherTeacher=account(jdbc,"TEACHER"),student=account(jdbc,"STUDENT"),otherStudent=account(jdbc,"STUDENT"),admin=account(jdbc,"ADMIN"),classroom=UUID.randomUUID();
+            UUID teacher = account(jdbc, "TEACHER", "teacher_one");
+            UUID otherTeacher = account(jdbc, "TEACHER", "teacher_two");
+            UUID student = account(jdbc, "STUDENT", "student_one");
+            UUID otherStudent = account(jdbc, "STUDENT", "student_two");
+            UUID admin = account(jdbc, "ADMIN", "admin_one");
+            UUID classroom = UUID.randomUUID();
             jdbc.update("INSERT INTO tbl_classroom VALUES(:id,:owner,'ACTIVE')",Map.of("id",classroom,"owner",teacher));
             jdbc.update("INSERT INTO tbl_classroom_membership VALUES(:class,:student,'ACTIVE')",Map.of("class",classroom,"student",student));
             var tx=new TransactionTemplate(new DataSourceTransactionManager(ds));var json=new ObjectMapper();
             var judge=new JdbcJudgeGateway(jdbc,json,tx);var clock=Clock.fixed(Instant.parse("2026-11-18T12:00:00Z"),ZoneOffset.UTC);
-            var audit=new AuditService(jdbc.getJdbcTemplate(),clock);var problem=new ProblemService(jdbc,json,judge,audit,clock,org.mockito.Mockito.mock(ProblemReviewNotifier.class));
+            var audit=new AuditService(jdbc.getJdbcTemplate(),clock);var problem=new ProblemService(jdbc,json,judge,audit,clock,new ProblemReviewNotifier(jdbc,new com.algolearner.platform.notification.NotificationPublisher(jdbc,clock)));
             var practice=new ClassPracticeService(jdbc,json,judge,problem,problem,audit);
             var content=new ProblemService.Content("Echo","Read and echo",Set.of(Language.PYTHON),
                     List.of(new TestCaseSnapshot("sample","sample",true,false),new TestCaseSnapshot("hidden secret","hidden answer",false,false)),new Limits(10,2000,65536),Feedback.TESTCASE_STATUS);
@@ -58,6 +64,12 @@ class ProblemPracticePersistenceTest {
             assertThat(problem.contribution(admin,id,true).content().testCases()).hasSize(2);
             assertThatThrownBy(()->problem.contribution(student,id,false)).isInstanceOf(RuntimeException.class);
             tx.executeWithoutResult(s->problem.review(admin,id,true,null));
+            // FR-NOT-004: rejected then approved -> two notifications for the author only; failed reviews produce none.
+            assertThat(jdbc.queryForList("SELECT type||':'||title||':'||coalesce(message,'') FROM tbl_notification WHERE recipient_id=:r ORDER BY title",
+                    Map.of("r",teacher),String.class)).hasSize(2)
+                    .anyMatch(v->v.contains("bị từ chối") && v.contains("Add explanation"))
+                    .anyMatch(v->v.startsWith("PUBLIC_PROBLEM_REVIEW:") && v.contains("phê duyệt"));
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_notification WHERE recipient_id<>:r",Map.of("r",teacher),Long.class)).isZero();
             assertThat(problem.browse(student,PageRequest.of(0,20)).getData().getItems()).hasSize(1);
             assertThat(problem.detail(student,id).samples()).hasSize(1);
             var catalog = new ProblemCatalogService(jdbc, problem, audit);
@@ -114,7 +126,9 @@ class ProblemPracticePersistenceTest {
             }
             assertThatThrownBy(() -> tx.execute(s -> catalog.report(student,id,new ProblemDtos.ReportRequest(ProblemDtos.ReportReason.OTHER,"Overflow"))))
                     .isInstanceOf(com.algolearner.platform.common.exception.AppException.class);
-            assertThat(catalog.reports(admin,page).getData().getItems().getFirst().status()).isEqualTo(ProblemDtos.ReportStatus.RESOLVED);
+            var listedReport = catalog.reports(admin,page).getData().getItems().getFirst();
+            assertThat(listedReport.status()).isEqualTo(ProblemDtos.ReportStatus.RESOLVED);
+            assertThat(listedReport.reporterUsername()).isEqualTo("student_one");
             assertThatThrownBy(() -> catalog.reports(student,page)).isInstanceOf(RuntimeException.class);
             tx.executeWithoutResult(s -> problem.publication(admin,id,ProblemDtos.Publication.UNPUBLISHED));
             assertThat(problem.detail(student,id).status()).isEqualTo("UNPUBLISHED");
@@ -157,7 +171,12 @@ class ProblemPracticePersistenceTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tbl_audit_log",Map.of(),Long.class)).isGreaterThanOrEqualTo(8);
         } finally {ds.setConnectionProperties(new Properties());jdbc.getJdbcTemplate().execute("DROP SCHEMA "+schema+" CASCADE");}
     }
-    private UUID account(NamedParameterJdbcTemplate jdbc,String role){UUID id=UUID.randomUUID();jdbc.update("INSERT INTO tbl_account VALUES(:id,:role,'ACTIVE')",Map.of("id",id,"role",role));return id;}
+    private UUID account(NamedParameterJdbcTemplate jdbc, String role, String username) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO tbl_account(id,username,role,status) VALUES(:id,:username,:role,'ACTIVE')",
+                Map.of("id", id, "username", username, "role", role));
+        return id;
+    }
     private void rejudge(NamedParameterJdbcTemplate jdbc,UUID original,int generation,String status) {
         jdbc.update("INSERT INTO tbl_judge_job(id,owner_id,submission_id,request_key,generation,mode,payload,status) SELECT :id,owner_id,submission_id,request_key,:generation,mode,payload,:status FROM tbl_judge_job WHERE id=:original",
                 Map.of("id",UUID.randomUUID(),"generation",generation,"status",status,"original",original));

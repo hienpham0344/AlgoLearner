@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
+  BarChart3,
   BookOpen,
   ChevronRight,
   ClipboardCheck,
@@ -11,8 +12,10 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Settings,
   ShieldAlert,
   UserRound,
+  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -34,6 +37,9 @@ const NAV_ICONS: Record<WorkspaceNavIconKey, React.ElementType> = {
   logs: FileCode2,
   audit: ShieldAlert,
   moderation: UserRound,
+  accounts: Users,
+  reports: BarChart3,
+  settings: Settings,
 };
 
 function getDefaultBreadcrumbLabel(role: WorkspaceRole, pathname: string): string {
@@ -47,10 +53,11 @@ function getDefaultBreadcrumbLabel(role: WorkspaceRole, pathname: string): strin
   if (pathname === '/practice') return 'Coding practice';
   if (pathname === '/teacher/assessments' || pathname === '/teacher/assignments') return 'Assessments';
   if (pathname === '/teacher/review-queue') return 'Review queue';
-  if (pathname === '/admin/submissions') return 'Submissions';
-  if (pathname === '/admin/system-logs') return 'System log';
-  if (pathname === '/admin/security-audit') return 'Security audit';
-  if (pathname === '/admin/accounts') return 'Moderation';
+  if (pathname === '/admin/accounts') return 'Accounts';
+  if (pathname === '/admin/submissions' || pathname === '/admin/content') return 'Content & Reviews';
+  if (pathname === '/admin/reports') return 'Reports & Export';
+  if (pathname === '/admin/security-audit' || pathname === '/admin/system-logs') return 'Audit Log';
+  if (pathname === '/admin/settings') return 'System Config';
   if (pathname === '/notifications') return 'Notifications';
   if (pathname === '/profile') return 'My profile';
   if (pathname === '/account/security') return 'Account security';

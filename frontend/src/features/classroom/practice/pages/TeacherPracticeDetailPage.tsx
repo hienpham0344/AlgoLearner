@@ -9,9 +9,9 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
-import { ClassroomLayout } from '@/features/classroom/components/ClassroomLayout';
+import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
+import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
 import { ConfirmationModal } from '@/features/classroom/components/ConfirmationModal';
-import { classroomApi, classroomKeys } from '@/features/classroom/api/classroomApi';
 import { lessonApi, lessonKeys } from '@/features/classroom/lessons/api/lessonApi';
 import { useAuth } from '@/hooks/useAuth';
 import { classifyTeacherPracticeError, teacherPracticeApi } from '../api/teacherPracticeApi';
@@ -46,6 +46,58 @@ export const TeacherPracticeDetailPage: React.FC = () => {
     practiceId: string;
   }>();
   const { user } = useAuth();
+  const isTeacherRole = !user || user.role === 'TEACHER';
+
+  const cachedDetailQuery = useQuery({
+    queryKey: teacherPracticeKeys.detail(classroomId, practiceId),
+    queryFn: ({ signal }) => teacherPracticeApi.get(classroomId, practiceId, signal),
+    enabled: false,
+  });
+
+  if (!isTeacherRole) {
+    return (
+      <Navigate
+        to={
+          user?.role === 'STUDENT' && classroomId
+            ? `/student/classrooms/${encodeURIComponent(classroomId)}/practice`
+            : '/dashboard'
+        }
+        replace
+      />
+    );
+  }
+
+  return (
+    <ClassroomShell
+      classId={classroomId}
+      role="TEACHER"
+      level="detail"
+      section="practice"
+      breadcrumbChild={cachedDetailQuery.data?.title || 'Practice Detail'}
+    >
+      {model => (
+        <TeacherPracticeDetailContent
+          classroomId={classroomId}
+          practiceId={practiceId}
+          model={model}
+        />
+      )}
+    </ClassroomShell>
+  );
+};
+
+interface TeacherPracticeDetailContentProps {
+  classroomId: string;
+  practiceId: string;
+  model: ClassroomShellModel;
+}
+
+const TeacherPracticeDetailContent: React.FC<TeacherPracticeDetailContentProps> = ({
+  classroomId,
+  practiceId,
+  model,
+}) => {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -69,15 +121,7 @@ export const TeacherPracticeDetailPage: React.FC = () => {
   const selectedStudentId = searchParams.get('studentId');
   const inspectedSubmissionId = searchParams.get('sub');
 
-  const isTeacherRole = !user || user.role === 'TEACHER';
-
-  const persona = {
-    id: user?.id || '',
-    username: user?.username || '',
-    email: user?.email || '',
-    fullName: user?.fullName || user?.username || 'Teacher',
-    role: 'TEACHER' as const,
-  };
+  const canLoadDetail = Boolean(classroomId && practiceId && model.canAccess);
 
   useEffect(() => {
     if (!classroomId || !practiceId) return;
@@ -109,38 +153,31 @@ export const TeacherPracticeDetailPage: React.FC = () => {
     return saved ? `${base}?${saved}` : base;
   }, [classroomId, location.state]);
 
-  const classroomQuery = useQuery({
-    queryKey: classroomKeys.detail(classroomId),
-    queryFn: () => classroomApi.get(classroomId),
-    enabled: Boolean(classroomId && isTeacherRole),
-    retry: false,
-  });
-
   const listQuery = useQuery({
     queryKey: teacherPracticeKeys.classList(classroomId, 0),
     queryFn: ({ signal }) => teacherPracticeApi.list(classroomId, 0, 50, signal),
-    enabled: Boolean(classroomId && isTeacherRole),
+    enabled: Boolean(classroomId && model.canAccess),
     retry: false,
   });
 
   const lessonsQuery = useQuery({
     queryKey: lessonKeys.list(user?.id || '', classroomId, 0),
     queryFn: ({ signal }) => lessonApi.list(classroomId, 0, signal),
-    enabled: Boolean(classroomId && user?.id && isTeacherRole),
+    enabled: Boolean(classroomId && user?.id && model.canAccess),
     retry: false,
   });
 
   const detailQuery = useQuery({
     queryKey: teacherPracticeKeys.detail(classroomId, practiceId),
     queryFn: ({ signal }) => teacherPracticeApi.get(classroomId, practiceId, signal),
-    enabled: Boolean(classroomId && practiceId && isTeacherRole),
+    enabled: canLoadDetail,
     retry: false,
   });
 
   const testcasesQuery = useQuery({
     queryKey: teacherPracticeKeys.testcases(classroomId, practiceId),
     queryFn: ({ signal }) => teacherPracticeApi.listTestcases(classroomId, practiceId, signal),
-    enabled: Boolean(classroomId && practiceId && isTeacherRole),
+    enabled: canLoadDetail,
     retry: false,
   });
 
@@ -149,10 +186,7 @@ export const TeacherPracticeDetailPage: React.FC = () => {
     queryFn: ({ signal }) =>
       teacherPracticeApi.progress(classroomId, practiceId, progressPage, 20, signal),
     enabled: Boolean(
-      classroomId &&
-        practiceId &&
-        (activeTab === 'progress' || activeTab === 'submissions') &&
-        isTeacherRole,
+      canLoadDetail && (activeTab === 'progress' || activeTab === 'submissions'),
     ),
     retry: false,
   });
@@ -171,7 +205,7 @@ export const TeacherPracticeDetailPage: React.FC = () => {
         { studentId: selectedStudentId, page: submissionsPage, size: 20 },
         signal,
       ),
-    enabled: Boolean(classroomId && practiceId && isTeacherRole),
+    enabled: canLoadDetail,
     retry: false,
   });
 
@@ -274,42 +308,25 @@ export const TeacherPracticeDetailPage: React.FC = () => {
     );
   };
 
-  if (!isTeacherRole) {
-    return (
-      <Navigate
-        to={
-          user?.role === 'STUDENT' && classroomId
-            ? `/student/classrooms/${encodeURIComponent(classroomId)}/practice`
-            : '/dashboard'
-        }
-        replace
-      />
-    );
-  }
-
-  const classroom = classroomQuery.data;
+  const classroom = model.classroom;
   const classroomArchived = classroom?.status === 'ARCHIVED';
   const isOwnerConflict =
-    (classroomQuery.error && classifyTeacherPracticeError(classroomQuery.error).status === 403) ||
-    (detailQuery.error && classifyTeacherPracticeError(detailQuery.error).status === 403) ||
-    Boolean(classroom && user?.id && classroom.ownerId !== user.id);
+    Boolean(detailQuery.error && classifyTeacherPracticeError(detailQuery.error).status === 403);
 
   if (isOwnerConflict) {
     return (
-      <ClassroomLayout role="TEACHER" persona={persona} breadcrumbChild="Practice Detail">
-        <div className="ps-studio">
-          <div role="alert" className="ps-restricted-box">
-            <ShieldAlert size={20} aria-hidden="true" />
-            <h2>Classroom ownership required</h2>
-            <p>
-              Only the owning Teacher of this classroom can create, edit, publish, or inspect practice problems.
-            </p>
-            <Link to="/teacher/classrooms" className="ps-btn-primary">
-              Back to My Classrooms
-            </Link>
-          </div>
+      <div className="ps-studio">
+        <div role="alert" className="ps-restricted-box">
+          <ShieldAlert size={20} aria-hidden="true" />
+          <h2>Classroom ownership required</h2>
+          <p>
+            Only the owning Teacher of this classroom can create, edit, publish, or inspect practice problems.
+          </p>
+          <Link to="/teacher/classrooms" className="ps-btn-primary">
+            Back to My Classrooms
+          </Link>
         </div>
-      </ClassroomLayout>
+      </div>
     );
   }
 
@@ -325,11 +342,7 @@ export const TeacherPracticeDetailPage: React.FC = () => {
     (detail?.testcaseVersion ?? 1) > 1;
 
   return (
-    <ClassroomLayout
-      role="TEACHER"
-      persona={persona}
-      breadcrumbChild={detail?.title || 'Practice Detail'}
-    >
+    <>
       <div className="ps-studio ps-detail-studio">
         {classroomArchived && (
           <div className="ps-notice-strip" role="status">
@@ -520,7 +533,7 @@ export const TeacherPracticeDetailPage: React.FC = () => {
           }
         }}
       />
-    </ClassroomLayout>
+    </>
   );
 };
 

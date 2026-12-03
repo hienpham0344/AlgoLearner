@@ -2,11 +2,14 @@ package com.algolearner.platform.judge;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -17,30 +20,53 @@ import static com.algolearner.platform.judge.JudgeTypes.*;
 /**
  * Executes untrusted Java and Python source code inside isolated, resource-constrained
  * Docker containers in strict compliance with AlgoLearner SRS 4.9 and Sandbox Security Rules:
+ *  - No runtime image pulls (--pull=never by default)
  *  - Network isolated (--network none)
- *  - Memory constrained (--memory Xm)
+ *  - Memory and swap constrained (--memory Xm --memory-swap Xm)
  *  - CPU throttled (--cpus 1.0)
- *  - PID limited (--pids-limit 32)
- *  - Capabilities dropped (--cap-drop=ALL)
- *  - No privilege escalation (--security-opt=no-new-privileges:true)
- *  - Ephemeral containers (--rm) with forced cleanup on timeout/interruption
- *  - Concurrent bounded stdout/stderr draining and end-to-end deadline
+ *  - PID, file size, and file descriptor limited (--pids-limit 32, --ulimit fsize/nofile)
+ *  - Capabilities dropped (--cap-drop=ALL) and no privilege escalation (--security-opt no-new-privileges:true)
+ *  - Unprivileged execution (--user 65534:65534, --env HOME=/tmp)
+ *  - Read-only root filesystem (--read-only) with bounded noexec /tmp tmpfs
+ *  - Accurate OOM detection via `docker inspect --format {{.State.OOMKilled}}` on exit 137
+ *  - Concurrent bounded stdout/stderr draining, end-to-end deadline, and explicit container cleanup
  */
 public class DockerJudgeExecutionPort implements JudgeExecutionPort {
     private static final Logger LOG = LoggerFactory.getLogger(DockerJudgeExecutionPort.class);
     private static final int TIMEOUT_GRACE_MS = 1500;
     private static final int MAX_OUTPUT_BYTES = 256 * 1024;
     private static final int DOCKER_INFRASTRUCTURE_EXIT_CODE = 125;
+    private static final int JAVA_COMPILE_MEMORY_MB = 256;
+    private static final int PYTHON_COMPILE_MEMORY_MB = 128;
+    private static final String SANDBOX_USER = "65534:65534";
+    private static final String SANDBOX_TMPFS = "/tmp:rw,noexec,nosuid,nodev,size=32m";
+    private static final String ULIMIT_FSIZE = "fsize=65536:65536";
+    private static final String ULIMIT_NOFILE = "nofile=64:64";
     private static final String TRUNCATED_SUFFIX = "\n...[output truncated]";
 
     private final String imageJava;
     private final String imagePython;
     private final int commandTimeoutSeconds;
+    private volatile boolean pullNever;
 
     public DockerJudgeExecutionPort(String imageJava, String imagePython, int commandTimeoutSeconds) {
+        this(imageJava, imagePython, commandTimeoutSeconds, true);
+    }
+
+    public DockerJudgeExecutionPort(String imageJava, String imagePython, int commandTimeoutSeconds, boolean pullNever) {
         this.imageJava = imageJava != null && !imageJava.isBlank() ? imageJava : "eclipse-temurin:21-alpine";
         this.imagePython = imagePython != null && !imagePython.isBlank() ? imagePython : "python:3.11-alpine";
         this.commandTimeoutSeconds = commandTimeoutSeconds > 0 ? commandTimeoutSeconds : 15;
+        this.pullNever = pullNever;
+    }
+
+    @Value("${app.judge.docker.pull-never:true}")
+    void setPullNever(boolean pullNever) {
+        this.pullNever = pullNever;
+    }
+
+    boolean isPullNever() {
+        return pullNever;
     }
 
     @Override
@@ -50,7 +76,8 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
         Path tempDir = null;
         try {
             tempDir = Files.createTempDirectory("algolearner-sandbox-");
-            String volumePath = tempDir.toAbsolutePath().toString().replace('\\', '/');
+            setPosixPermissions(tempDir, "rwxr-xr-x");
+            String volumePath = toDockerPath(tempDir);
 
             if (request.language() == JudgeLanguage.JAVA) {
                 return executeJava(request, tempDir, volumePath);
@@ -69,23 +96,17 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
     }
 
     private ExecutionResult executeJava(ExecutionRequest request, Path tempDir, String volumePath) throws IOException {
-        Files.writeString(tempDir.resolve("Main.java"), request.sourceCode(), StandardCharsets.UTF_8);
+        Path sourceFile = tempDir.resolve("Main.java");
+        Files.writeString(sourceFile, request.sourceCode(), StandardCharsets.UTF_8);
+        setPosixPermissions(sourceFile, "r--r--r--");
+
+        Path outDir = tempDir.resolve("out");
+        Files.createDirectories(outDir);
+        setPosixPermissions(outDir, "rwxrwxrwx");
+        String outVolumePath = toDockerPath(outDir);
 
         String containerName = newContainerName();
-        List<String> compileCommand = List.of(
-                "docker", "run", "--rm",
-                "--name", containerName,
-                "--network", "none",
-                "--memory", "256m",
-                "--cpus", "1.0",
-                "--pids-limit", "32",
-                "--cap-drop=ALL",
-                "--security-opt", "no-new-privileges:true",
-                "-v", volumePath + ":/sandbox",
-                "-w", "/sandbox",
-                imageJava,
-                "javac", "Main.java"
-        );
+        List<String> compileCommand = buildJavaCompileCommand(containerName, volumePath, outVolumePath);
 
         ProcessOutput compileOut = runProcess(compileCommand, containerName, null, commandTimeoutSeconds * 1000L);
         checkDockerInfrastructureError(compileOut);
@@ -99,29 +120,20 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
                     compileOut.durationMs, null, List.of(), "docker");
         }
 
+        int effectiveMemoryMb = Math.max(16, request.memoryLimitMb());
         return runTestCases(request, volumePath, imageJava, List.of(
-                "java", "-Xmx" + request.memoryLimitMb() + "m", "-XX:+UseSerialGC", "Main"
+                "java", "-Xmx" + effectiveMemoryMb + "m", "-XX:ActiveProcessorCount=1",
+                "-XX:+UseSerialGC", "-cp", "/sandbox/out", "Main"
         ));
     }
 
     private ExecutionResult executePython(ExecutionRequest request, Path tempDir, String volumePath) throws IOException {
-        Files.writeString(tempDir.resolve("solution.py"), request.sourceCode(), StandardCharsets.UTF_8);
+        Path sourceFile = tempDir.resolve("solution.py");
+        Files.writeString(sourceFile, request.sourceCode(), StandardCharsets.UTF_8);
+        setPosixPermissions(sourceFile, "r--r--r--");
 
         String containerName = newContainerName();
-        List<String> compileCommand = List.of(
-                "docker", "run", "--rm",
-                "--name", containerName,
-                "--network", "none",
-                "--memory", "128m",
-                "--cpus", "1.0",
-                "--pids-limit", "32",
-                "--cap-drop=ALL",
-                "--security-opt", "no-new-privileges:true",
-                "-v", volumePath + ":/sandbox",
-                "-w", "/sandbox",
-                imagePython,
-                "python3", "-m", "py_compile", "solution.py"
-        );
+        List<String> compileCommand = buildPythonCompileCommand(containerName, volumePath);
 
         ProcessOutput compileOut = runProcess(compileCommand, containerName, null, commandTimeoutSeconds * 1000L);
         checkDockerInfrastructureError(compileOut);
@@ -135,7 +147,80 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
                     compileOut.durationMs, null, List.of(), "docker");
         }
 
-        return runTestCases(request, volumePath, imagePython, List.of("python3", "solution.py"));
+        return runTestCases(request, volumePath, imagePython, List.of("python3", "-I", "-B", "solution.py"));
+    }
+
+    List<String> buildJavaCompileCommand(String containerName, String volumePath, String outVolumePath) {
+        List<String> cmd = baseHardenedRunCommand(containerName, JAVA_COMPILE_MEMORY_MB, true, false);
+        cmd.addAll(List.of(
+                "-v", volumePath + ":/sandbox:ro",
+                "-v", outVolumePath + ":/sandbox/out:rw",
+                "-w", "/sandbox",
+                imageJava,
+                "javac", "-proc:none", "-J-XX:ActiveProcessorCount=1", "-J-Xmx128m", "-J-XX:+UseSerialGC",
+                "-d", "/sandbox/out", "/sandbox/Main.java"
+        ));
+        return cmd;
+    }
+
+    List<String> buildPythonCompileCommand(String containerName, String volumePath) {
+        List<String> cmd = baseHardenedRunCommand(containerName, PYTHON_COMPILE_MEMORY_MB, true, false);
+        cmd.addAll(List.of(
+                "-v", volumePath + ":/sandbox:ro",
+                "-w", "/sandbox",
+                imagePython,
+                "python3", "-I", "-B", "-c",
+                "import py_compile; py_compile.compile('/sandbox/solution.py', cfile='/tmp/solution.pyc', doraise=True)"
+        ));
+        return cmd;
+    }
+
+    List<String> buildRunCommand(String containerName, int memoryLimitMb, String volumePath, String image,
+                                 List<String> runnerArgs) {
+        // Omit --rm so exit 137 can be inspected via `docker inspect --format {{.State.OOMKilled}}` before cleanup.
+        List<String> cmd = baseHardenedRunCommand(containerName, memoryLimitMb, false, true);
+        cmd.addAll(List.of(
+                "-v", volumePath + ":/sandbox:ro",
+                "-w", "/sandbox",
+                image
+        ));
+        cmd.addAll(runnerArgs);
+        return cmd;
+    }
+
+    private List<String> baseHardenedRunCommand(String containerName, int memoryLimitMb, boolean autoRemove,
+                                                boolean interactive) {
+        String memLimit = Math.max(16, memoryLimitMb) + "m";
+        List<String> cmd = new ArrayList<>();
+        cmd.add("docker");
+        cmd.add("run");
+        if (autoRemove) {
+            cmd.add("--rm");
+        }
+        if (interactive) {
+            cmd.add("-i");
+        }
+        cmd.add("--name");
+        cmd.add(containerName);
+        if (pullNever) {
+            cmd.add("--pull=never");
+        }
+        cmd.addAll(List.of(
+                "--network", "none",
+                "--memory", memLimit,
+                "--memory-swap", memLimit,
+                "--cpus", "1.0",
+                "--pids-limit", "32",
+                "--cap-drop=ALL",
+                "--security-opt", "no-new-privileges:true",
+                "--user", SANDBOX_USER,
+                "--ulimit", ULIMIT_FSIZE,
+                "--ulimit", ULIMIT_NOFILE,
+                "--env", "HOME=/tmp",
+                "--read-only",
+                "--tmpfs", SANDBOX_TMPFS
+        ));
+        return cmd;
     }
 
     private ExecutionResult runTestCases(ExecutionRequest request, String volumePath, String image,
@@ -147,58 +232,52 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
 
         for (TestCase tc : request.testCases()) {
             String containerName = newContainerName();
-            List<String> runCommand = new ArrayList<>(List.of(
-                    "docker", "run", "--rm", "-i",
-                    "--name", containerName,
-                    "--network", "none",
-                    "--memory", request.memoryLimitMb() + "m",
-                    "--cpus", "1.0",
-                    "--pids-limit", "32",
-                    "--cap-drop=ALL",
-                    "--security-opt", "no-new-privileges:true",
-                    "--read-only",
-                    "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=32m",
-                    "-v", volumePath + ":/sandbox:ro",
-                    "-w", "/sandbox",
-                    image
-            ));
-            runCommand.addAll(runnerArgs);
-
+            List<String> runCommand = buildRunCommand(containerName, request.memoryLimitMb(), volumePath, image, runnerArgs);
             long timeoutMs = request.timeLimitMs() + TIMEOUT_GRACE_MS;
-            ProcessOutput out = runProcess(runCommand, containerName, tc.input(), timeoutMs);
-            checkDockerInfrastructureError(out);
 
-            JudgeStatus caseStatus;
-            if (out.timedOut || out.durationMs > request.timeLimitMs()) {
-                caseStatus = JudgeStatus.TIME_LIMIT_EXCEEDED;
-            } else if (out.exitCode == 137) {
-                caseStatus = JudgeStatus.MEMORY_LIMIT_EXCEEDED;
-            } else if (out.exitCode != 0) {
-                caseStatus = JudgeStatus.RUNTIME_ERROR;
-            } else if (tc.expectedOutput() != null && !normalizeOutput(out.stdout).equals(normalizeOutput(tc.expectedOutput()))) {
-                caseStatus = JudgeStatus.WRONG_ANSWER;
-            } else {
-                caseStatus = JudgeStatus.ACCEPTED;
-            }
+            boolean alreadyRemovedOnTimeout = false;
+            try {
+                ProcessOutput out = runProcess(runCommand, containerName, tc.input(), timeoutMs);
+                alreadyRemovedOnTimeout = out.timedOut;
+                checkDockerInfrastructureError(out);
 
-            if (caseResults.isEmpty()) {
-                firstStdout = out.stdout;
-            }
-            if (caseStatus != JudgeStatus.ACCEPTED && aggregateStatus == JudgeStatus.ACCEPTED) {
-                aggregateStatus = caseStatus;
-            }
+                JudgeStatus caseStatus;
+                if (out.timedOut) {
+                    caseStatus = JudgeStatus.TIME_LIMIT_EXCEEDED;
+                } else if (out.exitCode == 137 && isOomKilled(containerName)) {
+                    caseStatus = JudgeStatus.MEMORY_LIMIT_EXCEEDED;
+                } else if (out.durationMs > request.timeLimitMs()) {
+                    caseStatus = JudgeStatus.TIME_LIMIT_EXCEEDED;
+                } else if (out.exitCode != 0) {
+                    caseStatus = JudgeStatus.RUNTIME_ERROR;
+                } else if (tc.expectedOutput() != null && !normalizeOutput(out.stdout).equals(normalizeOutput(tc.expectedOutput()))) {
+                    caseStatus = JudgeStatus.WRONG_ANSWER;
+                } else {
+                    caseStatus = JudgeStatus.ACCEPTED;
+                }
 
-            totalExecutionTime += out.durationMs;
-            // Real per-container memory telemetry is not available via synchronous `docker run`; report null (unknown).
-            caseResults.add(new CaseResult(tc.ordinalNumber(), caseStatus, out.durationMs,
-                    null, out.stdout, out.stderr));
+                if (caseResults.isEmpty()) {
+                    firstStdout = out.stdout;
+                }
+                if (caseStatus != JudgeStatus.ACCEPTED && aggregateStatus == JudgeStatus.ACCEPTED) {
+                    aggregateStatus = caseStatus;
+                }
+
+                totalExecutionTime += out.durationMs;
+                caseResults.add(new CaseResult(tc.ordinalNumber(), caseStatus, out.durationMs,
+                        null, out.stdout, out.stderr));
+            } finally {
+                if (!alreadyRemovedOnTimeout) {
+                    removeContainer(containerName);
+                }
+            }
         }
 
         return new ExecutionResult(aggregateStatus, firstStdout, null,
                 totalExecutionTime, null, caseResults, "docker");
     }
 
-    private void verifyDockerAvailable() {
+    protected void verifyDockerAvailable() {
         try {
             Process process = new ProcessBuilder("docker", "info")
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
@@ -223,6 +302,37 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
             throw new JudgeProviderException("Docker check interrupted", e);
         } catch (IOException e) {
             throw new JudgeProviderException("Docker CLI is not available on host system: " + e.getMessage(), e);
+        }
+    }
+
+    protected boolean isOomKilled(String containerName) {
+        if (containerName == null || containerName.isBlank()) {
+            return false;
+        }
+        try {
+            Process inspect = new ProcessBuilder("docker", "inspect", "--format", "{{.State.OOMKilled}}", containerName)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            try {
+                if (!inspect.waitFor(5, TimeUnit.SECONDS)) {
+                    inspect.destroyForcibly();
+                    throw new JudgeProviderException("Docker inspect timed out for container " + containerName);
+                }
+                String result = new String(inspect.getInputStream().readNBytes(32), StandardCharsets.UTF_8).strip();
+                if (inspect.exitValue() != 0 || (!"true".equals(result) && !"false".equals(result))) {
+                    throw new JudgeProviderException("Failed to inspect OOM state for container " + containerName);
+                }
+                return Boolean.parseBoolean(result);
+            } finally {
+                if (inspect.isAlive()) {
+                    inspect.destroyForcibly();
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new JudgeProviderException("Docker inspect interrupted", e);
+        } catch (IOException e) {
+            throw new JudgeProviderException("Docker inspect failed: " + e.getMessage(), e);
         }
     }
 
@@ -374,6 +484,7 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
                 || lower.contains("error during connect")
                 || lower.contains("daemon is not running")
                 || lower.contains("unable to find image")
+                || lower.contains("no such image")
                 || lower.contains("error response from daemon")
                 || lower.contains("pull access denied");
     }
@@ -382,9 +493,32 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
         return "algolearner-judge-" + UUID.randomUUID();
     }
 
-    private static String normalizeOutput(String raw) {
+    private static String toDockerPath(Path path) {
+        return path.toAbsolutePath().toString().replace('\\', '/');
+    }
+
+    private static void setPosixPermissions(Path path, String mode) throws IOException {
+        if (Files.getFileAttributeView(path, PosixFileAttributeView.class) != null) {
+            Files.setPosixFilePermissions(path, PosixFilePermissions.fromString(mode));
+        }
+    }
+
+    /**
+     * Normalizes line endings (\r\n and \r -> \n), removes trailing whitespace from each line,
+     * and trims trailing blank lines at EOF.
+     */
+    static String normalizeOutput(String raw) {
         if (raw == null) return "";
-        return raw.replace("\r\n", "\n").stripTrailing();
+        String unified = raw.replace("\r\n", "\n").replace("\r", "\n");
+        String[] lines = unified.split("\n", -1);
+        StringBuilder normalized = new StringBuilder(unified.length());
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                normalized.append('\n');
+            }
+            normalized.append(lines[i].stripTrailing());
+        }
+        return normalized.toString().stripTrailing();
     }
 
     private static void deleteRecursively(File file) {
@@ -395,6 +529,7 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
                 for (File child : children) deleteRecursively(child);
             }
         }
+        file.setWritable(true);
         file.delete();
     }
 

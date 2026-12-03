@@ -87,12 +87,41 @@ export interface PracticeSubmission {
   submittedAt: string;
 }
 
+export type PublicProblemDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
+
+export type PublicProblemOrder = 'NEWEST' | 'DIFFICULTY' | 'POPULARITY';
+
+export type ProblemReportReason =
+  | 'WRONG_TEST_CASE'
+  | 'INCORRECT_DESCRIPTION'
+  | 'INCORRECT_EDITORIAL'
+  | 'INAPPROPRIATE_CONTENT'
+  | 'OTHER';
+
+export interface ProblemReportRequest {
+  reason: ProblemReportReason;
+  description: string;
+}
+
+export interface PublicProblemListParams {
+  q?: string;
+  difficulty?: PublicProblemDifficulty;
+  tag?: string;
+  order?: PublicProblemOrder;
+  page?: number;
+  size?: number;
+}
+
 /** SRS 4.12 Public Problem summary returned by GET /api/v1/problems */
 export interface PublicProblemSummary {
   id: string;
   title: string;
   status: string;
   createdAt: string;
+  difficulty?: PublicProblemDifficulty;
+  tags?: string[];
+  solvedCount?: number;
+  solved?: boolean;
 }
 
 /** SRS 4.12 Public Problem detail returned by GET /api/v1/problems/{id} */

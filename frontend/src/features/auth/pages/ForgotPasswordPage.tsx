@@ -2,6 +2,7 @@ import type { IdentityType } from '../types';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CircleAlert } from 'lucide-react';
+import { Select } from '@/components/ui/Select';
 import { authApi } from '../api/authApi';
 import { AuthField, AuthSubmit } from '../components/AuthControls';
 import { isAxiosError } from 'axios';
@@ -52,9 +53,9 @@ export const ForgotPasswordPage = () => {
         <AuthField id="forgot-email" label="Username or email" autoComplete="username" placeholder="Username or email" required value={identity} onChange={event => { setIdentity(event.target.value); setIdentityType('AUTO'); setShowIdentityType(false); setFieldError(null); setRequestError(null); }} disabled={isLoading} message={fieldError || undefined} />
         {showIdentityType && <>
           <label htmlFor="identity-type">Identify account by</label>
-          <select id="identity-type" className="auth-input" value={identityType} onChange={event => setIdentityType(event.target.value as IdentityType)} disabled={isLoading}>
+          <Select id="identity-type" value={identityType} onValueChange={value => setIdentityType(value as IdentityType)} disabled={isLoading}>
             <option value="AUTO">Username or email</option><option value="EMAIL">Email</option><option value="USERNAME">Username</option>
-          </select>
+          </Select>
         </>}
         <AuthSubmit loading={isLoading}>{isLoading ? 'Sending code…' : 'Send reset code'}</AuthSubmit>
       </form>

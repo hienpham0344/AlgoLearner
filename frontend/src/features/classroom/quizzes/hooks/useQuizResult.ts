@@ -3,6 +3,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { gradebookKeys } from '@/features/classroom/gradebook/api/gradebookKeys';
 import { quizApi } from '../api/quizApi';
 import { quizKeys } from '../api/quizKeys';
 import type { AccessOverrideRequest, GradeOverrideRequest } from '../types';
@@ -71,7 +72,13 @@ export function useGradeOverride(classroomId: string, quizId: string, studentId:
         queryKey: quizKeys.result(classroomId, quizId, studentId),
       });
       void queryClient.invalidateQueries({
+        queryKey: quizKeys.attemptList(classroomId, quizId),
+      });
+      void queryClient.invalidateQueries({
         queryKey: quizKeys.gradeOverrides(classroomId, quizId, studentId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: gradebookKeys.classroom(classroomId),
       });
     },
   });

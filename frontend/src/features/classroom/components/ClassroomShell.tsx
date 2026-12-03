@@ -7,6 +7,7 @@ import type { DemoRole } from '../types';
 import { ClassroomLayout } from './ClassroomLayout';
 import { ClassroomSummaryCard } from './ClassroomSummaryCard';
 import { StudentPreviewBanner } from './StudentPreviewBanner';
+import { AdminClassroomGovernanceHeader } from './ClassroomHeader';
 import { ClassroomHeaderActions } from './ClassroomHeaderActions';
 import { ClassroomNavigation } from './ClassroomNavigation';
 import { ClassroomBackBar } from './ClassroomBackBar';
@@ -46,14 +47,15 @@ function ClassroomShellContent({ classId, role, level, section, breadcrumbChild,
     codeLocked: source.effectiveRole === 'STUDENT' ? false : classroom.codeLocked,
     ...(classroom.ownerId === model.persona.id ? { ownerName: model.persona.fullName } : {}),
   } : undefined;
-  return <ClassroomLayout role={role} persona={model.persona} className={className} breadcrumbChild={classroom?.name}>
+  const adminPrimary = role === 'ADMIN' && level === 'primary';
+  const content = <>
     {role === 'TEACHER' && source.isPreview && <StudentPreviewBanner onExit={exitPreview} />}
     {level === 'primary' ? <>
-      <ClassroomSummaryCard classroom={summary} loading={model.isLoading} currentRole={source.effectiveRole}
+      {adminPrimary ? <AdminClassroomGovernanceHeader key={classId} model={model} /> : <ClassroomSummaryCard classroom={summary} loading={model.isLoading} currentRole={source.effectiveRole}
         currentUserId={model.persona.id} memberCount={counts.members.status === 'ready' ? counts.members.value : null}
         memberCountLoading={counts.members.status === 'loading'}
         pendingRequestCount={counts.pendingRequests.status === 'ready' ? counts.pendingRequests.value : 0}
-        actions={<ClassroomHeaderActions key={classId} model={model} showPreviewExit={false} />} />
+        actions={<ClassroomHeaderActions key={classId} model={model} showPreviewExit={false} />} />}
       <ClassroomNavigation classId={classId} role={role} effectiveRole={source.effectiveRole} section={activeSection}
         search={location.search} isPreview={source.isPreview} canManage={model.canManage} counts={counts}
         isLoading={isNavigationLoading} />
@@ -62,6 +64,9 @@ function ClassroomShellContent({ classId, role, level, section, breadcrumbChild,
     {model.error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{model.error} <button type="button" className="underline" onClick={model.retry}>Retry</button></p>
       : model.isLoading ? (typeof children === 'function' ? children(model) : <p role="status" className="text-sm text-slate-600">Loading classroom…</p>)
         : model.canAccess ? (typeof children === 'function' ? children(model) : children) : null}
+  </>;
+  return <ClassroomLayout role={role} persona={model.persona} className={className} breadcrumbChild={classroom?.name}>
+    {adminPrimary ? <div className="admin-page">{content}</div> : content}
   </ClassroomLayout>;
 }
 

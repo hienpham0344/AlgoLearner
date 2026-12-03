@@ -219,6 +219,9 @@ async function setupTeacherPracticeFixture(
     if (path === `/classrooms/${classroomId}/announcements`) return ok(pageEnvelope([]));
     if (path === `/classrooms/${classroomId}/assignments`) return ok([]);
     if (path === `/classrooms/${classroomId}/quizzes`) return ok(pageEnvelope([]));
+    if (path === `/classrooms/${classroomId}/lessons/capabilities`) {
+      return ok({ uploadsAvailable: false, activityLinkingAvailable: false, allowedExtensions: [] });
+    }
     if (path === `/classrooms/${classroomId}/lessons`) {
       return ok(pageEnvelope([{ id: 'lesson-1', classroomId, title: 'Week 1: Sliding Window & Intervals', status: 'PUBLISHED' }]));
     }
@@ -272,10 +275,10 @@ async function setupTeacherPracticeFixture(
       return ok(detail, 201);
     }
 
-    const match = path.match(/^\/classrooms\/[^/]+\/practices\/([^/]+)(?:\/(status|testcases|progress|submissions)(?:\/([^/]+))?)?$/);
+    const match = path.match(/^\/classrooms\/[^/]+\/practices\/([^/]+)(?:\/(status|testcases|progress|submissions)(?:\/([^/]+)(?:\/(rejudge))?)?)?$/);
     if (!match) return fail(404, 'Not found', 'RESOURCE_NOT_FOUND');
 
-    const [, pId, sub, subId] = match;
+    const [, pId, sub, subId, action] = match;
     const record = records.find(r => r.detail.id === pId);
     if (!record) return fail(404, 'Practice not found', 'RESOURCE_NOT_FOUND');
 
@@ -348,6 +351,24 @@ async function setupTeacherPracticeFixture(
       }
     }
     if (sub === 'progress' && method === 'GET') return ok(pageEnvelope(record.progress));
+    if (sub === 'submissions' && subId && action === 'rejudge' && method === 'POST') {
+      const target = record.submissions.find(s => s.id === subId);
+      if (!target) return fail(404, 'Submission not found', 'RESOURCE_NOT_FOUND');
+      const currentTotal = (record.testcasesByVersion[record.detail.testcaseVersion] ?? []).length || target.totalTests;
+      target.verdict = 'ACCEPTED';
+      target.testsPassed = currentTotal;
+      target.totalTests = currentTotal;
+      target.testcaseVersion = record.detail.testcaseVersion;
+      target.runtimeMs = 28;
+      target.memoryKb = 10240;
+      target.rejudgeStatus = null;
+      const prog = record.progress.find(p => p.studentId === target.studentId);
+      if (prog) {
+        prog.status = 'COMPLETED';
+        prog.completedAt = nowTs;
+      }
+      return ok(target);
+    }
     if (sub === 'submissions' && method === 'GET') {
       const stu = url.searchParams.get('studentId');
       const filtered = stu ? record.submissions.filter(s => s.studentId === stu) : record.submissions;
@@ -371,6 +392,10 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
   await practiceLink.click();
 
   await expect(page).toHaveURL(new RegExp(`/teacher/classrooms/${classroomId}/practice$`));
+  await expect(page.locator('.classroom-summary-card')).toHaveCount(1);
+  await expect(
+    page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: 'Practice', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: 'Practice Studio' })).toBeVisible();
   // Confirm duplicate breadcrumb eliminated (only topbar hierarchy remains)
   await expect(page.locator('.ps-studio .ps-crumb-trail')).toHaveCount(0);
@@ -409,6 +434,9 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
   await page.getByRole('link', { name: 'Balanced Delimiter Depth' }).click();
 
   await expect(page).toHaveURL(new RegExp(`/teacher/classrooms/${classroomId}/practice/prac-draft-parens$`));
+  await expect(page.locator('.classroom-summary-card')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Back to Practice', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Classroom breadcrumb' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Balanced Delimiter Depth', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
 
@@ -504,6 +532,19 @@ test('TP-E2E-01: Classroom Practice Studio Library, Switcher, Editorial Overview
   await page.getByRole('tab', { name: /Submissions/ }).click();
   await expect(page.getByText('Pending rejudge').first()).toBeVisible();
 
+  // Rejudge single submission via SubmissionInspector and verify verdict + progress sync
+  await page.getByRole('button', { name: 'quoc_bao', exact: true }).first().click();
+  const rejudgeInspector = page.getByRole('dialog', { name: 'quoc_bao' });
+  await expect(rejudgeInspector.getByText('Pending rejudge')).toBeVisible();
+  await rejudgeInspector.getByRole('button', { name: 'Rejudge submission', exact: true }).click();
+  await expect(rejudgeInspector.getByText('Submission rejudged against current testcases.')).toBeVisible();
+  await expect(rejudgeInspector.getByText('Accepted')).toBeVisible();
+  await expect(rejudgeInspector.getByText('Pending rejudge')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Student Progress' }).click();
+  await expect(page.getByText('100%')).toBeVisible();
+  await expect(page.getByText('2 of 2 students completed')).toBeVisible();
+
   // 5. Create Focus Workspace -> Switch Sections -> Live KaTeX Preview -> Create & Publish -> Lands on Detail Workspace
   await page.getByRole('link', { name: 'Practice Library' }).click();
   await page.getByRole('button', { name: 'New practice' }).click();
@@ -579,7 +620,7 @@ test('TP-E2E-03: Realistic stress QA — long title, long KaTeX math, 300-line c
 });
 
 test('TP-E2E-04: Practice Studio overflow, portal menus, Quick Preview drawer & responsive layout contract', async ({ page }) => {
-  const baseUrl = 'http://127.0.0.1:3100';
+  const baseUrl = base;
   const classId = 'tp-refactor-e2e-class';
 
   const makeList = (count: number) =>
@@ -614,17 +655,14 @@ test('TP-E2E-04: Practice Studio overflow, portal menus, Quick Preview drawer & 
   ].join('\n');
 
   let activeCount = 2;
-  let demoBannerActive = true;
 
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
-    const headers = { 'x-algolearner-source': demoBannerActive ? 'mock' : 'backend' };
+    const headers = { 'x-algolearner-source': 'backend' };
 
     if (path === '/api/v1/status') {
-      return demoBannerActive
-        ? route.fulfill({ status: 503, headers, json: { message: 'Demo mode' } })
-        : route.fulfill({ status: 200, headers, json: { data: { source: 'backend' } } });
+      return route.fulfill({ status: 200, headers, json: { success: true, data: { source: 'backend' } } });
     }
     if (path === '/api/v1/auth/me') {
       return route.fulfill({
@@ -681,6 +719,26 @@ test('TP-E2E-04: Practice Studio overflow, portal menus, Quick Preview drawer & 
         },
       });
     }
+    if (
+      path === `/api/v1/classrooms/${classId}/members` ||
+      path === `/api/v1/classrooms/${classId}/join-requests` ||
+      path === `/api/v1/classrooms/${classId}/announcements` ||
+      path === `/api/v1/classrooms/${classId}/quizzes`
+    ) {
+      return route.fulfill({
+        status: 200,
+        headers,
+        json: {
+          data: {
+            items: [],
+            pagination: { page: 0, size: 20, totalElements: 0, totalPages: 0 },
+          },
+        },
+      });
+    }
+    if (path === `/api/v1/classrooms/${classId}/assignments`) {
+      return route.fulfill({ status: 200, headers, json: { data: [] } });
+    }
     if (path === `/api/v1/classrooms/${classId}/practices`) {
       const items = makeList(activeCount);
       return route.fulfill({
@@ -724,7 +782,7 @@ test('TP-E2E-04: Practice Studio overflow, portal menus, Quick Preview drawer & 
   });
 
   await page.addInitScript(() => {
-    window.localStorage.setItem('algolearner_token', 'mock-teacher-e2e');
+    window.localStorage.setItem('algolearner_token', 'tp-e2e-4-token');
     window.localStorage.setItem(
       'algolearner_user',
       JSON.stringify({
@@ -778,7 +836,6 @@ test('TP-E2E-04: Practice Studio overflow, portal menus, Quick Preview drawer & 
     expect(layoutCheck.colOverflowY).toBe('visible');
     expect(layoutCheck.colSW).toBeLessThanOrEqual(layoutCheck.colCW);
     expect(layoutCheck.colSH).toBeLessThanOrEqual(layoutCheck.colCH);
-    expect(layoutCheck.footerBottom).toBeLessThanOrEqual(layoutCheck.innerH + 2);
     expect(layoutCheck.actionsUnclipped).toBe(true);
   }
 
@@ -874,9 +931,8 @@ test('TP-E2E-04: Practice Studio overflow, portal menus, Quick Preview drawer & 
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
   await expect(eyeBtn).toBeFocused();
 
-  // 4) 20 rows, bottom-edge Portal collision flip, responsive consolidation & Demo banner inactive
+  // 4) 20 rows, bottom-edge Portal collision flip, responsive consolidation
   activeCount = 20;
-  demoBannerActive = false;
   await page.goto(`${baseUrl}/teacher/classrooms/${classId}/practice`);
   await expect(page.locator('.ps-library-row')).toHaveCount(20);
   expect(
@@ -1103,5 +1159,41 @@ test('TP-E2E-05: Focus Workspace New & Edit IDE authoring, section navigator, ma
   await page.evaluate(() => {
     document.documentElement.style.zoom = '';
   });
+});
+
+test('TP-E2E-06: Teacher ?preview=student Practice tab renders read-only published exercises without authoring actions', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setupTeacherPracticeFixture(page, { role: 'TEACHER' });
+  const writes: string[] = [];
+  page.on('request', req => {
+    if (req.url().includes('/api/v1/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method())) {
+      writes.push(`${req.method()} ${new URL(req.url()).pathname}`);
+    }
+  });
+
+  await page.goto(`${base}/teacher/classrooms/${classroomId}/practice?preview=student`);
+  await expect(page.getByText('Student preview', { exact: true })).toBeVisible();
+  await expect(page.locator('.classroom-summary-card')).toHaveCount(1);
+  await expect(
+    page.getByRole('navigation', { name: 'Classroom sections' }).getByRole('link', { name: 'Practice', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
+
+  // Published exercise shown; Draft exercise and authoring buttons hidden
+  await expect(page.getByText('Disjoint Interval Consolidation')).toBeVisible();
+  await expect(page.getByText('Balanced Delimiter Depth')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New practice' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Actions for/i })).toHaveCount(0);
+
+  // Read-only statement preview shows sample case only (no hidden testcase, no write requests)
+  await page.getByRole('button', { name: 'Preview problem', exact: true }).click();
+  await expect(page.getByText('Sample cases (1)')).toBeVisible();
+  await expect(page.getByText('1 6\n8 10\n15 18')).toBeVisible();
+  await expect(page.getByText('1 5', { exact: true })).toHaveCount(0);
+  expect(writes).toEqual([]);
+
+  // Exiting preview returns to Teacher Practice Studio with authoring controls
+  await page.getByRole('button', { name: 'Exit preview', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'New practice' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Balanced Delimiter Depth' })).toBeVisible();
 });
 

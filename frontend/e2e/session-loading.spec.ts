@@ -29,6 +29,7 @@ for (const tab of ['profile', 'privacy', 'security', 'account']) {
       await expect(page.getByText('Initializing workspace…', { exact: true })).toHaveCount(0);
       expect(profileRequests).toBe(0);
       expect(sessionRequests).toBe(0);
+      await page.evaluate(() => document.fonts.ready);
       if (tab === 'profile') await page.screenshot({ path: '/tmp/algolearner-profile-session-loading.png', fullPage: true });
       const before = await folder.boundingBox();
       releaseSession();

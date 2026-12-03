@@ -16,7 +16,10 @@ import com.algolearner.platform.course.CourseDtos.UnpublishPolicy;
 import com.algolearner.platform.course.PublicCourseRepository.CatalogFilter;
 import com.algolearner.platform.course.PublicCourseRepository.CourseRow;
 import com.algolearner.platform.course.PublicCourseRepository.RevisionRow;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationCommand;
+import com.algolearner.platform.notification.NotificationPublisher;
+import com.algolearner.platform.notification.NotificationTargetType;
+import com.algolearner.platform.notification.NotificationType;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -38,7 +41,7 @@ public class CourseAdministrationService {
     private final CourseAccessPolicy policy;
     private final CourseProgressService progress;
     private final AuditService audit;
-    private final NotificationService notifications;
+    private final NotificationPublisher notifications;
     private final AccountRepository accounts;
     private final Clock clock;
 
@@ -186,17 +189,19 @@ public class CourseAdministrationService {
         progress.recomputeCourse(courses.course(course.id(), false).orElseThrow(), changed, now);
     }
 
+    /** FR-NOT-004: only the Teacher who authored the reviewed revision is notified. */
     private void notifyAuthor(RevisionRow revision, ReviewStatus outcome, String reason) {
         var author = accounts.findById(revision.authorId()).orElse(null);
         if (author == null || author.getRole() == null || !author.getRole().name().equals("TEACHER")) return;
         String title = switch (outcome) {
-            case APPROVED -> "Course contribution approved";
-            case CHANGES_REQUESTED -> "Changes requested for your course";
-            default -> "Course contribution rejected";
+            case APPROVED -> "Khóa học đóng góp đã được phê duyệt";
+            case CHANGES_REQUESTED -> "Khóa học đóng góp cần chỉnh sửa";
+            default -> "Khóa học đóng góp bị từ chối";
         };
-        String message = "\"" + revision.snapshot().title() + "\"" + (reason == null ? "" : ": " + reason);
-        notifications.notifyStudent(author, "PUBLIC_COURSE_REVIEW", title, message.length() > 1000 ? message.substring(0, 1000) : message,
-                "/teacher/courses/" + revision.courseId(), null, null);
+        String message = "\"" + revision.snapshot().title() + "\"" + (reason == null || reason.isBlank() ? "" : ": " + reason.strip());
+        notifications.publish(new NotificationCommand(NotificationType.PUBLIC_COURSE_REVIEW, NotificationTargetType.PUBLIC_COURSE,
+                revision.courseId(), null, title, message, "/teacher/courses/" + revision.courseId(),
+                NotificationCommand.key(NotificationType.PUBLIC_COURSE_REVIEW, revision.id(), outcome)), author.getId());
     }
 
     private AdminDetail adminDetail(CourseRow course) {

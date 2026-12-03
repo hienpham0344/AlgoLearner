@@ -161,6 +161,69 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void teacherRosterSearchCoversTheClassAndKeepsPaginationScoped() throws Exception {
+        var teacher = account(AccountRole.TEACHER);
+        var otherTeacher = account(AccountRole.TEACHER);
+        var alpha = account(AccountRole.STUDENT);
+        var beta = account(AccountRole.STUDENT);
+        alpha.setUsername("grade_alpha_" + alpha.getId().toString().substring(0, 8));
+        beta.setUsername("grade_beta_" + beta.getId().toString().substring(0, 8));
+        accounts.saveAndFlush(alpha);
+        accounts.saveAndFlush(beta);
+        var classroomId = classroom(teacher);
+        classrooms.directAdd(teacher.getId(), classroomId, new ClassroomDtos.DirectAdd(alpha.getUsername()));
+        classrooms.directAdd(teacher.getId(), classroomId, new ClassroomDtos.DirectAdd(beta.getUsername()));
+        var base = "/api/v1/classrooms/" + classroomId + "/gradebook";
+
+        mvc.perform(get(base).param("search", "  ALPHA  ").param("page", "0").param("size", "1")
+                        .with(authentication(principal(teacher))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pagination.totalElements").value(1))
+                .andExpect(jsonPath("$.data.pagination.totalPages").value(1))
+                .andExpect(jsonPath("$.data.items[0].student.studentId").value(alpha.getId().toString()));
+        mvc.perform(get(base).param("search", "grade_").param("page", "1").param("size", "1")
+                        .with(authentication(principal(teacher))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pagination.totalElements").value(2))
+                .andExpect(jsonPath("$.data.items.length()").value(1));
+        mvc.perform(get(base).param("search", "ALPHA").with(authentication(principal(otherTeacher))))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(base).param("search", "ALPHA").with(authentication(principal(alpha))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void teacherCanFilterItemSubmissionsToOneActiveStudent() throws Exception {
+        var teacher = account(AccountRole.TEACHER);
+        var alpha = account(AccountRole.STUDENT);
+        var beta = account(AccountRole.STUDENT);
+        var outsider = account(AccountRole.STUDENT);
+        var classroomId = classroom(teacher);
+        classrooms.directAdd(teacher.getId(), classroomId, new ClassroomDtos.DirectAdd(alpha.getUsername()));
+        classrooms.directAdd(teacher.getId(), classroomId, new ClassroomDtos.DirectAdd(beta.getUsername()));
+        var item = UUID.randomUUID();
+        jdbc.update("INSERT INTO tbl_assignment(id,classroom_id,title,status) VALUES (?,?,'Exercise','PUBLISHED')", item, classroomId);
+        for (var student : List.of(alpha, beta)) {
+            jdbc.update("""
+                    INSERT INTO tbl_assignment_attempt(id,assignment_id,student_id,attempt_number,status,started_at,submitted_at)
+                    VALUES (?,?,?,1,'SUBMITTED',now(),now())
+                    """, UUID.randomUUID(), item, student.getId());
+        }
+        var base = "/api/v1/classrooms/" + classroomId + "/gradebook/items/" + item + "/submissions";
+        mvc.perform(get(base).param("sourceType", "ASSIGNMENT").param("studentId", alpha.getId().toString())
+                        .with(authentication(principal(teacher))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pagination.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items[0].studentId").value(alpha.getId().toString()));
+        mvc.perform(get(base).param("sourceType", "ASSIGNMENT").param("studentId", outsider.getId().toString())
+                        .with(authentication(principal(teacher))))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(base).param("sourceType", "ASSIGNMENT").param("studentId", beta.getId().toString())
+                        .with(authentication(principal(alpha))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void simultaneousApplyAndPublishOnlyOneCanUseTheSameVersion() throws Exception {
         var teacher = account(AccountRole.TEACHER);
         var student = account(AccountRole.STUDENT);
@@ -601,6 +664,7 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
         var scheme = "{\"mode\":\"RAW\",\"expectedVersion\":0,\"items\":[]}";
         for (var actor : List.of(outsider, student)) {
             var auth = authentication(principal(actor));
+            mvc.perform(get(base + "/visibility").with(auth)).andExpect(status().isForbidden());
             mvc.perform(put(base + "/scheme").with(auth).contentType("application/json").content(scheme))
                     .andExpect(status().isForbidden());
             mvc.perform(put(base + "/visibility").with(auth).contentType("application/json")
@@ -808,12 +872,18 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
         mvc.perform(post(base + "/publications").header("Idempotency-Key", "stale-key")
                 .contentType("application/json").content(request).with(teacherAuth))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("GRADEBOOK_VERSION_CONFLICT"));
+        mvc.perform(get(base + "/visibility").with(teacherAuth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.showOverall").value(false))
+                .andExpect(jsonPath("$.data.version").value(2));
         mvc.perform(get(base + "/me").with(studentAuth)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.overall").doesNotExist());
         mvc.perform(put(base + "/visibility").contentType("application/json")
                 .content("""
                         {"showOverall":true,"expectedVersion":2}
                         """).with(teacherAuth)).andExpect(status().isOk());
+        mvc.perform(get(base + "/visibility").with(teacherAuth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.showOverall").value(true))
+                .andExpect(jsonPath("$.data.version").value(3));
         mvc.perform(get(base + "/me").with(studentAuth)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.overall.current.percentage").value(80))
                 .andExpect(jsonPath("$.data.overall.finalGrade").doesNotExist())

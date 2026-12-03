@@ -2,6 +2,7 @@ package com.algolearner.platform.assignment;
 
 import com.algolearner.platform.auth.AccountEntity;
 import com.algolearner.platform.auth.AccountRepository;
+import com.algolearner.platform.auth.AccountRole;
 import com.algolearner.platform.auth.AccountStatus;
 import com.algolearner.platform.classroom.ClassroomEntity;
 import com.algolearner.platform.classroom.ClassroomMembershipRepository;
@@ -9,19 +10,30 @@ import com.algolearner.platform.classroom.ClassroomMembershipEntity;
 import com.algolearner.platform.classroom.ClassroomRepository;
 import com.algolearner.platform.classroom.ClassroomStatus;
 import com.algolearner.platform.classroom.MembershipStatus;
+import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
 import com.algolearner.platform.common.exception.ResourceNotFoundException;
-import com.algolearner.platform.notification.NotificationService;
+import com.algolearner.platform.notification.NotificationCommand;
+import com.algolearner.platform.notification.NotificationPublisher;
+import com.algolearner.platform.notification.NotificationTargetType;
+import com.algolearner.platform.notification.NotificationType;
 import com.algolearner.platform.lesson.LessonLinkedItemRepository;
 import com.algolearner.platform.lesson.LessonStatus;
 import com.algolearner.platform.lesson.LinkedItemType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,7 +54,7 @@ public class AssignmentService {
     private final ClassroomRepository classrooms;
     private final ClassroomMembershipRepository memberships;
     private final AccountRepository accounts;
-    private final NotificationService notifications;
+    private final NotificationPublisher notifications;
     private final LessonLinkedItemRepository linkedItems;
     private final Clock clock;
 
@@ -65,13 +77,15 @@ public class AssignmentService {
     private AssignmentLessonProgressProvider lessonProgress;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.algolearner.platform.classroom.ClassroomService classroomService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NamedParameterJdbcTemplate namedJdbc;
     private final AssignmentGradingAccess gradingAccess;
     private final com.algolearner.platform.audit.AuditService audit;
 
     public AssignmentService(AssignmentRepository assignments, AssignmentQuestionRepository questions,
             AssignmentQuestionOptionRepository options, AssignmentAttemptRepository attempts, AssignmentAnswerRepository answers,
             AssignmentRejudgeLogRepository rejudgeLogs, ClassroomRepository classrooms, ClassroomMembershipRepository memberships,
-            AccountRepository accounts, NotificationService notifications, LessonLinkedItemRepository linkedItems, Clock clock) {
+            AccountRepository accounts, NotificationPublisher notifications, LessonLinkedItemRepository linkedItems, Clock clock) {
         this(assignments, questions, options, attempts, answers, rejudgeLogs, classrooms, memberships, accounts,
                 notifications, linkedItems, clock, null, null, null);
     }
@@ -80,7 +94,7 @@ public class AssignmentService {
     public AssignmentService(AssignmentRepository assignments, AssignmentQuestionRepository questions,
             AssignmentQuestionOptionRepository options, AssignmentAttemptRepository attempts, AssignmentAnswerRepository answers,
             AssignmentRejudgeLogRepository rejudgeLogs, ClassroomRepository classrooms, ClassroomMembershipRepository memberships,
-            AccountRepository accounts, NotificationService notifications, LessonLinkedItemRepository linkedItems, Clock clock,
+            AccountRepository accounts, NotificationPublisher notifications, LessonLinkedItemRepository linkedItems, Clock clock,
             AssignmentRevisionRepository revisions, AssignmentGradingAccess gradingAccess,
             com.algolearner.platform.audit.AuditService audit) {
         this.assignments = assignments; this.questions = questions; this.options = options; this.attempts = attempts;
@@ -277,12 +291,18 @@ public class AssignmentService {
     }
 
     private void notifyPublished(AssignmentEntity saved) {
-        UUID classroomId = saved.getClassroom().getId();
-        var activeMembers = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE);
-        notifications.notifyStudents(activeMembers.stream()
-                        .map(ClassroomMembershipEntity::getStudent).toList(),
-                "ASSIGNMENT_PUBLISHED", "New assignment: " + saved.getTitle(), saved.getTitle(),
-                "/classrooms/" + classroomId + "/assignments/" + saved.getId(), null, saved.getId());
+        notifyClassStudents(saved, NotificationType.ASSIGNMENT_PUBLISHED, "Bài tập mới: " + saved.getTitle(),
+                NotificationCommand.key(NotificationType.ASSIGNMENT_PUBLISHED, saved.getId()));
+    }
+
+    /** FR-NOT-002 AC-01/AC-03: Class events go to the Class's active Students only. */
+    private void notifyClassStudents(AssignmentEntity assignment, NotificationType type, String title, String dedupKey) {
+        UUID classroomId = assignment.getClassroom().getId();
+        var recipients = memberships.findByClassroomIdAndStatus(classroomId, MembershipStatus.ACTIVE).stream()
+                .map(member -> member.getStudent().getId()).toList();
+        notifications.publish(new NotificationCommand(type, NotificationTargetType.ASSIGNMENT, assignment.getId(), classroomId,
+                title, assignment.getClassroom().getName(), "/classrooms/" + classroomId + "/assignments/" + assignment.getId(),
+                dedupKey), recipients);
     }
 
     @Transactional
@@ -310,8 +330,47 @@ public class AssignmentService {
 
         var assignment = lockedAssignment(assignmentId, classroomId);
 
+        boolean wasOpen = assignment.getStatus() == AssignmentStatus.PUBLISHED;
         assignment.setStatus(AssignmentStatus.CLOSED);
-        return toDetailView(assignments.save(assignment), accountId, true);
+        var saved = assignments.save(assignment);
+        if (wasOpen) notifyClassStudents(saved, NotificationType.ASSIGNMENT_LOCKED, "Bài tập đã bị khóa: " + saved.getTitle(),
+                NotificationCommand.key(NotificationType.ASSIGNMENT_LOCKED, saved.getId(), clock.instant().toEpochMilli()));
+        return toDetailView(saved, accountId, true);
+    }
+
+    /** FR-NOT-006: reminder offset before the deadline; null means the 24-hour default. */
+    public AssignmentDtos.ReminderConfigView reminder(UUID accountId, UUID classroomId, UUID assignmentId) {
+        var classroom = requireClassroom(classroomId);
+        requireOwnerForRead(classroom, accountId);
+        var assignment = assignments.findById(assignmentId).filter(value -> value.getClassroom().getId().equals(classroomId))
+                .orElseThrow(() -> new ApiException(ErrorCode.ASSIGNMENT_NOT_FOUND));
+        return reminderView(assignment);
+    }
+
+    @Transactional
+    public AssignmentDtos.ReminderConfigView configureReminder(UUID accountId, UUID classroomId, UUID assignmentId,
+                                                               AssignmentDtos.ReminderConfigRequest request) {
+        var classroom = requireClassroom(classroomId);
+        requireOwner(classroom, accountId);
+        Integer offset = request == null ? null : request.offsetMinutes();
+        if (offset != null && (offset < AssignmentDtos.ReminderConfigRequest.MIN_OFFSET
+                || offset > AssignmentDtos.ReminderConfigRequest.MAX_OFFSET))
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Reminder offset must be between 5 minutes and 7 days.");
+        var assignment = lockedAssignment(assignmentId, classroomId);
+        String before = String.valueOf(assignment.getReminderOffsetMinutes());
+        assignment.setReminderOffsetMinutes(offset);
+        var saved = assignments.save(assignment);
+        if (audit != null) audit.record(accountId, "TEACHER", "ASSIGNMENT", assignmentId.toString(), "UPDATE_DEADLINE_REMINDER",
+                before, String.valueOf(offset), null, null);
+        return reminderView(saved);
+    }
+
+    private AssignmentDtos.ReminderConfigView reminderView(AssignmentEntity assignment) {
+        Integer custom = assignment.getReminderOffsetMinutes();
+        int effective = custom == null ? AssignmentDtos.ReminderConfigRequest.DEFAULT_OFFSET : custom;
+        java.time.Instant remindAt = assignment.getDeadline() == null ? null : assignment.getDeadline().minus(java.time.Duration.ofMinutes(effective));
+        return new AssignmentDtos.ReminderConfigView(assignment.getId(), custom, effective, custom == null,
+                assignment.getDeadline(), remindAt);
     }
 
     @Transactional
@@ -934,6 +993,81 @@ public class AssignmentService {
                 .orElseThrow(() -> new ApiException(ErrorCode.FORBIDDEN_OPERATION,"Testcase revision does not belong to this assignment."));
     }
 
+    @Transactional(readOnly = true)
+    public List<AssignmentDtos.AdminAssignmentSummary> adminAssignments(UUID admin, UUID classId) {
+        gradingAccess.requireAdmin(admin, AssignmentGradingAccess.Permission.INSPECT_CLASSROOM_ASSIGNMENTS);
+        requireClassroom(classId);
+        var classroomAssignments = assignments.findByClassroomIdOrderByCreatedAtDescIdDesc(classId);
+        if (classroomAssignments.isEmpty()) return List.of();
+
+        var assignmentIds = classroomAssignments.stream().map(AssignmentEntity::getId).toList();
+        var counts = attempts.countByAssignmentIds(assignmentIds, AttemptStatus.GRADED).stream()
+                .collect(Collectors.toMap(AssignmentAttemptRepository.AttemptCounts::getAssignmentId, row -> row));
+        var questionsByAssignment = questions.findByAssignmentIdInAndRetiredFalseOrderByDisplayOrderAscIdAsc(assignmentIds)
+                .stream().collect(Collectors.groupingBy(question -> question.getAssignment().getId(),
+                        Collectors.mapping(this::adminAssignmentQuestion, Collectors.toList())));
+
+        return classroomAssignments.stream().map(assignment -> {
+            var count = counts.get(assignment.getId());
+            return new AssignmentDtos.AdminAssignmentSummary(assignment.getId(), classId, assignment.getTitle(),
+                    assignment.getType().name(), assignment.getStatus().name(), assignment.getStartTime(),
+                    assignment.getDeadline(), assignment.getPublishedRevisionId(), assignment.getCreatedAt(),
+                    count == null ? 0 : count.getTotal(), count == null ? 0 : count.getSubmitted(),
+                    count == null ? 0 : count.getGraded(), questionsByAssignment.getOrDefault(assignment.getId(), List.of()));
+        }).toList();
+    }
+
+    private AssignmentDtos.AdminAssignmentQuestionSummary adminAssignmentQuestion(AssignmentQuestionEntity question) {
+        boolean code = question.getQuestionType() == QuestionType.CODE;
+        Integer testcaseCount = code ? adminCodeTestcaseCount(question.getCodeContentSnapshot()) : null;
+        return new AssignmentDtos.AdminAssignmentQuestionSummary(question.getId(), question.getQuestionType().name(),
+                question.getTitle(), question.getPrompt(), question.getDisplayOrder(), question.getPoints(),
+                question.getQuestionWeight(), code ? question.getCodeCaseWeights() : null,
+                testcaseCount, testcaseCount != null && testcaseCount > 0);
+    }
+
+    private Integer adminCodeTestcaseCount(String snapshot) {
+        try {
+            var content = AssignmentSnapshotPolicy.decodeCode(snapshot);
+            return content == null ? null : content.testCases().size();
+        } catch (IllegalStateException invalidSnapshot) {
+            return null;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssignmentDtos.AdminSubmissionSummary> adminSubmissions(UUID admin, UUID classId, UUID assignmentId) {
+        gradingAccess.requireAdmin(admin, AssignmentGradingAccess.Permission.INSPECT_CLASSROOM_ASSIGNMENTS);
+        requireClassroom(classId);
+        assignments.findByIdAndClassroomId(assignmentId, classId)
+                .orElseThrow(() -> new ApiException(ErrorCode.ASSIGNMENT_NOT_FOUND));
+
+        var submissions = attempts.findByAssignmentIdAndSubmittedAtIsNotNullOrderByCreatedAtDescIdDesc(assignmentId);
+        if (submissions.isEmpty()) return List.of();
+
+        var evaluationSummaries = evaluations.submissionSummaries(submissions);
+        return submissions.stream().map(attempt -> {
+            var history = evaluationSummaries.get(attempt.getId());
+            var student = attempt.getStudent();
+            return new AssignmentDtos.AdminSubmissionSummary(attempt.getId(), student.getId(), student.getFullName(),
+                    student.getEmail(), attempt.getAttemptNumber(), attempt.getStatus().name(), attempt.getFinalScore(),
+                    trustedAttemptMaxScore(attempt), attempt.getSubmittedAt(),
+                    history != null && history.complete() ? history.createdAt() : null, attempt.isLate(),
+                    attempt.getCurrentEvaluationId(), attempt.getPublishedEvaluationId(),
+                    history == null ? null : history.kind(), history == null ? 0 : history.count(),
+                    attempt.getRevisionId(), attempt.getSnapshotProvenance());
+        }).toList();
+    }
+
+    private BigDecimal trustedAttemptMaxScore(AssignmentAttemptEntity attempt) {
+        if (!"TRUSTED".equals(attempt.getSnapshotProvenance())) return null;
+        try {
+            return snapshotMaxScore(attempt.getRevisionSnapshot());
+        } catch (IllegalStateException invalidSnapshot) {
+            return null;
+        }
+    }
+
     public List<AssignmentEvaluationHistory.Evaluation> evaluationHistory(UUID teacher,UUID classId,UUID assignmentId,UUID attemptId) {
         requireOwnerForRead(requireClassroom(classId),teacher);
         return scopedEvaluationHistory(classId,assignmentId,attemptId);
@@ -1227,8 +1361,7 @@ public class AssignmentService {
                 score=evaluation!=null && evaluation.complete()?evaluation.finalScore():null;
             } else score=attempt.getCurrentEvaluationId()==null && assignment.isGradePublished()?attempt.getFinalScore():null;
             if(score==null || attempt.getStatus()==AttemptStatus.IN_PROGRESS || attempt.getStatus()==AttemptStatus.TIMED_OUT)continue;
-            BigDecimal maximum=attempt.getRevisionSnapshot()==null?null:AssignmentSnapshotPolicy.decode(attempt.getRevisionSnapshot()).questions().stream()
-                    .map(AssignmentSnapshotPolicy.Question::points).reduce(BigDecimal.ZERO,BigDecimal::add);
+            var maximum = snapshotMaxScore(attempt.getRevisionSnapshot());
             if (AssignmentGradeSelection.prefers(assignment.getScoringPolicy(), score, maximum, best, bestMaximum)) {
                 best = score;
                 bestMaximum = maximum;
@@ -1236,6 +1369,12 @@ public class AssignmentService {
             if(assignment.getScoringPolicy()==ScoringPolicy.LATEST)break;
         }
         return best;
+    }
+
+    private BigDecimal snapshotMaxScore(String snapshot) {
+        var content = snapshot == null ? null : AssignmentSnapshotPolicy.decode(snapshot);
+        return content == null ? null : content.questions().stream().map(AssignmentSnapshotPolicy.Question::points)
+                .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private AssignmentDtos.AssignmentSummaryView toSummaryView(AssignmentEntity a, boolean isOwner, Instant now,
@@ -1386,6 +1525,115 @@ public class AssignmentService {
                 showGrades ? ans.getScore() : null, showGrades ? ans.getFeedback() : null,
                 ans.getAnswerVersion(), ans.getStoredFileId()
         );
+    }
+
+    void setNamedJdbc(NamedParameterJdbcTemplate namedJdbc) {
+        this.namedJdbc = namedJdbc;
+    }
+
+    public PageResponse<AssignmentDtos.ReviewQueueItemView> teacherReviewQueue(
+            UUID actorId,
+            @Nullable UUID classroomId,
+            @Nullable String q,
+            Pageable pageable) {
+        var actor = accounts.findById(actorId)
+                .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED_ACCESS, "Account not found"));
+        if (actor.getStatus() != AccountStatus.ACTIVE || actor.getRole() != AccountRole.TEACHER) {
+            throw new ApiException(ErrorCode.FORBIDDEN_OPERATION, "Only active Teachers may access the review queue");
+        }
+        if (namedJdbc == null) {
+            throw new ApiException(ErrorCode.FEATURE_DATA_UNAVAILABLE, "Review queue data source is not configured");
+        }
+
+        int pageNumber = pageable == null ? 0 : Math.max(pageable.getPageNumber(), 0);
+        int pageSize = pageable == null ? 20 : Math.min(Math.max(pageable.getPageSize(), 1), 100);
+        long offset = (long) pageNumber * pageSize;
+
+        var params = new MapSqlParameterSource()
+                .addValue("actorId", actorId)
+                .addValue("limit", pageSize)
+                .addValue("offset", offset);
+
+        var where = new StringBuilder("""
+                FROM tbl_assignment_attempt t
+                JOIN tbl_assignment a ON a.id = t.assignment_id
+                JOIN tbl_classroom c ON c.id = a.classroom_id
+                JOIN tbl_account u ON u.id = t.student_id
+                WHERE c.owner_id = :actorId
+                  AND c.status = 'ACTIVE'
+                  AND t.submitted_at IS NOT NULL
+                  AND t.status = 'SUBMITTED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM tbl_assignment_evaluation e
+                      WHERE e.id = t.current_evaluation_id AND e.complete
+                  )
+                """);
+
+        if (classroomId != null) {
+            where.append(" AND c.id = :classroomId");
+            params.addValue("classroomId", classroomId);
+        }
+        if (q != null && !q.isBlank()) {
+            String escaped = q.trim()
+                    .replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_");
+            where.append("""
+                     AND (
+                        a.title ILIKE :search ESCAPE '\\'
+                        OR COALESCE(u.full_name, '') ILIKE :search ESCAPE '\\'
+                        OR u.username ILIKE :search ESCAPE '\\'
+                        OR c.name ILIKE :search ESCAPE '\\'
+                    )
+                    """);
+            params.addValue("search", "%" + escaped + "%");
+        }
+
+        Long totalCount = namedJdbc.queryForObject("SELECT COUNT(*) " + where, params, Long.class);
+        long total = totalCount == null ? 0L : totalCount;
+        var effectivePage = PageRequest.of(pageNumber, pageSize);
+        if (total == 0L || offset >= total) {
+            return PageResponse.fromPage(new PageImpl<>(List.of(), effectivePage, total));
+        }
+
+        String selectSql = """
+                SELECT t.id AS attempt_id,
+                       c.id AS classroom_id,
+                       c.name AS classroom_name,
+                       a.id AS assignment_id,
+                       a.title AS assignment_title,
+                       u.id AS student_id,
+                       COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS student_name,
+                       u.username AS student_username,
+                       t.attempt_number,
+                       t.submitted_at,
+                       t.is_late,
+                       (SELECT COUNT(*)
+                        FROM tbl_assignment_question q
+                        LEFT JOIN tbl_assignment_answer ans
+                               ON ans.attempt_id = t.id AND ans.question_id = q.id
+                        WHERE q.assignment_id = a.id
+                          AND q.question_type = 'ESSAY'
+                          AND ans.score IS NULL) AS pending_essay_count
+                """ + where + " ORDER BY t.submitted_at DESC, t.id ASC LIMIT :limit OFFSET :offset";
+
+        List<AssignmentDtos.ReviewQueueItemView> items = namedJdbc.query(selectSql, params, (rs, rowNum) -> {
+            Timestamp submittedTs = rs.getTimestamp("submitted_at");
+            return new AssignmentDtos.ReviewQueueItemView(
+                    rs.getObject("attempt_id", UUID.class),
+                    rs.getObject("classroom_id", UUID.class),
+                    rs.getString("classroom_name"),
+                    rs.getObject("assignment_id", UUID.class),
+                    rs.getString("assignment_title"),
+                    rs.getObject("student_id", UUID.class),
+                    rs.getString("student_name"),
+                    rs.getString("student_username"),
+                    rs.getInt("attempt_number"),
+                    submittedTs == null ? null : submittedTs.toInstant(),
+                    rs.getBoolean("is_late"),
+                    rs.getInt("pending_essay_count"));
+        });
+        return PageResponse.fromPage(new PageImpl<>(items, effectivePage, total));
     }
 
     private void requireOfficialAttempt(AssignmentAttemptEntity attempt) {

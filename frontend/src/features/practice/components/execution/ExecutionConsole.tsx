@@ -11,6 +11,9 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { JudgeProviderErrorAlert } from '@/features/judge/components/JudgeProviderErrorAlert';
+import { JudgeStatusBadge } from '@/features/judge/components/JudgeStatusBadge';
+import type { JudgeProviderError, JudgeStatus } from '@/features/judge/types';
 import type { ClassifiedPracticeError } from '../../api/practiceApi';
 import type { PracticeLanguage, PracticeVerdict, RunResult } from '../../types';
 import {
@@ -21,6 +24,37 @@ import {
   validateCustomInputBytes,
 } from '../../utils/practiceFormatters';
 import type { ConsolePanelState } from '../../utils/practiceStorage';
+
+function toJudgeBadgeStatus(verdict: PracticeVerdict): JudgeStatus | string {
+  if (verdict === 'COMPILE_ERROR') return 'COMPILATION_ERROR';
+  if (verdict === 'INFRASTRUCTURE_ERROR') return 'SANDBOX_ERROR';
+  return verdict;
+}
+
+function toJudgeProviderError(error: ClassifiedPracticeError): JudgeProviderError {
+  const isInfrastructure = error.kind === 'infrastructure';
+  const isRateLimit = error.kind === 'rate_limit';
+  const isTimeout = /timeout|still in progress/i.test(`${error.heading} ${error.message}`);
+  const userMessage = error.message.includes(error.heading)
+    ? error.message
+    : `${error.heading} — ${error.message}`;
+
+  return {
+    isProviderError: isInfrastructure,
+    isTimeout,
+    isRateLimit,
+    isSandboxUnavailable: isInfrastructure && !isTimeout,
+    errorCode: isInfrastructure
+      ? isTimeout
+        ? 'EXECUTION_TIMEOUT'
+        : 'SANDBOX_ERROR'
+      : isRateLimit
+        ? 'RATE_LIMIT_EXCEEDED'
+        : undefined,
+    userMessage,
+    status: isInfrastructure ? (isTimeout ? 408 : 503) : isRateLimit ? 429 : undefined,
+  };
+}
 
 export type ConsoleTab = 'testcases' | 'result';
 
@@ -374,36 +408,40 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                   </p>
                 </div>
               ) : executionError ? (
-                <div role="alert" className="practice-alert-box" data-kind={executionError.kind}>
-                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="space-y-1 max-w-xl">
-                      <span className="practice-kicker" style={{ marginBottom: 0 }}>
-                        {executionError.kind === 'infrastructure'
-                          ? '⚠ SANDBOX INFRASTRUCTURE NOTICE'
-                          : executionError.kind === 'rate_limit'
-                            ? 'RATE LIMIT'
-                            : 'EXECUTION NOTICE'}
-                      </span>
-                      <h3 className="text-sm font-bold text-slate-900 m-0">
-                        {executionError.heading}
-                      </h3>
-                      <p className="text-xs text-slate-700 leading-relaxed m-0">
-                        {executionError.message}
-                      </p>
-                    </div>
+                executionError.kind === 'infrastructure' || executionError.kind === 'rate_limit' ? (
+                  <JudgeProviderErrorAlert
+                    error={toJudgeProviderError(executionError)}
+                    onRetry={onRetryLastAction ?? undefined}
+                    className="practice-judge-provider-alert"
+                  />
+                ) : (
+                  <div role="alert" className="practice-alert-box" data-kind={executionError.kind}>
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="space-y-1 max-w-xl">
+                        <span className="practice-kicker" style={{ marginBottom: 0 }}>
+                          EXECUTION NOTICE
+                        </span>
+                        <h3 className="text-sm font-bold text-slate-900 m-0">
+                          {executionError.heading}
+                        </h3>
+                        <p className="text-xs text-slate-700 leading-relaxed m-0">
+                          {executionError.message}
+                        </p>
+                      </div>
 
-                    {onRetryLastAction && (
-                      <button
-                        type="button"
-                        className="practice-btn-secondary"
-                        onClick={onRetryLastAction}
-                      >
-                        <RotateCcw size={13} aria-hidden="true" />
-                        <span>Retry</span>
-                      </button>
-                    )}
+                      {onRetryLastAction && (
+                        <button
+                          type="button"
+                          className="practice-btn-secondary"
+                          onClick={onRetryLastAction}
+                        >
+                          <RotateCcw size={13} aria-hidden="true" />
+                          <span>Retry</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )
               ) : submissionOutcome ? (
                 <div>
                   {isResultStale && (
@@ -421,11 +459,10 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                             <span className="practice-kicker" style={{ marginBottom: 4 }}>
                               OFFICIAL SUBMISSION SAVED
                             </span>
-                            <h3 className="text-lg font-bold text-slate-900 m-0 flex items-center gap-2">
-                              <span aria-hidden="true">{meta.shortSymbol}</span>
-                              <span>{meta.label}</span>
+                            <h3 className="text-base font-bold text-slate-900 m-0 flex items-center gap-2 flex-wrap">
+                              <JudgeStatusBadge status={toJudgeBadgeStatus(submissionOutcome.verdict)} />
                             </h3>
-                            <p className="text-xs text-slate-600 mt-1 mb-0">
+                            <p className="text-xs text-slate-600 mt-1.5 mb-0">
                               {meta.summary}
                             </p>
                           </div>
@@ -509,14 +546,11 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                   )}
 
                   {(() => {
-                    const overallMeta = getVerdictMeta(runResult.verdict);
                     const passedCount = runResult.cases.filter(c => c.verdict === 'ACCEPTED').length;
                     return (
                       <div className="practice-warp-head">
                         <div className="flex items-center gap-2.5 flex-wrap">
-                          <span className="practice-warp-verdict" data-tone={overallMeta.tone}>
-                            {overallMeta.shortSymbol} {overallMeta.label}
-                          </span>
+                          <JudgeStatusBadge status={toJudgeBadgeStatus(runResult.verdict)} />
                           <span className="text-xs text-slate-600">
                             Trial run · no official submission created
                           </span>

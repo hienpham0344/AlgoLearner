@@ -14,10 +14,13 @@ import { ClassroomDetailPage, ClassroomSourceRoute } from '@/features/classroom/
 import { ClassroomPrimaryLayout } from '@/features/classroom/components/ClassroomPrimaryLayout';
 import {
   loadLessonWorkspacePage,
+  loadPracticeStudioPage,
   loadStudentAssignmentsPage,
   loadStudentQuizzesPage,
   loadTeacherAssignmentsPage,
+  loadTeacherPracticeLibraryPage,
   loadTeacherQuizzesPage,
+  registerPracticeStudioLoader,
 } from '@/features/classroom/navigation/classroomPrefetch';
 import { ClassroomRouterPage } from '@/features/classroom/pages/ClassroomRouterPage';
 import { CoursePreviewPage } from '@/features/auth/pages/CoursePreviewPage';
@@ -40,6 +43,7 @@ import { ComponentLoading } from '@/components/ui/ComponentLoading';
 import { LoadingPreviewPage } from '@/features/dev/LoadingPreviewPage';
 const LessonWorkspacePage = lazy(loadLessonWorkspacePage);
 const TeacherAssignmentsHubPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherAssignmentsHubPage').then(module => ({ default: module.TeacherAssignmentsHubPage })));
+const TeacherReviewQueuePage = lazy(() => import('@/features/classroom/assignments/pages/TeacherReviewQueuePage').then(module => ({ default: module.TeacherReviewQueuePage })));
 const TeacherAssignmentsPage = lazy(loadTeacherAssignmentsPage);
 const TeacherAssignmentDetailPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherAssignmentDetailPage').then(module => ({ default: module.TeacherAssignmentDetailPage })));
 const TeacherSubmissionsPage = lazy(() => import('@/features/classroom/assignments/pages/TeacherSubmissionsPage').then(module => ({ default: module.TeacherSubmissionsPage })));
@@ -47,7 +51,12 @@ const StudentAssignmentsPage = lazy(loadStudentAssignmentsPage);
 const StudentAssignmentDetailPage = lazy(() => import('@/features/classroom/assignments/pages/StudentAssignmentDetailPage').then(module => ({ default: module.StudentAssignmentDetailPage })));
 const StudentWorkspacePage = lazy(() => import('@/features/classroom/assignments/pages/StudentWorkspacePage').then(module => ({ default: module.StudentWorkspacePage })));
 const StudentAttemptsHistoryPage = lazy(() => import('@/features/classroom/assignments/pages/StudentAttemptsHistoryPage').then(module => ({ default: module.StudentAttemptsHistoryPage })));
-const PracticeStudioPage = lazy(() => import('@/features/practice/pages/PracticeStudioPage').then(m => ({ default: m.PracticeStudioPage })));
+registerPracticeStudioLoader(() =>
+  import('@/features/practice/pages/PracticeStudioPage').then(module => ({
+    default: module.PracticeStudioPage,
+  })),
+);
+const PracticeStudioPage = lazy(loadPracticeStudioPage);
 const PracticeWorkspacePage = lazy(() => import('@/features/practice/pages/PracticeWorkspacePage').then(m => ({ default: m.PracticeWorkspacePage })));
 const PatternLab = import.meta.env.DEV ? lazy(() => import('@/features/practice/components/generative-patterns/PatternLab').then(m => ({ default: m.PatternLab }))) : null;
 const TeacherQuizzesPage = lazy(loadTeacherQuizzesPage);
@@ -55,13 +64,27 @@ const TeacherQuizCreatePage = lazy(() => import('@/features/classroom/quizzes/pa
 const TeacherQuizDetailPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizDetailPage').then(module => ({ default: module.TeacherQuizDetailPage })));
 const TeacherQuizEditPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizEditPage').then(module => ({ default: module.TeacherQuizEditPage })));
 const TeacherQuizResultsPage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizResultsPage').then(module => ({ default: module.TeacherQuizResultsPage })));
+const TeacherGradebookPage = lazy(() => import('@/features/classroom/gradebook/pages/TeacherGradebookPage').then(module => ({ default: module.TeacherGradebookPage })));
 const StudentQuizzesPage = lazy(loadStudentQuizzesPage);
 const StudentQuizDetailPage = lazy(() => import('@/features/classroom/quizzes/pages/StudentQuizDetailPage').then(module => ({ default: module.StudentQuizDetailPage })));
 const StudentQuizAttemptPage = lazy(() => import('@/features/classroom/quizzes/pages/StudentQuizAttemptPage').then(module => ({ default: module.StudentQuizAttemptPage })));
 const StudentQuizResultPage = lazy(() => import('@/features/classroom/quizzes/pages/StudentQuizResultPage').then(module => ({ default: module.StudentQuizResultPage })));
-const TeacherPracticeLibraryPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeLibraryPage })));
+const TeacherPracticeLibraryPage = lazy(loadTeacherPracticeLibraryPage);
 const TeacherPracticeDetailPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeDetailPage })));
 const TeacherPracticeEditorPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeEditorPage })));
+const AdminContentModerationPage = lazy(() =>
+  import('@/features/admin/pages/AdminContentModerationPage').then(module => ({ default: module.AdminContentModerationPage })),
+);
+const AdminReportsPage = lazy(() =>
+  import('@/features/admin/pages/AdminReportsPage').then(module => ({ default: module.AdminReportsPage })),
+);
+const AdminAuditLogPage = lazy(() =>
+  import('@/features/admin/pages/AdminAuditLogPage').then(module => ({ default: module.AdminAuditLogPage })),
+);
+const AdminSettingsPage = lazy(() =>
+  import('@/features/admin/pages/AdminSettingsPage').then(module => ({ default: module.AdminSettingsPage })),
+);
+const StudentGradebookPage = lazy(() => import('@/features/classroom/gradebook').then(m => ({ default: m.StudentGradebookPage })));
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
@@ -79,7 +102,7 @@ const ProtectedRoute: React.FC<{
     return <Navigate to="/login" replace />;
   }
 
-  if (allowedRoles && user?.role && !allowedRoles.includes(user.role)) {
+  if (allowedRoles && (!user?.role || !allowedRoles.includes(user.role))) {
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -104,7 +127,7 @@ export const App: React.FC = () => {
       <Route path="/u/:username" element={<PublicProfilePage />} />
       <Route path="/profile" element={<ProtectedRoute pending={<ProfileSessionSkeleton />}><ProfilePage /></ProtectedRoute>} />
       <Route path="/account/security" element={<ProtectedRoute pending={<ProfileSessionSkeleton tab="security" />}><AccountSecurityPage /></ProtectedRoute>} />
-      <Route path="/admin/accounts" element={<ProtectedRoute><AdminAccountsPage /></ProtectedRoute>} />
+      <Route path="/admin/accounts" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminAccountsPage /></ProtectedRoute>} />
       <Route
         path="/dashboard"
         element={
@@ -125,26 +148,31 @@ export const App: React.FC = () => {
       <Route path="/admin/courses/reviews/:revisionId" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminReviewDetailPage /></ProtectedRoute>} />
       <Route path="/practice" element={<ProtectedRoute><PracticeStudioPage /></ProtectedRoute>} />
       <Route path="/practice/problems/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
-      <Route path="/student/classrooms/:id/practice" element={<ProtectedRoute><PracticeStudioPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/practice/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
       <Route path="/teacher/assessments" element={<ProtectedRoute><TeacherAssignmentsHubPage /></ProtectedRoute>} />
       <Route path="/teacher/assignments" element={<Navigate to={`/teacher/assessments${location.search}`} replace />} />
-      <Route path="/teacher/review-queue" element={<ProtectedRoute><PlaceholderPage feature="teacher-review-queue" /></ProtectedRoute>} />
-      <Route path="/admin/submissions" element={<ProtectedRoute><PlaceholderPage feature="admin-submissions" /></ProtectedRoute>} />
-      <Route path="/admin/system-logs" element={<ProtectedRoute><PlaceholderPage feature="admin-system-logs" /></ProtectedRoute>} />
-      <Route path="/admin/security-audit" element={<ProtectedRoute><PlaceholderPage feature="admin-security-audit" /></ProtectedRoute>} />
+      <Route path="/teacher/review-queue" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherReviewQueuePage /></ProtectedRoute>} />
+      <Route path="/admin/submissions" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminContentModerationPage /></ProtectedRoute>} />
+      <Route path="/admin/content" element={<ProtectedRoute allowedRoles={['ADMIN']}><Navigate to="/admin/submissions" replace /></ProtectedRoute>} />
+      <Route path="/admin/reports" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminReportsPage /></ProtectedRoute>} />
+      <Route path="/admin/security-audit" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminAuditLogPage initialTab="security" /></ProtectedRoute>} />
+      <Route path="/admin/system-logs" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminAuditLogPage initialTab="technical" /></ProtectedRoute>} />
+      <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminSettingsPage /></ProtectedRoute>} />
       <Route path="/placeholder/:featureKey" element={<ProtectedRoute><PlaceholderPage /></ProtectedRoute>} />
 
-      {/* Classroom Practice Routes (FE 4.8 Teacher Practice) */}
-      <Route path="/teacher/classrooms/:id/practice" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeLibraryPage /></ProtectedRoute>} />
+      {/* Classroom Practice Level 2 & 3 Routes (FE 4.8 Teacher Practice) */}
       <Route path="/teacher/classrooms/:id/practice/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
       <Route path="/teacher/classrooms/:id/practice/:practiceId" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeDetailPage /></ProtectedRoute>} />
       <Route path="/teacher/classrooms/:id/practice/:practiceId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherPracticeEditorPage /></ProtectedRoute>} />
 
+      {/* Classroom Gradebook Routes (FE 4.10) */}
+      <Route path="/teacher/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherGradebookPage /></ProtectedRoute>} />
+      <Route path="/student/classrooms/:id/gradebook" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentGradebookPage /></ProtectedRoute>} />
+
       {/* Classroom List Routes */}
       <Route path="/teacher/classrooms" element={<ClassroomSourceRoute role="TEACHER" detail={false} />} />
       <Route path="/student/classrooms" element={<ClassroomSourceRoute role="STUDENT" detail={false} />} />
-      <Route path="/admin/classrooms" element={<ClassroomSourceRoute role="ADMIN" detail={false} />} />
+      <Route path="/admin/classrooms" element={<ProtectedRoute allowedRoles={['ADMIN']}><ClassroomSourceRoute role="ADMIN" detail={false} /></ProtectedRoute>} />
 
       {/* Persistent Level 1 Classroom Primary Layout Routes */}
       <Route
@@ -159,6 +187,7 @@ export const App: React.FC = () => {
         <Route path="lessons" element={<LessonWorkspacePage role="TEACHER" />} />
         <Route path="assignments" element={<TeacherAssignmentsPage />} />
         <Route path="quizzes" element={<TeacherQuizzesPage />} />
+        <Route path="practice" element={<TeacherPracticeLibraryPage />} />
       </Route>
 
       <Route
@@ -173,14 +202,17 @@ export const App: React.FC = () => {
         <Route path="lessons" element={<LessonWorkspacePage role="STUDENT" />} />
         <Route path="assignments" element={<StudentAssignmentsPage />} />
         <Route path="quizzes" element={<StudentQuizzesPage />} />
+        <Route path="practice" element={<PracticeStudioPage />} />
       </Route>
 
       <Route
         path="/admin/classrooms/:id"
         element={
-          <ClassroomSourceRoute role="ADMIN" detail suspendChildren={false}>
-            <ClassroomPrimaryLayout role="ADMIN" />
-          </ClassroomSourceRoute>
+          <ProtectedRoute allowedRoles={['ADMIN']}>
+            <ClassroomSourceRoute role="ADMIN" detail suspendChildren={false}>
+              <ClassroomPrimaryLayout role="ADMIN" />
+            </ClassroomSourceRoute>
+          </ProtectedRoute>
         }
       >
         <Route index element={<ClassroomDetailPage role="ADMIN" />} />
@@ -210,6 +242,7 @@ export const App: React.FC = () => {
       <Route path="/classrooms" element={<ClassroomRouterPage />} />
       <Route path="/classrooms/:id" element={<ClassroomRouterPage />} />
       <Route path="/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
+      <Route path="/classrooms/:id/gradebook" element={<ClassroomRouterPage section="gradebook" />} />
       <Route path="/teacher/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
       <Route path="/student/classrooms/:id/announcements/:announcementId" element={<ClassroomRouterPage />} />
 

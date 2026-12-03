@@ -38,6 +38,7 @@ const compiled = await build({
       export * from './src/features/judge/utils/judgeUtils.ts';
       export * from './src/features/judge/api/judgeKeys.ts';
       export * from './src/features/judge/api/judgeApi.ts';
+      export { apiClient } from './src/services/apiClient.ts';
       export * from './src/features/judge/components/DifficultyIndicator.tsx';
       export * from './src/features/judge/components/JudgeStatusBadge.tsx';
       export * from './src/features/judge/components/JudgeExecutionSummary.tsx';
@@ -73,6 +74,7 @@ const {
   parseJudgeError,
   judgeKeys,
   judgeApi,
+  apiClient,
   DifficultyIndicator,
   JudgeStatusBadge,
   JudgeCaseResultCard,
@@ -390,4 +392,52 @@ test('JDG-BADGE-01: JudgeStatusBadge renders outlined semantic style without hea
   const elTleCompact = render(createElement(JudgeStatusBadge, { status: 'TIME_LIMIT_EXCEEDED', compact: true }));
   const badgeTleCompact = elTleCompact.querySelector('[data-testid="judge-status-badge"]') || elTleCompact.firstElementChild || elTleCompact;
   assert.equal(badgeTleCompact.textContent?.trim(), 'TLE');
+});
+
+// -----------------------------------------------------------------------------
+// 8. JUDGE API RELATIVE ENDPOINT PATH TESTS (NO DOUBLE /api/v1 PREFIX)
+// -----------------------------------------------------------------------------
+test('JDG-API-01: judgeApi calls all 7 endpoints with /judge/... relative to apiClient baseURL', async () => {
+  const calls = [];
+  const origGet = apiClient.get;
+  const origPost = apiClient.post;
+  apiClient.get = async (url, config) => {
+    calls.push({ method: 'GET', url, config });
+    return { data: { success: true, data: {} } };
+  };
+  apiClient.post = async (url, body, config) => {
+    calls.push({ method: 'POST', url, body, config });
+    return { data: { success: true, data: {} } };
+  };
+
+  try {
+    assert.equal(apiClient.defaults.baseURL, '/api/v1');
+    await judgeApi.runCode({ problemId: 'prob-1', language: 'java', sourceCode: 'class Main {}' });
+    await judgeApi.submitCode({ problemId: 'prob-1', language: 'python', sourceCode: 'print(1)' });
+    await judgeApi.getSubmission('sub-42');
+    await judgeApi.rejudgeSubmission('sub-42', { reason: 'Updated tests' });
+    await judgeApi.getProblemByContext('PUBLIC_PROBLEM', 'prob-1');
+    await judgeApi.getProblem('prob-1');
+    await judgeApi.getSampleTestCases('prob-1');
+
+    assert.deepEqual(
+      calls.map(c => `${c.method} ${c.url}`),
+      [
+        'POST /judge/run',
+        'POST /judge/submit',
+        'GET /judge/submissions/sub-42',
+        'POST /judge/submissions/sub-42/rejudge',
+        'GET /judge/problems/context/PUBLIC_PROBLEM/prob-1',
+        'GET /judge/problems/prob-1',
+        'GET /judge/problems/prob-1/sample-test-cases',
+      ],
+    );
+
+    for (const call of calls) {
+      assert.ok(!call.url.startsWith('/api/v1/'), `Unexpected double prefix in ${call.url}`);
+    }
+  } finally {
+    apiClient.get = origGet;
+    apiClient.post = origPost;
+  }
 });

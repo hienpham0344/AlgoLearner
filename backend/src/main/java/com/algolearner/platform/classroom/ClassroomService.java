@@ -8,7 +8,10 @@ import com.algolearner.platform.grading.GradebookEntity;
 import com.algolearner.platform.grading.GradebookRepository;
 import com.algolearner.platform.grading.GradeSchemeRevisionRepository;
 import com.algolearner.platform.practice.ClassroomPracticeRepository;
-import com.algolearner.platform.notification.NotificationEntity;
+import com.algolearner.platform.notification.NotificationCommand;
+import com.algolearner.platform.notification.NotificationPublisher;
+import com.algolearner.platform.notification.NotificationTargetType;
+import com.algolearner.platform.notification.NotificationType;
 import com.algolearner.platform.notification.NotificationRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -48,19 +51,21 @@ public class ClassroomService {
     private final Clock clock;
     private final AuditService audit;
     private final AccountIdentityResolver identityResolver;
+    private final NotificationPublisher notificationPublisher;
     private final SecureRandom random = new SecureRandom();
 
     public ClassroomService(ClassroomRepository classrooms, ClassroomMembershipRepository memberships,
                             ClassroomJoinRequestRepository requests, ClassroomInvitationRepository invitations,
                             NotificationRepository notifications, AccountRepository accounts, Clock clock,
                             ClassroomPairLock pairLock, EntityManager entityManager, AuditService audit, AccountIdentityResolver identityResolver,
-                            ClassroomPracticeRepository practices, GradebookRepository gradebooks,
+                            ClassroomPracticeRepository practices, NotificationPublisher notificationPublisher,
+                            GradebookRepository gradebooks,
                             GradeSchemeRevisionRepository gradeSchemeRevisions) {
         this.classrooms = classrooms; this.memberships = memberships; this.requests = requests;
         this.invitations = invitations; this.notifications = notifications; this.accounts = accounts; this.clock = clock;
         this.pairLock = pairLock; this.entityManager = entityManager;
         this.audit = audit; this.identityResolver = identityResolver;
-        this.practices = practices;
+        this.practices = practices; this.notificationPublisher = notificationPublisher;
         this.gradebooks = gradebooks;
         this.gradeSchemeRevisions = gradeSchemeRevisions;
     }
@@ -266,6 +271,11 @@ public class ClassroomService {
             throw notFound("JOIN_REQUEST_NOT_FOUND", "Pending join request not found");
         activateMembership(classroom, student, memberships.findByClassroomIdAndStudentId(classroomId, student.getId()).orElse(null));
         request.setStatus(JoinRequestStatus.APPROVED);
+        // FR-NOT-002 AC-05
+        notificationPublisher.publish(new NotificationCommand(NotificationType.CLASS_JOIN_APPROVED, NotificationTargetType.CLASSROOM,
+                classroomId, classroomId, "Bạn đã được chấp thuận tham gia lớp " + classroom.getName(), null,
+                "/classrooms/" + classroomId, NotificationCommand.key(NotificationType.CLASS_JOIN_APPROVED, request.getId())),
+                student.getId());
     }
 
     @Transactional
@@ -293,10 +303,10 @@ public class ClassroomService {
         var invitation = new ClassroomInvitationEntity(); invitation.setId(UUID.randomUUID()); invitation.setClassroom(classroom);
         invitation.setStudent(student); invitation.setStatus(InvitationStatus.PENDING); invitation.setExpiresAt(input.expiresAt());
         invitations.save(invitation);
-        var notification = new NotificationEntity();
-        notification.setId(UUID.randomUUID()); notification.setRecipient(student);
-        notification.setInvitation(invitation); notification.setType("CLASS_INVITATION");
-        notifications.save(notification);
+        // FR-CLS-006 / FR-NOT-002 AC-08: only the invited Student is notified; Accept/Decline stay in the Class domain.
+        notificationPublisher.publish(new NotificationCommand(NotificationType.CLASS_INVITATION, NotificationTargetType.CLASS_INVITATION,
+                invitation.getId(), classroomId, "Lời mời tham gia " + classroom.getName(), null, "/notifications",
+                NotificationCommand.key(NotificationType.CLASS_INVITATION, invitation.getId())), student.getId());
         return invitation.getId();
     }
 
@@ -310,7 +320,7 @@ public class ClassroomService {
         entityManager.flush();
         entityManager.refresh(invitation);
         if (invitation.effectiveStatus(clock.instant()) != InvitationStatus.PENDING) {
-            throw bad("INVITATION_UNAVAILABLE", "Invitation has expired or was revoked");
+            throw bad("INVITATION_UNAVAILABLE", "Lời mời đã hết hạn");
         }
         requireActiveClass(invitation.getClassroom());
         requireOwnerActiveForWrite(invitation.getClassroom());
@@ -330,7 +340,7 @@ public class ClassroomService {
         entityManager.flush();
         entityManager.refresh(invitation);
         if (invitation.effectiveStatus(clock.instant()) != InvitationStatus.PENDING)
-            throw bad("INVITATION_UNAVAILABLE", "Invitation has expired or was revoked");
+            throw bad("INVITATION_UNAVAILABLE", "Lời mời đã hết hạn");
         requireOwnerActiveForWrite(invitation.getClassroom());
         invitation.setStatus(InvitationStatus.DECLINED);
         markInvitationNotificationRead(invitationId);
@@ -345,7 +355,7 @@ public class ClassroomService {
         entityManager.flush();
         entityManager.refresh(invitation);
         if (invitation.effectiveStatus(clock.instant()) != InvitationStatus.PENDING)
-            throw bad("INVITATION_UNAVAILABLE", "Invitation has expired or was revoked");
+            throw bad("INVITATION_UNAVAILABLE", "Lời mời không còn hiệu lực");
         invitation.setStatus(InvitationStatus.REVOKED);
     }
 

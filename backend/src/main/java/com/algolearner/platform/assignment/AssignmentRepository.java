@@ -17,6 +17,8 @@ public interface AssignmentRepository extends JpaRepository<AssignmentEntity, UU
 
     List<AssignmentEntity> findByClassroomIdOrderByCreatedAtDesc(UUID classroomId);
 
+    List<AssignmentEntity> findByClassroomIdOrderByCreatedAtDescIdDesc(UUID classroomId);
+
     List<AssignmentEntity> findByClassroomIdAndStatusInOrderByCreatedAtDesc(UUID classroomId, List<AssignmentStatus> statuses);
 
     Optional<AssignmentEntity> findByIdAndClassroomId(UUID id, UUID classroomId);

@@ -10,7 +10,10 @@ export type WorkspaceNavIconKey =
   | 'submissions'
   | 'logs'
   | 'audit'
-  | 'moderation';
+  | 'moderation'
+  | 'accounts'
+  | 'reports'
+  | 'settings';
 
 export interface WorkspaceNavItemConfig {
   label: string;
@@ -22,8 +25,11 @@ export interface WorkspaceNavItemConfig {
 /** Resolve unified left-taskbar items and active states for the current role and route. */
 export function getWorkspaceNavItems(
   role: WorkspaceRole,
-  pathname: string,
+  currentPath: string,
 ): WorkspaceNavItemConfig[] {
+  const isAdminCourseRoute = role === 'ADMIN' &&
+    (currentPath === '/admin/courses' || currentPath.startsWith('/admin/courses/'));
+  const pathname = isAdminCourseRoute ? '/admin/content' : currentPath;
   const rolePrefix = role.toLowerCase();
   const isOnDashboard = pathname === '/dashboard';
   const isClassroomsRoute = pathname.startsWith(`/${rolePrefix}/classrooms`) && !pathname.includes('/practice');
@@ -32,7 +38,6 @@ export function getWorkspaceNavItems(
     return [
       { label: 'Dashboard', href: '/dashboard', iconKey: 'dashboard', isCurrent: isOnDashboard },
       { label: 'My classes', href: '/teacher/classrooms', iconKey: 'classes', isCurrent: isClassroomsRoute },
-      { label: 'Assignments', href: '/teacher/assignments', iconKey: 'assignments', isCurrent: pathname === '/teacher/assignments' },
       { label: 'Course authoring', href: '/teacher/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/teacher/courses') },
       { label: 'Public courses', href: '/student/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/student/courses') },
       { label: 'Assessments', href: '/teacher/assessments', iconKey: 'assignments', isCurrent: pathname === '/teacher/assessments' || pathname === '/teacher/assignments' },
@@ -43,12 +48,12 @@ export function getWorkspaceNavItems(
   if (role === 'ADMIN') {
     return [
       { label: 'Dashboard', href: '/dashboard', iconKey: 'dashboard', isCurrent: isOnDashboard },
+      { label: 'Accounts', href: '/admin/accounts', iconKey: 'accounts', isCurrent: pathname === '/admin/accounts' },
       { label: 'Classrooms', href: '/admin/classrooms', iconKey: 'classes', isCurrent: isClassroomsRoute },
-      { label: 'Public courses', href: '/admin/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/admin/courses') },
-      { label: 'Submissions', href: '/admin/submissions', iconKey: 'submissions', isCurrent: pathname === '/admin/submissions' },
-      { label: 'System log', href: '/admin/system-logs', iconKey: 'logs', isCurrent: pathname === '/admin/system-logs' },
-      { label: 'Security audit', href: '/admin/security-audit', iconKey: 'audit', isCurrent: pathname === '/admin/security-audit' },
-      { label: 'Moderation', href: '/admin/accounts', iconKey: 'moderation', isCurrent: pathname === '/admin/accounts' },
+      { label: 'Content & Reviews', href: '/admin/submissions', iconKey: 'submissions', isCurrent: pathname === '/admin/submissions' || pathname === '/admin/content' },
+      { label: 'Reports & Export', href: '/admin/reports', iconKey: 'reports', isCurrent: pathname === '/admin/reports' },
+      { label: 'Audit Log', href: '/admin/security-audit', iconKey: 'audit', isCurrent: pathname === '/admin/security-audit' || pathname === '/admin/system-logs' },
+      { label: 'System Config', href: '/admin/settings', iconKey: 'settings', isCurrent: pathname === '/admin/settings' },
     ];
   }
 

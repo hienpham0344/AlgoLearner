@@ -25,6 +25,7 @@ import {
 } from '../components/execution/ExecutionConsole';
 import { FloatingProblemReference } from '../components/workspace/FloatingProblemReference';
 import { ProblemReadingPane, type ReadingTab } from '../components/workspace/ProblemReadingPane';
+import { ReportProblemModal } from '../components/workspace/ReportProblemModal';
 import { WorkspaceTopbar } from '../components/workspace/WorkspaceTopbar';
 import type {
   ClassPracticeSummary,
@@ -40,7 +41,6 @@ import {
   getSourceFilename,
   validateCustomInputBytes,
 } from '../utils/practiceFormatters';
-import { preloadPracticeWorkspace } from '../utils/practicePrefetch';
 import {
   clearPracticeDraft,
   DEFAULT_STARTER_CODE,
@@ -56,7 +56,7 @@ import '../styles/practice.css';
 
 const LazyCodeEditorSurface = lazy(() => import('../components/editor/CodeEditorSurface'));
 
-type MobileTab = 'description' | 'code' | 'tests' | 'history';
+type MobileTab = 'description' | 'editorial' | 'code' | 'tests' | 'history';
 
 interface NormalizedWorkspaceProblem {
   id: string;
@@ -164,6 +164,8 @@ export const PracticeWorkspacePage: React.FC = () => {
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [quickLookOpen, setQuickLookOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [bookmarkError, setBookmarkError] = useState<string | null>(null);
   const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 959px)').matches : false,
   );
@@ -186,10 +188,6 @@ export const PracticeWorkspacePage: React.FC = () => {
   const requestVersionRef = useRef(0);
   const inFlightRef = useRef(false);
   const loadedDraftIdentityRef = useRef('');
-
-  useEffect(() => {
-    preloadPracticeWorkspace();
-  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 959px)');
@@ -285,6 +283,90 @@ export const PracticeWorkspacePage: React.FC = () => {
     staleTime: 60_000,
     retry: false,
   });
+
+  const publicSavedQuery = useQuery({
+    queryKey: practiceKeys.publicSaved(0),
+    queryFn: () => publicPracticeApi.saved(0, 100),
+    enabled: hasWorkspaceAccess && scope === 'public',
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const isPublicSaved = useMemo(
+    () =>
+      scope === 'public' &&
+      Boolean(publicSavedQuery.data?.items.some(item => item.id === practiceId)),
+    [scope, publicSavedQuery.data, practiceId],
+  );
+
+  const toggleSaveMutation = useMutation({
+    mutationFn: async (wasSaved: boolean) => {
+      if (wasSaved) {
+        await publicPracticeApi.unsave(practiceId);
+      } else {
+        await publicPracticeApi.save(practiceId);
+      }
+    },
+    onMutate: async wasSaved => {
+      setBookmarkError(null);
+      const savedKey = practiceKeys.publicSaved(0);
+      await queryClient.cancelQueries({ queryKey: savedKey });
+      const previous = queryClient.getQueryData<PaginatedData<PublicProblemSummary>>(savedKey);
+
+      const pubDetail = publicProblemQuery.data;
+      const optimisticSummary: PublicProblemSummary = {
+        id: practiceId,
+        title: pubDetail?.title ?? cachedSummaryTitle ?? 'Public problem',
+        status: pubDetail?.status ?? 'PUBLISHED',
+        createdAt: new Date().toISOString(),
+      };
+
+      queryClient.setQueryData<PaginatedData<PublicProblemSummary>>(savedKey, current => {
+        const currentItems = current?.items ?? [];
+        const nextItems = wasSaved
+          ? currentItems.filter(item => item.id !== practiceId)
+          : currentItems.some(item => item.id === practiceId)
+            ? currentItems
+            : [optimisticSummary, ...currentItems];
+        return {
+          items: nextItems,
+          pagination: {
+            page: current?.pagination.page ?? 0,
+            size: current?.pagination.size ?? 100,
+            totalElements: nextItems.length,
+            totalPages: nextItems.length ? 1 : 0,
+            isFirst: true,
+            isLast: true,
+          },
+        };
+      });
+
+      return { previous };
+    },
+    onError: (error, _wasSaved, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(practiceKeys.publicSaved(0), context.previous);
+      }
+      setBookmarkError(classifyPracticeError(error).message);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: [...practiceKeys.all, 'public-saved'] });
+    },
+  });
+
+  useEffect(() => {
+    if (scope !== 'public' && leftTab === 'editorial') {
+      setLeftTab('description');
+    }
+    if (scope !== 'public' && mobileTab === 'editorial') {
+      setMobileTab('description');
+    }
+  }, [scope, leftTab, mobileTab]);
+
+  useEffect(() => {
+    setBookmarkError(null);
+    setReportModalOpen(false);
+  }, [practiceId]);
 
   // Read cached summary title so first frame shows exact problem title before detail roundtrip completes
   const cachedSummaryTitle = useMemo(() => {
@@ -860,13 +942,20 @@ export const PracticeWorkspacePage: React.FC = () => {
 
           {/* Mobile Single-Column Task Switcher (<960px) */}
           <nav className="practice-mobile-bar" role="tablist" aria-label="Workspace sections">
-            {(
-              [
-                ['description', 'Description'],
-                ['code', 'Code'],
-                ['tests', 'Tests'],
-                ['history', 'History'],
-              ] as const
+            {(scope === 'public'
+              ? ([
+                  ['description', 'Description'],
+                  ['editorial', 'Editorial'],
+                  ['code', 'Code'],
+                  ['tests', 'Tests'],
+                  ['history', 'History'],
+                ] as const)
+              : ([
+                  ['description', 'Description'],
+                  ['code', 'Code'],
+                  ['tests', 'Tests'],
+                  ['history', 'History'],
+                ] as const)
             ).map(([tabKey, label]) => (
               <button
                 key={tabKey}
@@ -876,6 +965,7 @@ export const PracticeWorkspacePage: React.FC = () => {
                 onClick={() => {
                   setMobileTab(tabKey);
                   if (tabKey === 'description') setLeftTab('description');
+                  if (tabKey === 'editorial') setLeftTab('editorial');
                   if (tabKey === 'history') setLeftTab('history');
                 }}
               >
@@ -893,7 +983,9 @@ export const PracticeWorkspacePage: React.FC = () => {
             {/* Left Reading Pane (keeps scroll/tab state alive via smooth collapse in Focus mode) */}
             <section
               className={`practice-ws-left ${
-                mobileTab !== 'description' && mobileTab !== 'history'
+                mobileTab !== 'description' &&
+                mobileTab !== 'editorial' &&
+                mobileTab !== 'history'
                   ? 'practice-mobile-hidden'
                   : ''
               }`}
@@ -917,11 +1009,23 @@ export const PracticeWorkspacePage: React.FC = () => {
                   isCompleted={isCompleted}
                   isDraftModified={isDraftModified}
                   activeTab={leftTab}
-                  onTabChange={setLeftTab}
+                  onTabChange={tab => {
+                    setLeftTab(tab);
+                    if (isCompactViewport) {
+                      setMobileTab(tab);
+                    }
+                  }}
                   selectedSubmissionId={selectedSubmissionId}
                   onSelectSubmission={setSelectedSubmissionId}
                   onRestoreCode={handleRestoreSubmissionCode}
                   onUseCustomInput={handleUseCustomInput}
+                  isSaved={isPublicSaved}
+                  isSavingBookmark={toggleSaveMutation.isPending}
+                  bookmarkError={bookmarkError}
+                  onToggleSave={
+                    scope === 'public' ? () => toggleSaveMutation.mutate(isPublicSaved) : undefined
+                  }
+                  onOpenReport={scope === 'public' ? () => setReportModalOpen(true) : undefined}
                 />
               ) : (
                 <div role="status" className="practice-statement-scroll light-scroll space-y-4">
@@ -1188,6 +1292,15 @@ export const PracticeWorkspacePage: React.FC = () => {
               </span>
             </div>
           </footer>
+
+          {scope === 'public' && (
+            <ReportProblemModal
+              open={reportModalOpen && Boolean(problem)}
+              problemId={practiceId}
+              problemTitle={problem?.title ?? displayTitle}
+              onClose={() => setReportModalOpen(false)}
+            />
+          )}
         </>
       )}
     </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CreateClassroomInput, DemoPersona, DemoRole, JoinMode } from '../types';
 import { X, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Select';
 
 interface CreateClassroomModalProps {
   isOpen: boolean;
@@ -148,18 +149,18 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
                 value={targetTeacherId}
                 onChange={event => setTargetTeacherId(event.target.value)}
                 className="w-full px-3 py-2 text-xs border border-amber-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
-              /> : <select
+              /> : <Select
                 id="assigned-teacher-select"
+                size="sm"
                 value={targetTeacherId}
-                onChange={e => setTargetTeacherId(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-amber-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                onValueChange={value => setTargetTeacherId(value)}
               >
                 {teachers.map(t => (
                   <option key={t.id} value={t.id}>
                     {t.fullName} ({t.email})
                   </option>
                 ))}
-              </select>}
+              </Select>}
               <p className="text-[11px] text-amber-700 mt-0.5">
                 Each classroom must be assigned an active instructor as owner.
               </p>

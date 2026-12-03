@@ -24,7 +24,7 @@ export const judgeApi = {
       sourceCode: request.sourceCode || request.code || '',
       customInput: request.customInput || null,
     };
-    const res = await apiClient.post<ApiResponse<JudgeRunResponse>>('/api/v1/judge/run', payload);
+    const res = await apiClient.post<ApiResponse<JudgeRunResponse>>('/judge/run', payload);
     return res.data;
   },
 
@@ -38,7 +38,7 @@ export const judgeApi = {
       language: typeof request.language === 'string' ? request.language.toUpperCase() : request.language,
       sourceCode: request.sourceCode,
     };
-    const res = await apiClient.post<ApiResponse<JudgeSubmissionResponse>>('/api/v1/judge/submit', payload);
+    const res = await apiClient.post<ApiResponse<JudgeSubmissionResponse>>('/judge/submit', payload);
     return res.data;
   },
 
@@ -48,7 +48,7 @@ export const judgeApi = {
    */
   getSubmission: async (submissionId: string): Promise<ApiResponse<JudgeSubmissionResponse>> => {
     const res = await apiClient.get<ApiResponse<JudgeSubmissionResponse>>(
-      `/api/v1/judge/submissions/${encodeURIComponent(submissionId)}`
+      `/judge/submissions/${encodeURIComponent(submissionId)}`
     );
     return res.data;
   },
@@ -62,7 +62,7 @@ export const judgeApi = {
     request?: JudgeRejudgeRequest
   ): Promise<ApiResponse<JudgeRejudgeResponse>> => {
     const res = await apiClient.post<ApiResponse<JudgeRejudgeResponse>>(
-      `/api/v1/judge/submissions/${encodeURIComponent(submissionId)}/rejudge`,
+      `/judge/submissions/${encodeURIComponent(submissionId)}/rejudge`,
       request || {}
     );
     return res.data;
@@ -77,7 +77,7 @@ export const judgeApi = {
     contextId: string
   ): Promise<ApiResponse<JudgeProblemResponse>> => {
     const res = await apiClient.get<ApiResponse<JudgeProblemResponse>>(
-      `/api/v1/judge/problems/context/${encodeURIComponent(contextType)}/${encodeURIComponent(contextId)}`
+      `/judge/problems/context/${encodeURIComponent(contextType)}/${encodeURIComponent(contextId)}`
     );
     return res.data;
   },
@@ -88,7 +88,7 @@ export const judgeApi = {
    */
   getProblem: async (problemId: string): Promise<ApiResponse<JudgeProblemResponse>> => {
     const res = await apiClient.get<ApiResponse<JudgeProblemResponse>>(
-      `/api/v1/judge/problems/${encodeURIComponent(problemId)}`
+      `/judge/problems/${encodeURIComponent(problemId)}`
     );
     return res.data;
   },
@@ -99,7 +99,7 @@ export const judgeApi = {
    */
   getSampleTestCases: async (problemId: string): Promise<ApiResponse<SampleTestCase[]>> => {
     const res = await apiClient.get<ApiResponse<SampleTestCase[]>>(
-      `/api/v1/judge/problems/${encodeURIComponent(problemId)}/sample-test-cases`
+      `/judge/problems/${encodeURIComponent(problemId)}/sample-test-cases`
     );
     return res.data;
   },

@@ -10,6 +10,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Select';
 import { useAuth } from '@/hooks/useAuth';
 import type {
   JudgeLanguage,
@@ -147,16 +148,18 @@ export const JudgePipelineWorkspace: React.FC<JudgePipelineWorkspaceProps> = ({
           {/* Language selector */}
           <div className="flex items-center gap-1.5 text-xs">
             <span className="font-semibold text-slate-600">Language:</span>
-            <select
+            <Select
+              size="sm"
+              className="form-select-trigger--inline"
+              style={{ minWidth: 132 }}
               value={language}
-              onChange={e => onLanguageChange?.(e.target.value as JudgeLanguage)}
+              onValueChange={value => onLanguageChange?.(value as JudgeLanguage)}
               disabled={disabled || isRunExecuting || isSubmitting}
-              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs font-mono font-bold focus:outline-hidden focus:ring-2 focus:ring-slate-900/20"
               aria-label="Programming Language"
             >
               <option value="JAVA">Java 21</option>
               <option value="PYTHON">Python 3.11</option>
-            </select>
+            </Select>
           </div>
 
           <span

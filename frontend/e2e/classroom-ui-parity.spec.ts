@@ -148,7 +148,7 @@ test('classroom action labels keep readable contrast on light cards and dialogs'
 });
 
 for (const role of ['teacher', 'admin']) {
-  test(`${role} can unarchive from classroom settings after confirmation`, async ({ page }) => {
+  test(`${role} can unarchive from classroom ${role === 'admin' ? 'header' : 'settings'} after confirmation`, async ({ page }) => {
     const calls = await installClassroom(page, false, { archived: role === 'admin' });
     await signIn(page, role);
     if (role === 'teacher') {
@@ -157,9 +157,10 @@ for (const role of ['teacher', 'admin']) {
       await page.getByRole('dialog').getByRole('button', { name: 'Archive Classroom', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Unarchive', exact: true })).toBeVisible();
     }
-    await page.goto(`${base}/${role}/classrooms/class-parity?tab=settings`);
-    const settings = page.getByRole('dialog', { name: role === 'admin' ? 'Security & Access Settings' : 'Classroom Settings' });
-    const unarchive = settings.getByRole('button', { name: 'Unarchive classroom', exact: true });
+    await page.goto(`${base}/${role}/classrooms/class-parity${role === 'teacher' ? '?tab=settings' : ''}`);
+    const actions = role === 'admin' ? page : page.getByRole('dialog', { name: 'Classroom Settings' });
+    const unarchive = actions.getByRole('button', { name: role === 'admin' ? 'Unarchive' : 'Unarchive classroom', exact: true });
+    const archive = actions.getByRole('button', { name: role === 'admin' ? 'Archive' : 'Archive classroom', exact: true });
     await expect(unarchive).toBeVisible();
     await unarchive.click();
     const dialog = page.getByRole('dialog', { name: 'Unarchive Classroom?' });
@@ -170,11 +171,11 @@ for (const role of ['teacher', 'admin']) {
     await unarchive.click();
     await dialog.getByRole('button', { name: 'Unarchive Classroom', exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(settings.getByRole('button', { name: 'Archive classroom', exact: true })).toBeVisible();
+    await expect(archive).toBeVisible();
     expect(calls.filter(call => call === 'POST /api/v1/classrooms/class-parity/unarchive')).toHaveLength(1);
     await page.reload();
-    await page.getByRole('button', { name: /Settings/i }).click();
-    await expect(settings.getByRole('button', { name: 'Archive classroom', exact: true })).toBeVisible();
+    if (role === 'teacher') await page.getByRole('button', { name: /Settings/i }).click();
+    await expect(archive).toBeVisible();
   });
 }
 
@@ -278,23 +279,29 @@ test('student shares the summary while teacher-only data and controls remain hid
   await expect(page).toHaveURL(/tab=announcements.*announcementId=notice-1/);
 });
 
-test('admin uses the shared roster without teacher enrollment mutations', async ({ page }) => {
+test('admin audits enrollment records without teacher enrollment mutations', async ({ page }) => {
   const calls = await installClassroom(page);
   await signIn(page, 'admin');
   await page.goto(`${base}/admin/classrooms/class-parity`);
   await expect(page.locator('.classroom-summary-card')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Classroom Policy & Access Overview' })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Classroom sections' });
-  await nav.getByRole('link', { name: /Membership Audit/i }).click();
-  await expect(page.getByRole('list', { name: 'Classroom members' })).toContainText('student1');
+  await nav.getByRole('link', { name: 'Members Audit', exact: true }).click();
+  await expect(page.getByText('Read-only Enrollment Audit', { exact: true })).toBeVisible();
+  const records = page.getByRole('region', { name: 'Enrollment records table' }).getByRole('table');
+  const student = records.getByRole('row').filter({ has: page.getByRole('link', { name: 'student1', exact: true }) });
+  await expect(student.getByRole('link', { name: 'student1', exact: true })).toHaveAttribute('href', '/u/student1');
+  await expect(student.getByRole('cell', { name: 'student1@example.test', exact: true })).toBeVisible();
+  await expect(student.getByRole('cell', { name: 'ACTIVE', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Remove student|Direct Add|Send Invitation/i })).toHaveCount(0);
-  await page.getByRole('button', { name: /Settings/i }).click();
-  const security = page.getByRole('dialog', { name: 'Security & Access Settings' });
-  await expect(security).toBeVisible();
-  await expect(security.getByText("Enrollment settings are managed by the classroom's teacher.")).toBeVisible();
-  await expect(security.getByRole('heading', { name: 'Security & Join Configuration' })).toBeVisible();
-  await expect(security.locator('.class-access-form')).toHaveCount(0);
-  await expect(security.getByRole('button', { name: 'Regenerate', exact: true })).toHaveCount(0);
+  await expect(records.getByRole('button')).toHaveCount(0);
+  await page.goto(`${base}/admin/classrooms/class-parity?tab=settings`);
+  await expect(page).toHaveURL(`${base}/admin/classrooms/class-parity`);
+  await expect(page.getByRole('heading', { name: 'Classroom Policy & Access Overview' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Security & Access Settings' })).toHaveCount(0);
+  await expect(page.locator('.class-access-form')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'Enrollment Mode', exact: true })).toHaveCount(0);
   expect(calls.filter(call => !call.startsWith('GET'))).toHaveLength(0);
 });
 

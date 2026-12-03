@@ -10,7 +10,7 @@ import { classroomHref, normalizeClassroomSearch, resolveClassroomSection } from
  * 2. Authenticated user's role (user.role from AuthContext)
  * 3. Default fallback: 'teacher'
  */
-export const ClassroomRouterPage: React.FC = () => {
+export const ClassroomRouterPage: React.FC<{ section?: 'gradebook' }> = ({ section: routeSection }) => {
   const { id, announcementId } = useParams<{ id?: string; announcementId?: string }>();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
@@ -28,6 +28,15 @@ export const ClassroomRouterPage: React.FC = () => {
     nextParams.set('announcementId', announcementId);
   }
   const pathname = `/${effectiveRole.toLowerCase()}/classrooms`;
+  if (id && routeSection === 'gradebook') {
+    const query = nextParams.toString();
+    const baseGradebook =
+      effectiveRole === 'ADMIN'
+        ? `${pathname}/${encodeURIComponent(id)}`
+        : `${pathname}/${encodeURIComponent(id)}/gradebook`;
+    return <Navigate to={`${baseGradebook}${query ? `?${query}` : ''}`} replace />;
+  }
+
   const section = resolveClassroomSection({ pathname, search: nextParams, role: effectiveRole });
   const params = normalizeClassroomSearch({ pathname, search: nextParams, role: effectiveRole, section });
   const query = params.toString();

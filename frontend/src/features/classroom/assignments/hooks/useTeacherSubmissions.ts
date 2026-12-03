@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { gradebookKeys } from '@/features/classroom/gradebook/api/gradebookKeys';
 import { assignmentApi } from '../api/assignmentApi';
 import { assignmentKeys } from '../api/assignmentKeys';
 import type {
@@ -36,6 +37,7 @@ export function useGradeEssay(classId: string, assignmentId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: assignmentKeys.submissions(classId, assignmentId) });
       queryClient.invalidateQueries({ queryKey: assignmentKeys.evaluations(classId, assignmentId, '') });
+      queryClient.invalidateQueries({ queryKey: gradebookKeys.classroom(classId) });
     },
   });
 }
@@ -48,6 +50,7 @@ export function useOverrideGrade(classId: string, assignmentId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: assignmentKeys.submissions(classId, assignmentId) });
       queryClient.invalidateQueries({ queryKey: assignmentKeys.evaluations(classId, assignmentId, '') });
+      queryClient.invalidateQueries({ queryKey: gradebookKeys.classroom(classId) });
     },
   });
 }
@@ -60,6 +63,7 @@ export function useRejudgeAssignment(classId: string, assignmentId: string) {
       queryClient.invalidateQueries({ queryKey: assignmentKeys.submissions(classId, assignmentId) });
       queryClient.invalidateQueries({ queryKey: assignmentKeys.evaluations(classId, assignmentId, '') });
       queryClient.invalidateQueries({ queryKey: assignmentKeys.detail(classId, assignmentId) });
+      queryClient.invalidateQueries({ queryKey: gradebookKeys.classroom(classId) });
     },
   });
 }
