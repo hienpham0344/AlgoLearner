@@ -79,21 +79,27 @@ export function Select({
   }
 
   useLayoutEffect(() => {
-    if (!open || !button.current) return;
-    const rect = button.current.getBoundingClientRect();
-    const below = window.innerHeight - rect.bottom - 12;
-    const above = rect.top - 12;
-    const height = Math.min(280, Math.max(below, above));
-    const upward = below < Math.min(280, options.length * 44 + 12) && above > below;
-    const menuWidth = Math.min(Math.max(rect.width, 180), window.innerWidth - 16);
-    const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
-    setPosition({
-      left: clampedLeft,
-      width: menuWidth,
-      ...(upward ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
-      maxHeight: height,
-    });
-  }, [open, options.length]);
+    if (!open) return;
+    function updatePosition() {
+      if (!button.current) return;
+      const rect = button.current.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom - 12;
+      const above = rect.top - 12;
+      const height = Math.min(280, Math.max(below, above));
+      const upward = below < Math.min(280, options.length * 44 + 12) && above > below;
+      const menuWidth = Math.min(Math.max(rect.width, 180), window.innerWidth - 16);
+      const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+      setPosition({
+        left: clampedLeft,
+        width: menuWidth,
+        ...(upward ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
+        maxHeight: height,
+      });
+    }
+    updatePosition();
+    document.addEventListener('scroll', updatePosition, true);
+    return () => document.removeEventListener('scroll', updatePosition, true);
+  }, [button, open, options.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -103,11 +109,9 @@ export function Select({
       setOpen(false);
     }
     document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('scroll', dismiss, true);
     window.addEventListener('resize', dismiss);
     return () => {
       document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('scroll', dismiss, true);
       window.removeEventListener('resize', dismiss);
     };
   }, [open]);
