@@ -91,9 +91,16 @@ public class ProblemReviewController {
     }
 
     @GetMapping
-    @Operation(summary = "Admin reads pending contribution review queue")
-    public PageResponse<ProblemService.Summary> queue(Authentication auth, @PageableDefault(size = 20) Pageable page) {
-        return service.contributions(UUID.fromString(auth.getName()), true, page);
+    @Operation(summary = "Admin reads problem review queue or full problem moderation catalog")
+    public PageResponse<ProblemService.AdminSummary> queue(
+            Authentication auth,
+            @RequestParam(defaultValue = "PENDING_REVIEW") ProblemDtos.AdminProblemScope scope,
+            @RequestParam(required = false) ProblemDtos.PublicationStatus status,
+            @RequestParam(required = false) ProblemDtos.ReviewStatus reviewStatus,
+            @RequestParam(required = false) String q,
+            @PageableDefault(size = 20) Pageable page) {
+        return service.adminProblems(
+                UUID.fromString(auth.getName()), scope, status, reviewStatus, q, page);
     }
 
     @GetMapping("/{id}")

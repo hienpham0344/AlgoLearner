@@ -72,3 +72,60 @@ test('select commits clicks and keyboard choices, dismisses safely, and respects
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   }
 });
+
+test('select stays open and follows its trigger through document and container scrolls', async () => {
+  const dom = new JSDOM('<div id="scroller"><div id="root"></div></div>', { pretendToBeVisual: true });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.Node = dom.window.Node;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  Object.defineProperty(dom.window, 'innerHeight', { value: 720 });
+  const root = createRoot(document.getElementById('root'));
+  const changes = [];
+  try {
+    await act(() => root.render(React.createElement(Select, {
+      value: 'AUTO', onValueChange: value => changes.push(value),
+    }, [
+      React.createElement('option', { key: 'AUTO', value: 'AUTO' }, 'Username or email'),
+      React.createElement('option', { key: 'EMAIL', value: 'EMAIL' }, 'Email'),
+    ])));
+    const button = document.querySelector('[role="combobox"]');
+    let rect = { left: 60, top: 200, bottom: 242, width: 200 };
+    button.getBoundingClientRect = () => rect;
+    await act(() => button.click());
+    const menu = document.querySelector('[role="listbox"]');
+    assert.equal(menu.style.left, '60px');
+    assert.equal(menu.style.top, '248px');
+
+    rect = { left: 50, top: 120, bottom: 162, width: 220 };
+    await act(() => document.dispatchEvent(new dom.window.Event('scroll')));
+    assert.equal(button.getAttribute('aria-expanded'), 'true');
+    assert.equal(document.querySelector('[role="listbox"]'), menu);
+    assert.equal(menu.style.left, '50px');
+    assert.equal(menu.style.top, '168px');
+    assert.equal(menu.style.width, '220px');
+
+    rect = { left: 50, top: 640, bottom: 682, width: 220 };
+    await act(() => document.getElementById('scroller').dispatchEvent(new dom.window.Event('scroll')));
+    assert.equal(button.getAttribute('aria-expanded'), 'true');
+    assert.equal(menu.style.top, '');
+    assert.equal(menu.style.bottom, '86px');
+    await act(() => menu.querySelectorAll('[role="option"]')[1].click());
+    assert.deepEqual(changes, ['EMAIL']);
+    assert.equal(document.querySelector('[role="listbox"]'), null);
+
+    await act(() => button.click());
+    await act(() => document.body.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true })));
+    assert.equal(button.getAttribute('aria-expanded'), 'false');
+    assert.equal(document.querySelector('[role="listbox"]'), null);
+    assert.deepEqual(changes, ['EMAIL']);
+  } finally {
+    await act(() => root.unmount());
+    dom.window.close();
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.Node;
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  }
+});

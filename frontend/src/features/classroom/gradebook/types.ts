@@ -105,3 +105,131 @@ export interface GradeItemOption extends GradeItemReference {
   graded: boolean;
   status: string;
 }
+
+// --- Module 4.10 Student View, Visibility, Publication, History & Grade Override (#97) ---
+
+export interface StudentGradeItem {
+  sourceType: GradeSourceType;
+  sourceId: string;
+  title: string;
+  earnedPoints: number | null;
+  possiblePoints: number | null;
+}
+
+export type OverallStatus = 'UPDATING' | null;
+
+export interface MyGradebookResponse {
+  items: StudentGradeItem[];
+  overall: OverallGrade | null;
+  overallStatus?: OverallStatus;
+}
+
+export interface VisibilityRequest {
+  showOverall: boolean;
+  expectedVersion: number;
+}
+
+export interface VisibilityView {
+  showOverall: boolean;
+  version: number;
+}
+
+export type PublicationScope = 'STUDENT' | 'CLASS';
+
+export interface GradePublicationRequest {
+  scope: PublicationScope;
+  studentId?: string | null;
+  expectedVersion: number;
+}
+
+export interface GradePublicationResponse {
+  publicationId: string;
+  schemeRevisionId: string;
+  version: number;
+  publishedCount: number;
+  ineligibleCount: number;
+  publishedAt: string;
+}
+
+export type GradebookHistoryAction =
+  | 'SCHEME_APPLIED'
+  | 'SCHEME_RECALCULATED'
+  | 'SOURCE_RECALCULATED'
+  | string;
+
+export interface GradebookHistoryEntry {
+  id: number;
+  studentId: string | null;
+  actorId: string | null;
+  schemeRevisionId: string;
+  action: GradebookHistoryAction;
+  reason: string | null;
+  previousValue: unknown;
+  currentValue: unknown;
+  occurredAt: string;
+}
+
+export interface AssignmentEvaluationRecord {
+  id: string;
+  kind: 'AUTO' | 'MANUAL' | 'OVERRIDE' | 'REJUDGE' | string;
+  autoScore: number | null;
+  manualScore: number | null;
+  overriddenScore: number | null;
+  finalScore: number | null;
+  complete: boolean;
+  reason: string | null;
+  parts: string | null;
+  actorId?: string | null;
+  createdAt?: string | null;
+}
+
+export interface AssignmentAttemptChoice {
+  attemptId: string;
+  attemptNumber?: number;
+  submittedAt: string | null;
+  late?: boolean;
+  status: string;
+  finalScore?: number | null;
+  overriddenScore?: number | null;
+}
+
+export type UnifiedOverrideTarget =
+  | {
+      sourceType: 'ASSIGNMENT';
+      classId: string;
+      sourceId: string;
+      title: string;
+      studentId: string;
+      studentName: string;
+      attemptId: string | null;
+      attempts?: AssignmentAttemptChoice[];
+      currentEarned: number | null;
+      possiblePoints: number | null;
+      published?: boolean;
+      rejudgePending?: boolean;
+    }
+  | {
+      sourceType: 'QUIZ';
+      classId: string;
+      sourceId: string;
+      title: string;
+      studentId: string;
+      studentName: string;
+      attemptId?: string | null;
+      hasSubmittedAttempt: boolean;
+      currentEarned: number | null;
+      possiblePoints: number | null;
+      published?: boolean;
+    };
+
+export interface OverrideAuditEntry {
+  id: string;
+  kind: string;
+  actorId: string | null;
+  previousScore: number | null;
+  newScore: number | null;
+  scaleUnit: 'pts' | '%';
+  reason: string | null;
+  createdAt: string | null;
+  complete?: boolean;
+}

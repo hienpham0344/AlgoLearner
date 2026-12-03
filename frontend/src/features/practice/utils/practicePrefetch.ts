@@ -3,23 +3,17 @@ import { practiceApi, practiceKeys, publicPracticeApi } from '../api/practiceApi
 import type { PracticeScope } from '../types';
 
 let workspaceChunkPromise: Promise<unknown> | null = null;
-let editorChunkPromise: Promise<unknown> | null = null;
 
-/** Preload the PracticeWorkspacePage route chunk and lazy Monaco editor chunk once. */
+/** Preload the workspace route. The editor loads separately when its panel renders. */
 export function preloadPracticeWorkspace(): void {
   if (!workspaceChunkPromise) {
     workspaceChunkPromise = import('../pages/PracticeWorkspacePage').catch(() => {
       workspaceChunkPromise = null;
     });
   }
-  if (!editorChunkPromise) {
-    editorChunkPromise = import('../components/editor/CodeEditorSurface').catch(() => {
-      editorChunkPromise = null;
-    });
-  }
 }
 
-/** Prefetch problem detail and page 0 submission history alongside route & Monaco chunks. */
+/** Prefetch problem detail and page 0 submission history alongside the route. */
 export function prefetchProblemWorkspace(
   queryClient: QueryClient,
   scope: PracticeScope,

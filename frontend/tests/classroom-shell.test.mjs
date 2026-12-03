@@ -4,11 +4,11 @@ import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
 import React from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 
 const require = createRequire(import.meta.url);
+const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
 const { act } = require('react');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,7 +25,7 @@ const compiled = await build({
     build.onResolve({ filter: /ClassroomSourceContext(?:\.tsx?)?$/ }, () => ({ path: 'source', namespace: 'fixture' }));
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => args.path === 'source' ? ({ loader: 'tsx', contents: `export function ClassroomSourceProvider({children}) { return children; } export function useClassroomSource(){ const {useLocation}=require('react-router-dom'); const loc=useLocation(); const isPreview=loc.search.includes('preview=student'); return { effectiveRole: isPreview ? 'STUDENT' : loc.pathname.startsWith('/student/') ? 'STUDENT' : loc.pathname.startsWith('/admin/') ? 'ADMIN' : 'TEACHER', isPreview }; }` }) : null);
     build.onResolve({ filter: /useClassroomShellData(?:\.tsx?)?$/ }, () => ({ path: 'data', namespace: 'fixture' }));
-    build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => args.path === 'data' ? ({ loader: 'tsx', contents: `export function useClassroomShellData(){ return { classroom:{id:'c1',name:'Algorithms',description:'Course',classCode:'SECRET',codeLocked:false,ownerId:'teacher',members:[]}, counts:{members:{status:'loading'},pendingRequests:{status:'loading'},lessons:{status:'loading'},assignments:{status:'unavailable'},quizzes:{status:'ready',value:0}}, persona:{id:'teacher',fullName:'Teacher'}, canManage:true, canAccess:true, isLoading:false, error:'', retry(){} }; }` }) : null);
+    build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => args.path === 'data' ? ({ loader: 'tsx', contents: `export function useClassroomShellData({role,classId}){ return { role,classId,classroom:{id:'c1',name:'Algorithms',description:'Course',classCode:'SECRET',status:'ACTIVE',codeLocked:false,joiningOpen:true,joinMode:'REQUIRE_APPROVAL',ownerId:'teacher',ownerName:'Teacher',ownerEmail:'teacher@example.test',members:[]}, counts:{members:role==='ADMIN'?{status:'ready',value:3}:{status:'loading'},pendingRequests:{status:'loading'},lessons:{status:'loading'},assignments:{status:'unavailable'},quizzes:{status:'ready',value:0}}, persona:{id:'teacher',fullName:'Teacher'}, canManage:true, canAccess:true, isLoading:false, error:'', retry(){} }; }` }) : null);
     build.onResolve({ filter: /classroomPrefetch(?:\.ts)?$/ }, () => ({ path: 'prefetch', namespace: 'fixture' }));
     build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => args.path === 'prefetch' ? ({ loader: 'ts', contents: `export function prefetchClassroomSection() {}` }) : null);
   } }],
@@ -230,4 +230,22 @@ test('ClassroomNavigation renders Practice tab for Teacher, Student, and Teacher
     link => link.textContent?.trim() === 'Practice',
   );
   assert.equal(adminPractice, undefined);
+});
+
+test('Admin primary shell uses the dark governance hero header and four audit navigation tabs', () => {
+  const doc = render('ADMIN', 'primary', '/admin/classrooms/c1?tab=inspect');
+  const header = doc.querySelector('.admin-page header.classroom-summary-card');
+  assert.ok(header);
+  assert.equal(header.querySelector('h1')?.textContent, 'Algorithms');
+  assert.equal(header.querySelector('nav a')?.getAttribute('href'), '/admin/classrooms');
+  assert.match(header.textContent, /ACTIVE/);
+  assert.ok(header.querySelector('button[aria-label="Copy class code"]'));
+  assert.match(header.textContent, /Instructor.*teacher@example\.test/);
+  assert.match(header.textContent, /3 students enrolled/);
+  assert.match(header.textContent, /Approval Required/);
+  const tabs = [...doc.querySelectorAll('nav[aria-label="Classroom sections"] a')];
+  assert.deepEqual(tabs.map(link => link.querySelector('span')?.textContent), [
+    'Overview & Policy', 'Members Audit', 'Inspect & Judge Ops', 'Class Analytics',
+  ]);
+  assert.equal(tabs[2].getAttribute('aria-current'), 'page');
 });

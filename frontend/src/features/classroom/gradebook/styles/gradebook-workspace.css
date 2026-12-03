@@ -887,7 +887,7 @@
   .gb-toolbar-tools { justify-content: space-between; width: 100%; }
   .gb-item-search { flex: 1 1 110px; width: auto; }
   .gb-toolbar-tools > .gb-popover-trigger { flex: 0 0 auto; }
-  .classroom-workspace .gb-columns-trigger { display: none !important; }
+  .classroom-workspace .gb-toolbar-tools .gb-columns-trigger { display: none !important; }
   .gb-desktop-view { display: none; }
   .gb-desktop-view[data-view='matrix'] { display: block; min-width: 0; }
   .gb-matrix-intro { align-items: flex-start; flex-direction: column; padding: 12px 14px; }

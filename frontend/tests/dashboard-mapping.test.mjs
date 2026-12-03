@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  resolveAdminActivityHref,
+  resolveAdminAuditEventHref,
+} from '../src/features/dashboard/adminDashboardNavigation.ts';
 import { mapStudentDashboard } from '../src/features/dashboard/mapStudentDashboard.ts';
 
 test('student dashboard maps only account-scoped API items and preserves UTC deadlines', () => {
@@ -32,4 +36,60 @@ test('empty API previews stay empty and zero practice values stay zero', () => {
   assert.deepEqual(result.notifications, []);
   assert.equal(result.practice.totalSolved, 0);
   assert.equal(result.practice.currentStreak, 0);
+});
+
+test('admin activity rows route demo items and normalized source modules', () => {
+  const cases = [
+    [{ sourceModule: 'classroom', action: 'CLASS_CREATED' }, '/admin/classrooms'],
+    [{ sourceModule: 'catalog', action: 'PROBLEM_PUBLISHED' }, '/admin/submissions?tab=problems'],
+    [{ sourceModule: 'evaluation', action: 'BATCH_GRADED' }, '/admin/system-logs'],
+    [{ sourceModule: '  cLaSsRoOmS  ' }, '/admin/classrooms'],
+    [{ sourceModule: 'problem_report', action: 'PROBLEM_UPDATED' }, '/admin/submissions?tab=reports'],
+    [{ sourceModule: 'analytics' }, '/admin/reports'],
+    [{ sourceModule: 'problems' }, '/admin/submissions?tab=problems'],
+    [{ sourceModule: 'courses' }, '/admin/submissions?tab=courses'],
+    [{ sourceModule: 'moderation' }, '/admin/submissions?tab=courses'],
+    [{ sourceModule: 'auth' }, '/admin/accounts'],
+    [{ sourceModule: 'sandbox' }, '/admin/settings'],
+    [{ sourceModule: 'system', action: 'SYSTEM_CONFIGURATION_UPDATED' }, '/admin/settings'],
+    [{ sourceModule: 'submissions' }, '/admin/system-logs'],
+  ];
+
+  for (const [item, href] of cases) {
+    assert.equal(resolveAdminActivityHref(item), href, JSON.stringify(item));
+  }
+});
+
+test('admin activity and audit rows route known actions with specific matches first', () => {
+  const cases = [
+    ['ACCOUNT_LOCKED', '/admin/accounts'],
+    ['SYSTEM_CONFIGURATION_UPDATED', '/admin/settings'],
+    ['ADMIN_LOCK', '/admin/accounts'],
+    ['COURSE_APPROVED', '/admin/submissions?tab=courses'],
+    ['PROBLEM_REPORT_RESOLVED', '/admin/submissions?tab=reports'],
+    ['CONTENT_REPORT_DISMISSED', '/admin/submissions?tab=reports'],
+    ['  report_reviewed  ', '/admin/submissions?tab=reports'],
+    ['EXPORT_GENERATED', '/admin/reports'],
+    ['REJUDGE_TRIGGERED', '/admin/system-logs'],
+    ['POLICY_UPDATED', '/admin/settings'],
+    ['AUTH_LOCKOUT_POLICY_UPDATED', '/admin/settings'],
+    ['TRANSFER_CLASS_OWNERSHIP', '/admin/classrooms'],
+  ];
+
+  for (const [action, href] of cases) {
+    assert.equal(resolveAdminActivityHref({ action }), href, action);
+    assert.equal(resolveAdminAuditEventHref({ action }), href, action);
+  }
+});
+
+test('admin rows use ledger fallbacks for unknown or empty events', () => {
+  const action = '  Custom Event & Review  ';
+
+  assert.equal(resolveAdminActivityHref({ sourceModule: 'unknown', action }), '/admin/system-logs');
+  assert.equal(resolveAdminActivityHref({ sourceModule: null, action: '  ' }), '/admin/system-logs');
+  assert.equal(resolveAdminActivityHref({}), '/admin/system-logs');
+  assert.equal(resolveAdminAuditEventHref({ action }), '/admin/security-audit?action=Custom%20Event%20%26%20Review');
+  assert.equal(resolveAdminAuditEventHref({ action: '  ' }), '/admin/security-audit');
+  assert.equal(resolveAdminAuditEventHref({ action: null }), '/admin/security-audit');
+  assert.equal(resolveAdminAuditEventHref({}), '/admin/security-audit');
 });

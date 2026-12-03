@@ -45,7 +45,7 @@
 /* Sidebar */
 .dashboard-sidebar {
   position: sticky;
-  top: 0;
+  top: var(--alg-banner-h, 0px);
   height: calc(100svh - var(--alg-banner-h, 0px));
   display: flex;
   flex-direction: column;

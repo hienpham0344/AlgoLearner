@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Edit3, X } from 'lucide-react';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import { assignmentApi } from '@/features/classroom/assignments/api/assignmentApi';
 import { quizApi } from '@/features/classroom/quizzes/api/quizApi';
@@ -17,7 +17,13 @@ import {
   splitFormattedGrade,
   type GradebookSelection,
 } from '../workspaceModel';
-import type { GradeItemOption, GradeScheme, TeacherGradeCell } from '../types';
+import type {
+  AssignmentAttemptChoice,
+  GradeItemOption,
+  GradeScheme,
+  TeacherGradeCell,
+  UnifiedOverrideTarget,
+} from '../types';
 import { useGradebookDialog } from './useGradebookDialog';
 
 interface InspectorProps {
@@ -25,6 +31,9 @@ interface InspectorProps {
   selection: GradebookSelection;
   options: GradeItemOption[];
   scheme: GradeScheme | null;
+  isArchived?: boolean;
+  overrideOpen?: boolean;
+  onOverride?: (target: UnifiedOverrideTarget) => void;
   onClose: () => void;
   onSelect: (selection: GradebookSelection) => void;
 }
@@ -231,9 +240,11 @@ function SubmissionRecordContent({
   student,
   item,
   cell,
+  isArchived = false,
   fromStudentRecord,
   closeRef,
   backRef,
+  onOverride,
   onRequestClose,
   onBackToStudent,
   onOpenStudent,
@@ -242,9 +253,11 @@ function SubmissionRecordContent({
   student: GradebookSelection['student'];
   item: GradeItemOption;
   cell: TeacherGradeCell | null;
+  isArchived?: boolean;
   fromStudentRecord: boolean;
   closeRef: React.RefObject<HTMLButtonElement | null>;
   backRef: React.RefObject<HTMLButtonElement | null>;
+  onOverride?: (target: UnifiedOverrideTarget) => void;
   onRequestClose: () => void;
   onBackToStudent: () => void;
   onOpenStudent: () => void;
@@ -348,6 +361,74 @@ function SubmissionRecordContent({
               {attemptCount} {attemptCount === 1 ? 'attempt' : 'attempts'}
             </span>
           </div>
+          {onOverride && !isArchived && (
+            <div className="gb-inspector-override-bar">
+              <button
+                type="button"
+                className="gb-inspector-override-btn"
+                aria-label={`Override ${item.title} grade for ${student.username}`}
+                onClick={() => {
+                  if (item.sourceType === 'QUIZ') {
+                    const hasSubmitted =
+                      attemptCount > 0 ||
+                      (cell?.status !== undefined &&
+                        cell.status !== 'NOT_SUBMITTED' &&
+                        cell.earnedPoints !== null);
+                    const currentPct =
+                      cell?.earnedPoints !== null && cell?.earnedPoints !== undefined
+                        ? cell.possiblePoints && cell.possiblePoints > 0
+                          ? Number(((cell.earnedPoints / cell.possiblePoints) * 100).toFixed(2))
+                          : cell.earnedPoints
+                        : null;
+                    onOverride({
+                      sourceType: 'QUIZ',
+                      classId,
+                      sourceId: item.sourceId,
+                      title: item.title,
+                      studentId: student.studentId,
+                      studentName: student.username,
+                      attemptId: cell?.provenance?.attemptId ?? null,
+                      hasSubmittedAttempt: hasSubmitted,
+                      currentEarned: currentPct,
+                      possiblePoints: 100,
+                      published: cell?.published,
+                    });
+                    return;
+                  }
+                  const attemptItems = submissions.data?.items ?? [];
+                  const total = submissions.data?.pagination.totalElements ?? attemptItems.length;
+                  const attemptChoices: AssignmentAttemptChoice[] = attemptItems.map((att, idx) => ({
+                    attemptId: att.attemptId,
+                    attemptNumber: total - page * 20 - idx,
+                    submittedAt: att.submittedAt,
+                    late: att.late,
+                    status: att.status,
+                    finalScore: null,
+                    overriddenScore: null,
+                  }));
+                  const primaryAttemptId =
+                    cell?.provenance?.attemptId ?? attemptItems[0]?.attemptId ?? null;
+                  onOverride({
+                    sourceType: 'ASSIGNMENT',
+                    classId,
+                    sourceId: item.sourceId,
+                    title: item.title,
+                    studentId: student.studentId,
+                    studentName: student.username,
+                    attemptId: primaryAttemptId,
+                    attempts: attemptChoices,
+                    currentEarned: cell?.earnedPoints ?? null,
+                    possiblePoints: cell?.possiblePoints ?? null,
+                    published: cell?.published,
+                    rejudgePending: cell?.rejudgePending,
+                  });
+                }}
+              >
+                <Edit3 size={13} aria-hidden="true" />
+                <span>Override score</span>
+              </button>
+            </div>
+          )}
         </section>
 
         {cell?.rejudgePending && (
@@ -488,7 +569,17 @@ function SubmissionRecordContent({
   );
 }
 
-export function GradebookInspector({ classId, selection, options, scheme, onClose, onSelect }: InspectorProps) {
+export function GradebookInspector({
+  classId,
+  selection,
+  options,
+  scheme,
+  isArchived = false,
+  overrideOpen = false,
+  onOverride,
+  onClose,
+  onSelect,
+}: InspectorProps) {
   const [closing, setClosing] = useState(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -518,7 +609,7 @@ export function GradebookInspector({ classId, selection, options, scheme, onClos
     };
   }, []);
 
-  const { panelRef, closeRef } = useGradebookDialog(requestClose);
+  const { panelRef, closeRef } = useGradebookDialog(requestClose, true, !overrideOpen);
   const backRef = useRef<HTMLButtonElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const assessmentRowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -651,9 +742,11 @@ export function GradebookInspector({ classId, selection, options, scheme, onClos
               student={selection.student}
               item={selection.item}
               cell={selection.cell}
+              isArchived={isArchived}
               fromStudentRecord={selection.origin === 'student'}
               closeRef={closeRef}
               backRef={backRef}
+              onOverride={onOverride}
               onRequestClose={requestClose}
               onBackToStudent={handleBackToStudent}
               onOpenStudent={handleOpenStudent}

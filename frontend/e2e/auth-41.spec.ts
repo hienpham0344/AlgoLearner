@@ -147,7 +147,8 @@ test('4.1 reset password sends the verified grant and confirmed password', async
   await page.getByLabel('Username or email').fill(user.email);
   await page.getByRole('button', { name: 'Send reset code' }).click();
   await expect(page.getByLabel('Identify account by')).toBeVisible();
-  await page.getByLabel('Identify account by').selectOption('EMAIL');
+  await page.getByLabel('Identify account by').click();
+  await page.getByRole('option', { name: 'Email', exact: true }).click();
   await page.getByRole('button', { name: 'Send reset code' }).click();
   await expect(page).toHaveURL(/\/verify-otp\?/);
   for (const [index, digit] of [...'123456'].entries()) await page.getByLabel(`Digit ${index + 1}`).fill(digit);
@@ -161,6 +162,7 @@ test('4.1 reset password sends the verified grant and confirmed password', async
 });
 
 test('4.1 login hides identity selector by default and reveals it on AMBIGUOUS_IDENTITY', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
   await installBackendFixture(page);
   let loginCalls = 0;
   await page.route('**/api/v1/auth/login', route => {
@@ -179,8 +181,16 @@ test('4.1 login hides identity selector by default and reveals it on AMBIGUOUS_I
   await page.getByLabel('Username or email').fill(user.email);
   await page.getByLabel('Password', { exact: true }).fill('ExamplePass123!');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByLabel('Identify account by')).toBeVisible();
-  await page.getByLabel('Identify account by').selectOption('EMAIL');
+  const identityType = page.getByLabel('Identify account by');
+  await expect(identityType).toBeVisible();
+  await identityType.click();
+  await expect(identityType).toHaveAttribute('aria-expanded', 'true');
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  expect(scrollBefore).toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollBy(0, -40));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(scrollBefore);
+  await expect(identityType).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('option', { name: 'Email', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'You’re all set.' })).toBeVisible();
 });

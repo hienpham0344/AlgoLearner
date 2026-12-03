@@ -41,7 +41,6 @@ import {
   getSourceFilename,
   validateCustomInputBytes,
 } from '../utils/practiceFormatters';
-import { preloadPracticeWorkspace } from '../utils/practicePrefetch';
 import {
   clearPracticeDraft,
   DEFAULT_STARTER_CODE,
@@ -189,10 +188,6 @@ export const PracticeWorkspacePage: React.FC = () => {
   const requestVersionRef = useRef(0);
   const inFlightRef = useRef(false);
   const loadedDraftIdentityRef = useRef('');
-
-  useEffect(() => {
-    preloadPracticeWorkspace();
-  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 959px)');

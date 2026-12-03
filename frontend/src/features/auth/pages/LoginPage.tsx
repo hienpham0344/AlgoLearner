@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import { CircleCheck } from 'lucide-react';
+import { Select } from '@/components/ui/Select';
 import { useAuth } from '@/hooks/useAuth';
 import type { ApiErrorResponse } from '@/types/api';
 import { AuthField, AuthSubmit } from '../components/AuthControls';
@@ -122,9 +123,9 @@ export const LoginPage = () => {
       <AuthField id="login-username" label="Username or email" autoComplete="username" placeholder="Enter your username or email" value={usernameOrEmail} onChange={event => { setUsernameOrEmail(event.target.value); setIdentityType('AUTO'); setShowIdentityType(false); setFieldError(current => ({ ...current, identity: undefined })); setNotice(null); }} required disabled={isLoading} message={fieldError.identity} />
       {showIdentityType && <>
         <label htmlFor="identity-type">Identify account by</label>
-        <select id="identity-type" className="auth-input" value={identityType} onChange={event => setIdentityType(event.target.value as IdentityType)} disabled={isLoading}>
+        <Select id="identity-type" value={identityType} onValueChange={value => setIdentityType(value as IdentityType)} disabled={isLoading}>
           <option value="AUTO">Username or email</option><option value="EMAIL">Email</option><option value="USERNAME">Username</option>
-        </select>
+        </Select>
       </>}
       <AuthField id="login-password" label="Password" type="password" autoComplete="current-password" placeholder="Enter your password" value={password} onChange={event => { setPassword(event.target.value); setFieldError(current => ({ ...current, password: undefined })); setNotice(current => current?.tone === 'locked' ? current : null); }} required disabled={isLoading} message={fieldError.password} labelAction={<Link className="auth-text-link" to="/forgot-password">Forgot password?</Link>} />
       <div className="auth-consents"><label htmlFor="login-remember"><input id="login-remember" type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} disabled={isLoading} /><span>Remember me for 30 days</span></label></div>

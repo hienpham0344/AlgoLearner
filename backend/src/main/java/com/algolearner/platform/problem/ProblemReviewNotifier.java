@@ -29,7 +29,11 @@ public class ProblemReviewNotifier {
                 """, Map.of("id", problemId));
         boolean approved = "APPROVED".equals(outcome);
         var type = NotificationType.PUBLIC_PROBLEM_REVIEW;
-        String title = approved ? "Bài toán đóng góp đã được phê duyệt" : "Bài toán đóng góp bị từ chối";
+        String title = switch (outcome) {
+            case "APPROVED" -> "Bài toán đóng góp đã được phê duyệt";
+            case "CHANGES_REQUESTED" -> "Bài toán đóng góp cần chỉnh sửa";
+            default -> "Bài toán đóng góp bị từ chối";
+        };
         String message = "\"" + row.get("title") + "\"" + (approved || reason == null || reason.isBlank() ? "" : ": " + reason.strip());
         notifications.publish(new NotificationCommand(type, NotificationTargetType.PUBLIC_PROBLEM, problemId, null,
                 title, message, "/teacher/problems/" + problemId,

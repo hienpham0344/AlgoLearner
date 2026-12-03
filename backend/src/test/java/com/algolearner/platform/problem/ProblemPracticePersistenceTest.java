@@ -23,7 +23,7 @@ class ProblemPracticePersistenceTest {
         jdbc.getJdbcTemplate().execute("CREATE SCHEMA "+schema);
         try {
             var properties=new Properties();properties.setProperty("currentSchema",schema);ds.setConnectionProperties(properties);
-            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_account(id UUID PRIMARY KEY,role VARCHAR(20),status VARCHAR(20))");
+            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_account(id UUID PRIMARY KEY,username VARCHAR(50) NOT NULL UNIQUE,role VARCHAR(20),status VARCHAR(20))");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_classroom(id UUID PRIMARY KEY,owner_id UUID,status VARCHAR(20))");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_classroom_membership(classroom_id UUID,student_id UUID,status VARCHAR(20))");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_assignment_code_job(job_id UUID)");
@@ -37,7 +37,12 @@ class ProblemPracticePersistenceTest {
             migration(jdbc,"V202611280002__public_practice_security.sql");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_public_course_unit(content_blocks JSONB)");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_judge_problem(context_type TEXT,context_id UUID)");
-            UUID teacher=account(jdbc,"TEACHER"),otherTeacher=account(jdbc,"TEACHER"),student=account(jdbc,"STUDENT"),otherStudent=account(jdbc,"STUDENT"),admin=account(jdbc,"ADMIN"),classroom=UUID.randomUUID();
+            UUID teacher = account(jdbc, "TEACHER", "teacher_one");
+            UUID otherTeacher = account(jdbc, "TEACHER", "teacher_two");
+            UUID student = account(jdbc, "STUDENT", "student_one");
+            UUID otherStudent = account(jdbc, "STUDENT", "student_two");
+            UUID admin = account(jdbc, "ADMIN", "admin_one");
+            UUID classroom = UUID.randomUUID();
             jdbc.update("INSERT INTO tbl_classroom VALUES(:id,:owner,'ACTIVE')",Map.of("id",classroom,"owner",teacher));
             jdbc.update("INSERT INTO tbl_classroom_membership VALUES(:class,:student,'ACTIVE')",Map.of("class",classroom,"student",student));
             var tx=new TransactionTemplate(new DataSourceTransactionManager(ds));var json=new ObjectMapper();
@@ -121,7 +126,9 @@ class ProblemPracticePersistenceTest {
             }
             assertThatThrownBy(() -> tx.execute(s -> catalog.report(student,id,new ProblemDtos.ReportRequest(ProblemDtos.ReportReason.OTHER,"Overflow"))))
                     .isInstanceOf(com.algolearner.platform.common.exception.AppException.class);
-            assertThat(catalog.reports(admin,page).getData().getItems().getFirst().status()).isEqualTo(ProblemDtos.ReportStatus.RESOLVED);
+            var listedReport = catalog.reports(admin,page).getData().getItems().getFirst();
+            assertThat(listedReport.status()).isEqualTo(ProblemDtos.ReportStatus.RESOLVED);
+            assertThat(listedReport.reporterUsername()).isEqualTo("student_one");
             assertThatThrownBy(() -> catalog.reports(student,page)).isInstanceOf(RuntimeException.class);
             tx.executeWithoutResult(s -> problem.publication(admin,id,ProblemDtos.Publication.UNPUBLISHED));
             assertThat(problem.detail(student,id).status()).isEqualTo("UNPUBLISHED");
@@ -164,7 +171,12 @@ class ProblemPracticePersistenceTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tbl_audit_log",Map.of(),Long.class)).isGreaterThanOrEqualTo(8);
         } finally {ds.setConnectionProperties(new Properties());jdbc.getJdbcTemplate().execute("DROP SCHEMA "+schema+" CASCADE");}
     }
-    private UUID account(NamedParameterJdbcTemplate jdbc,String role){UUID id=UUID.randomUUID();jdbc.update("INSERT INTO tbl_account VALUES(:id,:role,'ACTIVE')",Map.of("id",id,"role",role));return id;}
+    private UUID account(NamedParameterJdbcTemplate jdbc, String role, String username) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO tbl_account(id,username,role,status) VALUES(:id,:username,:role,'ACTIVE')",
+                Map.of("id", id, "username", username, "role", role));
+        return id;
+    }
     private void rejudge(NamedParameterJdbcTemplate jdbc,UUID original,int generation,String status) {
         jdbc.update("INSERT INTO tbl_judge_job(id,owner_id,submission_id,request_key,generation,mode,payload,status) SELECT :id,owner_id,submission_id,request_key,:generation,mode,payload,:status FROM tbl_judge_job WHERE id=:original",
                 Map.of("id",UUID.randomUUID(),"generation",generation,"status",status,"original",original));

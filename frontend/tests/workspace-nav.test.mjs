@@ -52,3 +52,44 @@ test('teacher Assessments navigation is canonical and active for both hub routes
     assert.equal(items.some(item => item.label === 'Assignments'), false);
   }
 });
+
+test('admin taskbar exposes the exact 7 SRS-aligned items and active states', () => {
+  const expected = [
+    { label: 'Dashboard', href: '/dashboard', iconKey: 'dashboard' },
+    { label: 'Accounts', href: '/admin/accounts', iconKey: 'accounts' },
+    { label: 'Classrooms', href: '/admin/classrooms', iconKey: 'classes' },
+    { label: 'Content & Reviews', href: '/admin/submissions', iconKey: 'submissions' },
+    { label: 'Reports & Export', href: '/admin/reports', iconKey: 'reports' },
+    { label: 'Audit Log', href: '/admin/security-audit', iconKey: 'audit' },
+    { label: 'System Config', href: '/admin/settings', iconKey: 'settings' },
+  ];
+
+  const routeActivePairs = [
+    ['/dashboard', 'Dashboard'],
+    ['/admin/accounts', 'Accounts'],
+    ['/admin/classrooms', 'Classrooms'],
+    ['/admin/classrooms/cls-algo-2026', 'Classrooms'],
+    ['/admin/submissions', 'Content & Reviews'],
+    ['/admin/content', 'Content & Reviews'],
+    ['/admin/reports', 'Reports & Export'],
+    ['/admin/reports/system', 'Reports & Export'],
+    ['/admin/security-audit', 'Audit Log'],
+    ['/admin/system-logs', 'Audit Log'],
+    ['/admin/settings', 'System Config'],
+  ];
+
+  for (const [pathname, expectedActiveLabel] of routeActivePairs) {
+    const items = getWorkspaceNavItems('ADMIN', pathname);
+    assert.equal(items.length, 7, `expected 7 admin nav items for ${pathname}`);
+    assert.deepEqual(
+      items.map(({ label, href, iconKey }) => ({ label, href, iconKey })),
+      expected,
+    );
+    const activeItems = items.filter((item) => item.isCurrent);
+    assert.deepEqual(
+      activeItems.map((item) => item.label),
+      [expectedActiveLabel],
+      `expected only "${expectedActiveLabel}" active on ${pathname}`,
+    );
+  }
+});

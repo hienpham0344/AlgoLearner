@@ -28,6 +28,7 @@ test('Admin can suspend an account through the backend contract', async ({ page 
       suspensionEndsAt: null, createdAt: timestamp };
     if (path === '/api/v1/admin/accounts') return route.fulfill({ json: success(pageData([account])) });
     if (path === '/api/v1/admin/accounts/student-1/suspend') {
+      expect(route.request().method()).toBe('POST');
       expect(route.request().postDataJSON()).toEqual({ reason: 'Policy violation', endsAt: null });
       suspended = true;
       return route.fulfill({ json: success({ ...account, status: 'SUSPENDED', suspensionReason: 'Policy violation' }) });
@@ -36,9 +37,17 @@ test('Admin can suspend an account through the backend contract', async ({ page 
   });
   await login(page, 'admin@example.test');
   await page.goto(`${base}/admin/accounts`);
-  await page.getByLabel('Suspension reason').fill('Policy violation');
-  await page.getByRole('button', { name: 'Suspend', exact: true }).click();
-  await expect(page.getByText('Suspension reason: Policy violation')).toBeVisible();
+  const account = page.getByRole('list', { name: 'Managed user accounts' }).getByRole('listitem')
+    .filter({ hasText: 'student1@example.test' });
+  await account.getByRole('button', { name: 'Actions for student1', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Suspend account…', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Suspend @student1', exact: true });
+  await confirmation.getByLabel('Reason', { exact: true }).fill('Policy violation');
+  await confirmation.getByRole('button', { name: 'Confirm Suspension', exact: true }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(account.getByText('Suspended', { exact: true })).toBeVisible();
+  await expect(account.getByText('Until indefinite — Policy violation', { exact: true })).toBeVisible();
+  expect(suspended).toBe(true);
 });
 
 test('Student revokes another login session from Security', async ({ page }) => {

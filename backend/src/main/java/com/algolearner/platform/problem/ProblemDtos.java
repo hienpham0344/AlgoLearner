@@ -35,6 +35,26 @@ public final class ProblemDtos {
         ARCHIVED
     }
 
+    public enum PublicationStatus {
+        DRAFT,
+        PUBLISHED,
+        UNPUBLISHED,
+        ARCHIVED
+    }
+
+    public enum ReviewStatus {
+        DRAFT,
+        PENDING_REVIEW,
+        APPROVED,
+        CHANGES_REQUESTED,
+        REJECTED
+    }
+
+    public enum AdminProblemScope {
+        PENDING_REVIEW,
+        ALL
+    }
+
     public enum ReportReason {
         WRONG_TEST_CASE,
         INCORRECT_DESCRIPTION,
@@ -56,12 +76,38 @@ public final class ProblemDtos {
     public record Report(
             UUID id,
             UUID problemId,
+            String problemTitle,
             UUID reporterId,
+            String reporterUsername,
             ReportReason reason,
             String description,
             ReportStatus status,
             boolean hasImage,
-            Instant createdAt) {}
+            Instant createdAt,
+            Instant updatedAt) {
+        public Report(
+                UUID id,
+                UUID problemId,
+                UUID reporterId,
+                ReportReason reason,
+                String description,
+                ReportStatus status,
+                boolean hasImage,
+                Instant createdAt) {
+            this(
+                    id,
+                    problemId,
+                    null,
+                    reporterId,
+                    null,
+                    reason,
+                    description,
+                    status,
+                    hasImage,
+                    createdAt,
+                    createdAt);
+        }
+    }
 
     public record CatalogItem(
             UUID id,

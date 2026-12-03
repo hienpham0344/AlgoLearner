@@ -4,11 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.sql.Timestamp;
 import java.util.Collection;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,7 +34,13 @@ public class AssignmentEvaluationHistory {
     record Part(UUID questionId, BigDecimal score, String feedback, UUID judgeJobId, Long judgeGeneration, String judgeVerdict, UUID judgeRevisionId) { }
     private record CodeResult(UUID job, Long generation, String verdict, UUID revision) { }
     public record Evaluation(UUID id, String kind, BigDecimal autoScore, BigDecimal manualScore,
-            BigDecimal overriddenScore, BigDecimal finalScore, boolean complete, String reason, String parts) { }
+            BigDecimal overriddenScore, BigDecimal finalScore, boolean complete, String reason, String parts,
+            UUID actorId, Instant createdAt) {
+        public Evaluation(UUID id, String kind, BigDecimal autoScore, BigDecimal manualScore,
+                BigDecimal overriddenScore, BigDecimal finalScore, boolean complete, String reason, String parts) {
+            this(id, kind, autoScore, manualScore, overriddenScore, finalScore, complete, reason, parts, null, null);
+        }
+    }
     @Transactional
     UUID append(AssignmentAttemptEntity attempt, List<AssignmentAnswerEntity> answers, UUID actor, String kind, String reason) {
         var id = UUID.randomUUID();
@@ -65,10 +73,11 @@ public class AssignmentEvaluationHistory {
     }
     List<Evaluation> history(UUID attemptId) {
         return jdbc.query("""
-                SELECT id,kind,auto_score,manual_score,overridden_score,final_score,complete,reason,parts::text
+                SELECT id,kind,auto_score,manual_score,overridden_score,final_score,complete,reason,parts::text,actor_id,created_at
                 FROM tbl_assignment_evaluation WHERE attempt_id=? ORDER BY generation
                 """, (r,n) -> new Evaluation(r.getObject(1, UUID.class), r.getString(2), r.getBigDecimal(3),
-                r.getBigDecimal(4), r.getBigDecimal(5), r.getBigDecimal(6), r.getBoolean(7), r.getString(8), r.getString(9)), attemptId);
+                r.getBigDecimal(4), r.getBigDecimal(5), r.getBigDecimal(6), r.getBoolean(7), r.getString(8), r.getString(9),
+                r.getObject(10, UUID.class), r.getTimestamp(11) == null ? null : r.getTimestamp(11).toInstant()), attemptId);
     }
     Evaluation published(UUID attemptId, UUID evaluationId) {
         return history(attemptId).stream().filter(e -> e.id().equals(evaluationId)).findFirst().orElse(null);
@@ -89,6 +98,39 @@ public class AssignmentEvaluationHistory {
                     return result;
                 });
     }
+    record SubmissionEvaluation(int count, UUID id, String kind, boolean complete, Instant createdAt) { }
+
+    Map<UUID, SubmissionEvaluation> submissionSummaries(List<AssignmentAttemptEntity> attempts) {
+        if (attempts.isEmpty()) return Map.of();
+        var attemptIds = attempts.stream().map(AssignmentAttemptEntity::getId).toArray(UUID[]::new);
+        var currentIds = attempts.stream().map(AssignmentAttemptEntity::getCurrentEvaluationId)
+                .filter(Objects::nonNull).toArray(UUID[]::new);
+        return jdbc.query("""
+                SELECT totals.attempt_id, totals.evaluation_count, current_eval.id, current_eval.kind,
+                       current_eval.complete, current_eval.created_at
+                FROM (
+                    SELECT attempt_id, count(*) AS evaluation_count
+                    FROM tbl_assignment_evaluation
+                    WHERE attempt_id = ANY(?)
+                    GROUP BY attempt_id
+                ) totals
+                LEFT JOIN tbl_assignment_evaluation current_eval
+                    ON current_eval.attempt_id = totals.attempt_id AND current_eval.id = ANY(?)
+                """, ps -> {
+                    ps.setArray(1, ps.getConnection().createArrayOf("uuid", attemptIds));
+                    ps.setArray(2, ps.getConnection().createArrayOf("uuid", currentIds));
+                }, rs -> {
+                    Map<UUID, SubmissionEvaluation> result = new HashMap<>();
+                    while (rs.next()) {
+                        var createdAt = rs.getTimestamp("created_at");
+                        result.put(rs.getObject("attempt_id", UUID.class), new SubmissionEvaluation(
+                                rs.getInt("evaluation_count"), rs.getObject("id", UUID.class), rs.getString("kind"),
+                                rs.getBoolean("complete"), createdAt == null ? null : createdAt.toInstant()));
+                    }
+                    return result;
+                });
+    }
+
     List<Part> parts(Evaluation evaluation) {
         try { return json.readValue(evaluation.parts(), json.getTypeFactory().constructCollectionType(List.class, Part.class)); }
         catch (JsonProcessingException failure) { throw new IllegalStateException("Cannot read evaluation parts", failure); }

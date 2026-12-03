@@ -9,6 +9,7 @@ import { dashboardDemoPlugin } from './dev/dashboardDemoPlugin';
 import { lessonsDemoPlugin } from './dev/lessonsDemoPlugin';
 import { teacherPracticeDemoPlugin } from './dev/teacherPracticeDemoPlugin';
 import { practiceDemoPlugin } from './dev/practiceDemoPlugin';
+import { gradebookOverrideStudentDemoPlugin } from './dev/gradebookOverrideStudentDemoPlugin';
 import { gradebookDemoPlugin } from './dev/gradebookDemoPlugin';
 
 // https://vite.dev/config/
@@ -24,6 +25,7 @@ export default defineConfig(({ mode }) => ({
     dashboardDemoPlugin(),
     teacherPracticeDemoPlugin(),
     practiceDemoPlugin(),
+    gradebookOverrideStudentDemoPlugin(),
     ...(mode === 'auth-demo' ? [gradebookDemoPlugin()] : []),
     offlineNotFoundPlugin(),
   ],
@@ -31,6 +33,15 @@ export default defineConfig(({ mode }) => ({
     alias: {
       '@': path.resolve(__dirname, './src'),
     },
+  },
+  optimizeDeps: {
+    // Prepare the lazy editor dependencies before the first workspace visit in dev.
+    include: [
+      '@monaco-editor/react',
+      'monaco-editor/editor/editor.api.js',
+      'monaco-editor/languages/definitions/java/register.js',
+      'monaco-editor/languages/definitions/python/register.js',
+    ],
   },
   build: {
     rollupOptions: {

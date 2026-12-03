@@ -28,13 +28,13 @@ public class FilePolicyController {
 
     @GetMapping
     @Operation(summary = "Read upload policy", description = "Admin only. Limits are bounded by the application's 20 MiB ceiling and provider bucket settings.")
-    public ApiResponse<FilePolicyService.Policy> read(Authentication authentication) {
-        return ApiResponse.success(service.read(UUID.fromString(authentication.getName())));
+    public ApiResponse<FilePolicyService.PolicyView> read(Authentication authentication) {
+        return ApiResponse.success(service.readView(UUID.fromString(authentication.getName())));
     }
 
     @PutMapping
     @Operation(summary = "Replace upload policy", description = "Admin only; requires a reason and records the change atomically in audit. Existing stored files remain readable; new uploads use the new policy.")
-    public ApiResponse<FilePolicyService.Policy> update(Authentication authentication, @Valid @RequestBody Update request) {
-        return ApiResponse.success(service.update(UUID.fromString(authentication.getName()), request.policy(), request.reason()));
+    public ApiResponse<FilePolicyService.PolicyView> update(Authentication authentication, @Valid @RequestBody Update request) {
+        return ApiResponse.success(service.updateView(UUID.fromString(authentication.getName()), request.policy(), request.reason()));
     }
 }

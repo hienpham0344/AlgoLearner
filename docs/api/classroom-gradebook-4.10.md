@@ -23,6 +23,7 @@ Base path `/api/v1/classrooms/{classId}/gradebook`. Các mốc thời gian dùng
 | GET | `/scheme` | Scheme active, revision và gradebook version. Mode và revision là null khi chưa áp dụng |
 | POST | `/scheme-preview` | `{"items":[{"sourceType":"QUIZ","sourceId":"<UUID>"}]}` trả danh sách item với trọng số chia đều |
 | PUT | `/scheme` | `mode`, `expectedVersion`, `items`, `reason`. Mỗi item có `sourceType`, `sourceId`, `weight`, `required` |
+| GET | `/visibility` | Trạng thái hiển thị Overall hiện tại (`showOverall`) và `version` cho Teacher |
 | PUT | `/visibility` | `{"showOverall":true,"expectedVersion":2}` trả visibility và version |
 | GET | `/me` | `{"items":[...],"overall":null}`. Điểm và mẫu số trong `items` thuộc nguồn đã công bố và đang hiển thị. Có thể kèm `overallStatus: UPDATING` trong lúc tính lại |
 | POST | `/publications` | Header `Idempotency-Key`, body `scope`, `studentId` với scope `STUDENT`, `expectedVersion`. Trả HTTP 201 hoặc 200 khi replay |

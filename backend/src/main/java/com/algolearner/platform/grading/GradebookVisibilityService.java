@@ -17,6 +17,13 @@ public class GradebookVisibilityService {
     private final GradebookSchemeService schemes;
     private final GradebookRepository gradebooks;
 
+    @Transactional(readOnly = true)
+    public VisibilityView get(Authentication principal, UUID classroomId) {
+        access.requireTeacherRead(principal, classroomId);
+        var gradebook = schemes.find(classroomId);
+        return new VisibilityView(gradebook.isShowOverall(), gradebook.getVersion());
+    }
+
     @Transactional
     public VisibilityView update(Authentication principal, UUID classroomId, VisibilityRequest request) {
         access.requireTeacherWrite(principal, classroomId);

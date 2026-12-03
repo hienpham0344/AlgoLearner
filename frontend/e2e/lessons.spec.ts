@@ -224,7 +224,8 @@ test('LES-10-01/02/03: create, safe preview, link activities and save a draft', 
   await page.getByRole('checkbox', { name: /Recursion quiz/ }).check();
   await page.getByRole('checkbox', { name: /Recursion assignment/ }).check();
   await page.getByRole('checkbox', { name: /Recursion practice/ }).check();
-  await page.getByLabel('How do students complete').selectOption('CONDITION_BASED');
+  await page.getByLabel('How do students complete').click();
+  await page.getByRole('option', { name: /Condition based/ }).click();
   await page.getByLabel('Require Recursion quiz').check();
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByText('Think recursively', { exact: true })).toBeVisible();

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { DemoPersona } from '../types';
 import { X, UserPlus, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Select';
 
 interface DirectAddStudentModalProps {
   isOpen: boolean;
@@ -96,22 +97,22 @@ export const DirectAddStudentModal: React.FC<DirectAddStudentModalProps> = ({
             <label htmlFor="quick-student-select" className="text-xs font-bold text-slate-800 uppercase tracking-wide">
               Select Registered Student
             </label>
-            <select
+            <Select
               id="quick-student-select"
+              size="sm"
               disabled={busy}
               value={selectedIdentifier}
-              onChange={e => {
-                setSelectedIdentifier(e.target.value);
+              onValueChange={value => {
+                setSelectedIdentifier(value);
                 setCustomInput('');
               }}
-              className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
             >
               {students.map(s => (
                 <option key={s.id} value={s.email}>
                   {s.fullName} (@{s.username} · {s.email})
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div className="relative flex py-1 items-center">
