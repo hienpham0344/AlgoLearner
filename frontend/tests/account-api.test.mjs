@@ -7,7 +7,7 @@ test('account and moderation clients use authenticated backend contracts', async
   globalThis.localStorage = { getItem: () => 'access-token' };
   const compiled = await build({
     stdin: {
-      contents: "export { apiClient } from './src/services/apiClient.ts'; export { authApi } from './src/features/auth/api/authApi.ts'; export { adminAccountsApi } from './src/features/admin/api/adminAccountsApi.ts';",
+      contents: "export { apiClient } from './src/services/apiClient.ts'; export { authApi } from './src/features/auth/api/authApi.ts'; export { adminAccountsApi, createAdminAccount } from './src/features/admin/api/adminAccountsApi.ts';",
       resolveDir: process.cwd(), loader: 'ts',
     },
     alias: { '@': './src' }, bundle: true, platform: 'node', format: 'cjs', write: false,
@@ -17,7 +17,7 @@ test('account and moderation clients use authenticated backend contracts', async
   new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(
     module, module.exports, createRequire(import.meta.url),
   );
-  const { apiClient, authApi, adminAccountsApi } = module.exports;
+  const { apiClient, authApi, adminAccountsApi, createAdminAccount } = module.exports;
   const calls = [];
   apiClient.defaults.adapter = async config => {
     calls.push({ method: config.method, url: config.url, params: config.params,
@@ -53,4 +53,22 @@ test('account and moderation clients use authenticated backend contracts', async
   };
   await authApi.register({ email: 'new@example.test' });
   assert.equal(registrationTimeout, 32_000);
+
+  const payload = {
+    fullName: 'Linh Nguyen', username: 'linh_new', email: 'linh@example.test',
+    role: 'TEACHER', password: 'ExamplePass123!',
+  };
+  const created = {
+    id: 'account-2', fullName: payload.fullName, username: payload.username, email: payload.email,
+    role: payload.role, status: 'ACTIVE', loginLockedUntil: null, suspensionReason: null,
+    suspensionEndsAt: null, createdAt: '2026-11-20T08:00:00Z',
+  };
+  apiClient.defaults.adapter = async config => {
+    assert.equal(config.method, 'post');
+    assert.equal(apiClient.getUri(config), '/api/v1/admin/accounts');
+    assert.equal(config.headers.get('Authorization'), 'Bearer access-token');
+    assert.deepEqual(JSON.parse(config.data), payload);
+    return { config, status: 201, statusText: 'Created', headers: {}, data: { success: true, data: created } };
+  };
+  assert.deepEqual(await createAdminAccount(payload), created);
 });

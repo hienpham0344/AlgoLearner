@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Award, Bell, BookOpen, BookOpenText, ClipboardCheck, Code2, FileCode2, Users } from 'lucide-react';
+import { Award, BarChart3, Bell, BookOpen, BookOpenText, ClipboardCheck, Code2, FileCode2, Users } from 'lucide-react';
 import { useElasticInk } from '@/hooks/useElasticInk';
 import { classroomHref, type ClassroomSearch, type ClassroomSection } from '../navigation/classroomNavigation';
 import { prefetchClassroomSection } from '../navigation/classroomPrefetch';
@@ -34,17 +34,20 @@ export function ClassroomNavigation({
   const displayRole = effectiveRole ?? (role === 'TEACHER' && isPreview ? 'STUDENT' : role);
   const student = displayRole === 'STUDENT';
   const admin = displayRole === 'ADMIN';
-  const items: { section: ClassroomSection; label: string; Icon: typeof BookOpen; count?: ClassroomCountKey }[] = [
-    { section: 'overview', label: admin ? 'Administrative Overview' : student ? 'Overview' : 'Overview & Modules', Icon: BookOpen },
-    ...(!admin ? [
-      { section: 'lessons' as const, label: 'Class lessons', Icon: BookOpenText, count: 'lessons' as const },
-      { section: 'assignments' as const, label: 'Class assignments', Icon: FileCode2, count: 'assignments' as const },
-      { section: 'quizzes' as const, label: 'Class quizzes', Icon: ClipboardCheck, count: 'quizzes' as const },
-      { section: 'practice' as const, label: 'Practice', Icon: Code2 },
-      { section: 'announcements' as const, label: 'Announcements', Icon: Bell, count: 'announcements' as const },
-    ] : []),
+  const items: { section: ClassroomSection; label: string; Icon: typeof BookOpen; count?: ClassroomCountKey }[] = admin ? [
+    { section: 'overview', label: 'Overview & Policy', Icon: BookOpen },
+    { section: 'members', label: 'Members Audit', Icon: Users, count: 'members' },
+    { section: 'inspect', label: 'Inspect & Judge Ops', Icon: FileCode2 },
+    { section: 'analytics', label: 'Class Analytics', Icon: BarChart3 },
+  ] : [
+    { section: 'overview', label: student ? 'Overview' : 'Overview & Modules', Icon: BookOpen },
+    { section: 'lessons', label: 'Class lessons', Icon: BookOpenText, count: 'lessons' },
+    { section: 'assignments', label: 'Class assignments', Icon: FileCode2, count: 'assignments' },
+    { section: 'quizzes', label: 'Class quizzes', Icon: ClipboardCheck, count: 'quizzes' },
+    { section: 'practice', label: 'Practice', Icon: Code2 },
+    { section: 'announcements', label: 'Announcements', Icon: Bell, count: 'announcements' },
     student ? { section: 'classmates', label: 'Classmates', Icon: Users, count: 'classmates' }
-      : { section: 'members', label: admin ? 'Membership Audit' : 'Members & Access', Icon: Users, count: 'members' },
+      : { section: 'members', label: 'Members & Access', Icon: Users, count: 'members' },
   ];
 
   const countSignature = items

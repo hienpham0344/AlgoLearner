@@ -69,6 +69,21 @@ public class ProblemService implements PublicProblemCatalog {
 
     public record Summary(UUID id, String title, String status, Instant createdAt) {}
 
+    public record AdminSummary(
+            UUID id,
+            String title,
+            String status,
+            String publicationStatus,
+            String reviewStatus,
+            String reviewReason,
+            ProblemDtos.Difficulty difficulty,
+            List<String> tags,
+            List<Language> languages,
+            String authorUsername,
+            long submissionCount,
+            Instant createdAt,
+            Instant updatedAt) {}
+
     public record Submission(UUID jobId, UUID submissionId, String status, Instant submittedAt) {}
 
     public record Statistics(
@@ -194,8 +209,7 @@ public class ProblemService implements PublicProblemCatalog {
                     + " WHERE id=:id",
                 params);
         audit(actor, "ADMIN", id, "PROBLEM_REVIEW", "PENDING_REVIEW", outcome, reason);
-        if (decision != ProblemDtos.ReviewDecision.CHANGES_REQUESTED)
-            notifier.notifyAuthor((UUID) row.get("author_id"), id, outcome, reason);
+        notifier.notifyAuthor((UUID) row.get("author_id"), id, outcome, reason);
     }
 
     public PageResponse<Summary> browse(UUID actor, Pageable page) {
@@ -282,6 +296,117 @@ public class ProblemService implements PublicProblemCatalog {
                                         rs.getTimestamp("created_at").toInstant()));
         return PageResponse.fromPage(
                 new PageImpl<>(items, PageRequest.of(page.getPageNumber(), size), count));
+    }
+
+    public PageResponse<AdminSummary> adminProblems(
+            UUID actor,
+            ProblemDtos.AdminProblemScope scope,
+            ProblemDtos.PublicationStatus status,
+            ProblemDtos.ReviewStatus reviewStatus,
+            String q,
+            Pageable page) {
+        requireRole(actor, "ADMIN");
+        ProblemDtos.AdminProblemScope effectiveScope =
+                scope == null ? ProblemDtos.AdminProblemScope.PENDING_REVIEW : scope;
+        String cleanQuery = q == null || q.isBlank() ? null : q.trim();
+        if (cleanQuery != null && cleanQuery.length() > 255) {
+            throw failure(HttpStatus.BAD_REQUEST, "INVALID_SEARCH_LENGTH");
+        }
+        int size = Math.min(100, Math.max(1, page.getPageSize()));
+        int pageNumber = Math.max(0, page.getPageNumber());
+        String from =
+                " FROM tbl_public_problem p"
+                        + " JOIN tbl_problem_revision r ON r.id=p.current_revision_id"
+                        + " JOIN tbl_account a ON a.id=p.author_id";
+        var where = new StringBuilder(" WHERE 1=1");
+        var params = new HashMap<String, Object>();
+        if (effectiveScope == ProblemDtos.AdminProblemScope.PENDING_REVIEW) {
+            where.append(" AND p.review_status='PENDING_REVIEW'");
+        }
+        if (status != null) {
+            where.append(" AND p.status=:status");
+            params.put("status", status.name());
+        }
+        if (reviewStatus != null) {
+            where.append(" AND p.review_status=:reviewStatus");
+            params.put("reviewStatus", reviewStatus.name());
+        }
+        if (cleanQuery != null) {
+            where.append(
+                    " AND (strpos(lower(r.title),lower(:q))>0"
+                            + " OR strpos(lower(a.username),lower(:q))>0"
+                            + " OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(r.tags) AS t(tag)"
+                            + " WHERE strpos(lower(t.tag),lower(:q))>0))");
+            params.put("q", cleanQuery);
+        }
+        long count =
+                Objects.requireNonNullElse(
+                        jdbc.queryForObject("SELECT COUNT(*)" + from + where, params, Long.class),
+                        0L);
+        params.put("limit", size);
+        params.put("offset", (long) pageNumber * size);
+        String orderBy =
+                effectiveScope == ProblemDtos.AdminProblemScope.ALL
+                        ? "p.updated_at DESC,p.created_at DESC,p.id"
+                        : "p.created_at DESC,p.id";
+        var items =
+                jdbc.query(
+                        """
+SELECT p.id,r.title,p.review_status AS status,p.status AS publication_status,p.review_status,p.review_reason,
+       r.difficulty,ARRAY(SELECT jsonb_array_elements_text(r.tags)) AS tags,
+       ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof((r.payload::jsonb)->'languages')='array' THEN (r.payload::jsonb)->'languages' ELSE '[]'::jsonb END)) AS languages,
+       a.username AS author_username,COALESCE(sub.submission_count,0) AS submission_count,
+       p.created_at,p.updated_at
+"""
+                                + from
+                                + """
+ LEFT JOIN LATERAL (
+     SELECT COUNT(*) AS submission_count
+     FROM tbl_submission s
+     WHERE s.scope='PUBLIC_PROBLEM' AND s.resource_id=p.id
+ ) sub ON true
+"""
+                                + where
+                                + " ORDER BY "
+                                + orderBy
+                                + " LIMIT :limit OFFSET :offset",
+                        params,
+                        (rs, n) -> {
+                            Instant createdAt = rs.getTimestamp("created_at").toInstant();
+                            var updatedTs = rs.getTimestamp("updated_at");
+                            Instant updatedAt = updatedTs == null ? createdAt : updatedTs.toInstant();
+                            String revStatus = rs.getString("review_status");
+                            return new AdminSummary(
+                                    rs.getObject("id", UUID.class),
+                                    rs.getString("title"),
+                                    revStatus,
+                                    rs.getString("publication_status"),
+                                    revStatus,
+                                    rs.getString("review_reason"),
+                                    ProblemDtos.Difficulty.valueOf(rs.getString("difficulty")),
+                                    stringList(rs.getArray("tags")),
+                                    stringList(rs.getArray("languages")).stream()
+                                            .map(Language::valueOf)
+                                            .toList(),
+                                    rs.getString("author_username"),
+                                    rs.getLong("submission_count"),
+                                    createdAt,
+                                    updatedAt);
+                        });
+        return PageResponse.fromPage(
+                new PageImpl<>(items, PageRequest.of(pageNumber, size), count));
+    }
+
+    private static List<String> stringList(java.sql.Array array) throws java.sql.SQLException {
+        if (array == null) return List.of();
+        Object raw = array.getArray();
+        if (raw instanceof String[] strings) return List.of(strings);
+        if (raw instanceof Object[] objects) {
+            var values = new ArrayList<String>(objects.length);
+            for (Object value : objects) if (value != null) values.add(value.toString());
+            return List.copyOf(values);
+        }
+        return List.of();
     }
 
     @Transactional

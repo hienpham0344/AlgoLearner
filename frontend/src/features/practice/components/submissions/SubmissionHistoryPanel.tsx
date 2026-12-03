@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, Copy, RotateCcw } from 'lucide-react';
+import { Select } from '@/components/ui/Select';
 import {
   classifyPracticeError,
   practiceApi,
@@ -387,11 +388,12 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
 
         {rows.length > 0 && (
           <div className="flex items-center gap-2 flex-wrap">
-            <select
+            <Select
+              size="sm"
+              className="form-select-trigger--inline"
               aria-label="Filter by verdict"
-              className="practice-select"
               value={verdictFilter}
-              onChange={e => setVerdictFilter(e.target.value)}
+              onValueChange={value => setVerdictFilter(value)}
             >
               <option value="ALL">All verdicts</option>
               <option value="ACCEPTED">Accepted</option>
@@ -403,19 +405,20 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
               {scope === 'public' && (
                 <option value="OUTPUT_LIMIT_EXCEEDED">Output Limit Exceeded</option>
               )}
-            </select>
+            </Select>
 
             {scope === 'classroom' && (
-              <select
+              <Select
+                size="sm"
+                className="form-select-trigger--inline"
                 aria-label="Filter by language"
-                className="practice-select"
                 value={langFilter}
-                onChange={e => setLangFilter(e.target.value)}
+                onValueChange={value => setLangFilter(value)}
               >
                 <option value="ALL">All languages</option>
                 <option value="JAVA">Java 21</option>
                 <option value="PYTHON">Python 3</option>
-              </select>
+              </Select>
             )}
           </div>
         )}

@@ -993,6 +993,81 @@ public class AssignmentService {
                 .orElseThrow(() -> new ApiException(ErrorCode.FORBIDDEN_OPERATION,"Testcase revision does not belong to this assignment."));
     }
 
+    @Transactional(readOnly = true)
+    public List<AssignmentDtos.AdminAssignmentSummary> adminAssignments(UUID admin, UUID classId) {
+        gradingAccess.requireAdmin(admin, AssignmentGradingAccess.Permission.INSPECT_CLASSROOM_ASSIGNMENTS);
+        requireClassroom(classId);
+        var classroomAssignments = assignments.findByClassroomIdOrderByCreatedAtDescIdDesc(classId);
+        if (classroomAssignments.isEmpty()) return List.of();
+
+        var assignmentIds = classroomAssignments.stream().map(AssignmentEntity::getId).toList();
+        var counts = attempts.countByAssignmentIds(assignmentIds, AttemptStatus.GRADED).stream()
+                .collect(Collectors.toMap(AssignmentAttemptRepository.AttemptCounts::getAssignmentId, row -> row));
+        var questionsByAssignment = questions.findByAssignmentIdInAndRetiredFalseOrderByDisplayOrderAscIdAsc(assignmentIds)
+                .stream().collect(Collectors.groupingBy(question -> question.getAssignment().getId(),
+                        Collectors.mapping(this::adminAssignmentQuestion, Collectors.toList())));
+
+        return classroomAssignments.stream().map(assignment -> {
+            var count = counts.get(assignment.getId());
+            return new AssignmentDtos.AdminAssignmentSummary(assignment.getId(), classId, assignment.getTitle(),
+                    assignment.getType().name(), assignment.getStatus().name(), assignment.getStartTime(),
+                    assignment.getDeadline(), assignment.getPublishedRevisionId(), assignment.getCreatedAt(),
+                    count == null ? 0 : count.getTotal(), count == null ? 0 : count.getSubmitted(),
+                    count == null ? 0 : count.getGraded(), questionsByAssignment.getOrDefault(assignment.getId(), List.of()));
+        }).toList();
+    }
+
+    private AssignmentDtos.AdminAssignmentQuestionSummary adminAssignmentQuestion(AssignmentQuestionEntity question) {
+        boolean code = question.getQuestionType() == QuestionType.CODE;
+        Integer testcaseCount = code ? adminCodeTestcaseCount(question.getCodeContentSnapshot()) : null;
+        return new AssignmentDtos.AdminAssignmentQuestionSummary(question.getId(), question.getQuestionType().name(),
+                question.getTitle(), question.getPrompt(), question.getDisplayOrder(), question.getPoints(),
+                question.getQuestionWeight(), code ? question.getCodeCaseWeights() : null,
+                testcaseCount, testcaseCount != null && testcaseCount > 0);
+    }
+
+    private Integer adminCodeTestcaseCount(String snapshot) {
+        try {
+            var content = AssignmentSnapshotPolicy.decodeCode(snapshot);
+            return content == null ? null : content.testCases().size();
+        } catch (IllegalStateException invalidSnapshot) {
+            return null;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssignmentDtos.AdminSubmissionSummary> adminSubmissions(UUID admin, UUID classId, UUID assignmentId) {
+        gradingAccess.requireAdmin(admin, AssignmentGradingAccess.Permission.INSPECT_CLASSROOM_ASSIGNMENTS);
+        requireClassroom(classId);
+        assignments.findByIdAndClassroomId(assignmentId, classId)
+                .orElseThrow(() -> new ApiException(ErrorCode.ASSIGNMENT_NOT_FOUND));
+
+        var submissions = attempts.findByAssignmentIdAndSubmittedAtIsNotNullOrderByCreatedAtDescIdDesc(assignmentId);
+        if (submissions.isEmpty()) return List.of();
+
+        var evaluationSummaries = evaluations.submissionSummaries(submissions);
+        return submissions.stream().map(attempt -> {
+            var history = evaluationSummaries.get(attempt.getId());
+            var student = attempt.getStudent();
+            return new AssignmentDtos.AdminSubmissionSummary(attempt.getId(), student.getId(), student.getFullName(),
+                    student.getEmail(), attempt.getAttemptNumber(), attempt.getStatus().name(), attempt.getFinalScore(),
+                    trustedAttemptMaxScore(attempt), attempt.getSubmittedAt(),
+                    history != null && history.complete() ? history.createdAt() : null, attempt.isLate(),
+                    attempt.getCurrentEvaluationId(), attempt.getPublishedEvaluationId(),
+                    history == null ? null : history.kind(), history == null ? 0 : history.count(),
+                    attempt.getRevisionId(), attempt.getSnapshotProvenance());
+        }).toList();
+    }
+
+    private BigDecimal trustedAttemptMaxScore(AssignmentAttemptEntity attempt) {
+        if (!"TRUSTED".equals(attempt.getSnapshotProvenance())) return null;
+        try {
+            return snapshotMaxScore(attempt.getRevisionSnapshot());
+        } catch (IllegalStateException invalidSnapshot) {
+            return null;
+        }
+    }
+
     public List<AssignmentEvaluationHistory.Evaluation> evaluationHistory(UUID teacher,UUID classId,UUID assignmentId,UUID attemptId) {
         requireOwnerForRead(requireClassroom(classId),teacher);
         return scopedEvaluationHistory(classId,assignmentId,attemptId);
@@ -1286,8 +1361,7 @@ public class AssignmentService {
                 score=evaluation!=null && evaluation.complete()?evaluation.finalScore():null;
             } else score=attempt.getCurrentEvaluationId()==null && assignment.isGradePublished()?attempt.getFinalScore():null;
             if(score==null || attempt.getStatus()==AttemptStatus.IN_PROGRESS || attempt.getStatus()==AttemptStatus.TIMED_OUT)continue;
-            BigDecimal maximum=attempt.getRevisionSnapshot()==null?null:AssignmentSnapshotPolicy.decode(attempt.getRevisionSnapshot()).questions().stream()
-                    .map(AssignmentSnapshotPolicy.Question::points).reduce(BigDecimal.ZERO,BigDecimal::add);
+            var maximum = snapshotMaxScore(attempt.getRevisionSnapshot());
             if (AssignmentGradeSelection.prefers(assignment.getScoringPolicy(), score, maximum, best, bestMaximum)) {
                 best = score;
                 bestMaximum = maximum;
@@ -1295,6 +1369,12 @@ public class AssignmentService {
             if(assignment.getScoringPolicy()==ScoringPolicy.LATEST)break;
         }
         return best;
+    }
+
+    private BigDecimal snapshotMaxScore(String snapshot) {
+        var content = snapshot == null ? null : AssignmentSnapshotPolicy.decode(snapshot);
+        return content == null ? null : content.questions().stream().map(AssignmentSnapshotPolicy.Question::points)
+                .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private AssignmentDtos.AssignmentSummaryView toSummaryView(AssignmentEntity a, boolean isOwner, Instant now,

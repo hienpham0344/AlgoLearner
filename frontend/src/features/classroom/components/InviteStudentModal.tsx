@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { DemoPersona } from '../types';
 import { X, Mail, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Select';
 
 interface InviteStudentModalProps {
   isOpen: boolean;
@@ -104,19 +105,19 @@ export const InviteStudentModal: React.FC<InviteStudentModalProps> = ({
             <label htmlFor="invite-student-email-select" className="text-xs font-bold text-slate-800 uppercase tracking-wide">
               Target Registered Student
             </label>
-            {students.length > 0 ? <select
+            {students.length > 0 ? <Select
               id="invite-student-email-select"
+              size="sm"
               value={email}
               disabled={busy}
-              onChange={e => setEmail(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
+              onValueChange={value => setEmail(value)}
             >
               {students.map(s => (
                 <option key={s.id} value={s.email}>
                   {s.fullName} ({s.email})
                 </option>
               ))}
-            </select> : <input
+            </Select> : <input
               id="invite-student-email-select"
               type="email"
               autoComplete="email"

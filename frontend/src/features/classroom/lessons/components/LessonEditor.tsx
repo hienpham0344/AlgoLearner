@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Eye, PencilLine, Plus, X } from 'lucide-react';
+import { Select } from '@/components/ui/Select';
 import { EMPTY_LESSON, activitySelectable, validateLesson } from '../lessonRules';
 import type { Lesson, LessonActivity, LessonInput } from '../types';
 import { LessonContent } from './LessonContent';
@@ -57,9 +58,9 @@ export function LessonEditor({ lesson, activities, activityLinkingAvailable, pen
         <p id="lesson-theory-help" className="lesson-muted">Use headings, lists, links, fenced code blocks, and LaTeX math ($...$ inline or $$...$$ block). Embedded scripts and media are removed.</p>
         <textarea id="lesson-theory" aria-describedby="lesson-theory-help" rows={12} maxLength={100_000} value={input.content} onChange={event => change({ content: event.target.value })} placeholder="Start with the idea. Build up to an example." />
         <div className="lesson-section-head"><h3>Code example</h3><label className="lesson-inline" htmlFor="lesson-language">Language
-          <select id="lesson-language" value={input.codeExample?.language || 'java'} onChange={event => change({ codeExample: { code: input.codeExample?.code || '', language: event.target.value as 'java' | 'python' | 'text' } })}>
+          <Select id="lesson-language" size="sm" className="form-select-trigger--inline" disabled={pending || preview} value={input.codeExample?.language || 'java'} onValueChange={value => change({ codeExample: { code: input.codeExample?.code || '', language: value as 'java' | 'python' | 'text' } })}>
             <option value="java">Java</option><option value="python">Python</option><option value="text">Plain text</option>
-          </select></label></div>
+          </Select></label></div>
         <textarea aria-label="Example source code" spellCheck={false} className="lesson-source" rows={6} maxLength={50_000} value={input.codeExample?.code || ''} onChange={event => change({ codeExample: { language: input.codeExample?.language || 'java', code: event.target.value } })} placeholder="Add a code example for students to read" />
         <div className="lesson-section-head"><h3>External links</h3><button className="lesson-button text" type="button" onClick={() => change({ externalLinks: [...input.externalLinks, { label: '', url: '' }] })}><Plus size={15} aria-hidden="true" />Add link</button></div>
         {input.externalLinks.map((link, index) => <div className="lesson-link-fields" key={index}>
@@ -82,10 +83,10 @@ export function LessonEditor({ lesson, activities, activityLinkingAvailable, pen
         </div>
         <h3>Completion</h3>
         <label htmlFor="lesson-completion">How do students complete this lesson?</label>
-        <select id="lesson-completion" value={input.completionMode} onChange={event => change({ completionMode: event.target.value as LessonInput['completionMode'] })}>
+        <Select id="lesson-completion" size="sm" disabled={pending || preview} value={input.completionMode} onValueChange={value => change({ completionMode: value as LessonInput['completionMode'] })}>
           <option value="MANUAL">Manual — student marks as completed</option>
           <option value="CONDITION_BASED" disabled={!activityLinkingAvailable && input.completionMode !== 'CONDITION_BASED'}>Condition based — linked assignment or quiz</option>
-        </select>
+        </Select>
         {input.completionMode === 'CONDITION_BASED' && <div><p className="lesson-muted">Select the linked assignments or quizzes required for completion. Their completion conditions are evaluated by the server.</p>
           {activities.filter(activity => activity.type !== 'PRACTICE' && input.activityIds.includes(activity.id)).map(activity => <label key={activity.id} className="lesson-checkbox">
             <input type="checkbox" disabled={!activityLinkingAvailable} checked={input.requiredActivityIds.includes(activity.id)} onChange={event => change({ requiredActivityIds: event.target.checked ? [...input.requiredActivityIds, activity.id] : input.requiredActivityIds.filter(id => id !== activity.id) })} />Require {activity.title}

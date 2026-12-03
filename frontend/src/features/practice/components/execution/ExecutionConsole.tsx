@@ -11,12 +11,9 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import {
-  JudgeProviderErrorAlert,
-  JudgeStatusBadge,
-  type JudgeProviderError,
-  type JudgeStatus,
-} from '@/features/judge';
+import { JudgeProviderErrorAlert } from '@/features/judge/components/JudgeProviderErrorAlert';
+import { JudgeStatusBadge } from '@/features/judge/components/JudgeStatusBadge';
+import type { JudgeProviderError, JudgeStatus } from '@/features/judge/types';
 import type { ClassifiedPracticeError } from '../../api/practiceApi';
 import type { PracticeLanguage, PracticeVerdict, RunResult } from '../../types';
 import {

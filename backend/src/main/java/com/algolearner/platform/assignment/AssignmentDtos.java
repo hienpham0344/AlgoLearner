@@ -242,6 +242,63 @@ public final class AssignmentDtos {
         }
     }
 
+    public record AdminAssignmentQuestionSummary(
+            UUID questionId,
+            String questionType,
+            String title,
+            String prompt,
+            int orderIndex,
+            BigDecimal points,
+            BigDecimal questionWeight,
+            List<BigDecimal> codeCaseWeights,
+            Integer codeTestcaseCount,
+            boolean canEditCodeCaseWeights
+    ) {
+        public AdminAssignmentQuestionSummary {
+            if (codeCaseWeights != null) codeCaseWeights = List.copyOf(codeCaseWeights);
+        }
+    }
+
+    public record AdminAssignmentSummary(
+            UUID assignmentId,
+            UUID classroomId,
+            String title,
+            String type,
+            String status,
+            Instant startTime,
+            Instant deadline,
+            UUID publishedRevisionId,
+            Instant createdAt,
+            long totalAttemptCount,
+            long submittedAttemptCount,
+            long gradedAttemptCount,
+            List<AdminAssignmentQuestionSummary> questions
+    ) {
+        public AdminAssignmentSummary {
+            questions = List.copyOf(questions);
+        }
+    }
+
+    public record AdminSubmissionSummary(
+            UUID attemptId,
+            UUID studentId,
+            String studentFullName,
+            String studentEmail,
+            int attemptNumber,
+            String status,
+            BigDecimal score,
+            BigDecimal maxScore,
+            Instant submittedAt,
+            Instant gradedAt,
+            boolean late,
+            UUID currentEvaluationId,
+            UUID publishedEvaluationId,
+            String gradeSource,
+            int evaluationCount,
+            UUID revisionId,
+            String snapshotProvenance
+    ) { }
+
     public record AssignmentSummaryView(
             UUID id,
             UUID classroomId,

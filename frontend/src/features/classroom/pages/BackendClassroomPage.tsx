@@ -12,6 +12,7 @@ import { useClassroomSource } from '../context/ClassroomSourceContext';
 import type { ClassroomShellModel } from '../hooks/useClassroomShellData';
 import { classroomHref, normalizeClassroomSearch, resolveClassroomSection, type ClassroomSection } from '../navigation/classroomNavigation';
 import { BackendClassroomPeoplePanel } from '../components/BackendClassroomPeoplePanel';
+import { AdminClassroomMembersAuditPanel } from '../admin/components/AdminClassroomMembersAuditPanel';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import {
   classroomApi,
@@ -36,6 +37,10 @@ import {
 import { ClassroomAnnouncementsList } from '../components/ClassroomAnnouncementsList';
 import { ClassroomPolicyOverview } from '../components/ClassroomPolicyOverview';
 import { ClassroomTeacherOverview } from '../components/ClassroomTeacherOverview';
+import { adminAuditApi, adminAuditKeys } from '@/features/admin/api/adminAuditApi';
+import { AdminClassroomInspectPanel } from '@/features/admin/components/AdminClassroomInspectPanel';
+import { RecentClassroomAuditTrail } from '../components/ClassroomHeader';
+import { AdminClassAnalyticsPanel } from '@/features/admin/components/AdminClassAnalyticsPanel';
 import type { DemoPersona, DemoRole } from '../types';
 
 function patchPaginatedFilter<T>(
@@ -102,7 +107,7 @@ function BackendClassroomDetail({ role, id, outletModel }: {
   const location = useLocation();
   const navigate = useNavigate();
   const requested = resolveClassroomSection({ ...location, role });
-  const allowed = role === 'ADMIN' ? ['overview', 'members']
+  const allowed = role === 'ADMIN' ? ['overview', 'members', 'inspect', 'analytics']
     : source.effectiveRole === 'STUDENT' ? ['overview', 'announcements', 'classmates', 'lessons', 'assignments', 'quizzes']
       : ['overview', 'announcements', 'members', 'lessons', 'assignments', 'quizzes'];
   const section = allowed.includes(requested) ? requested : 'overview';
@@ -124,8 +129,9 @@ function BackendClassroomDetail({ role, id, outletModel }: {
 function BackendSectionPendingSkeleton({ section }: { section: ClassroomSection }) {
   const label = section === 'announcements' ? 'Loading classroom announcements…'
     : section === 'members' ? 'Loading classroom members…'
-      : section === 'classmates' ? 'Loading classmates…'
-        : 'Loading classroom section…';
+      : section === 'analytics' ? 'Loading class analytics…'
+        : section === 'classmates' ? 'Loading classmates…'
+          : 'Loading classroom section…';
   return (
     <div className="classroom-section-skeleton" role="status" aria-busy="true" aria-label={label}>
       <span className="sr-only">{label}</span>
@@ -268,6 +274,9 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
 
   const base = `/${role.toLowerCase()}/classrooms`;
   const content = model?.classroom;
+  const auditPagination = role === 'ADMIN' && section === 'members'
+    ? (members.data ?? client.getQueryData<PaginatedData<ClassroomMemberRecord>>(classroomKeys.members(id || '', 0)))?.pagination
+    : undefined;
   const canManageEnrollment = Boolean(content && !isPreview && role === 'TEACHER' && content.ownerId === user?.id);
   if (!id) return <ClassroomLayout role={role} persona={persona} breadcrumbChild={content?.name}>
       <BackendClassroomListView
@@ -379,9 +388,8 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
       {content && <>
           {/* Tab 1: OVERVIEW */}
           {section === 'overview' && role === 'ADMIN' && (
-            <div className="classroom-content-reveal">
-              <ClassroomPolicyOverview />
-            </div>
+            <BackendAdminOverview classId={id}
+              activeMembersCount={model?.counts.members.status === 'ready' ? model.counts.members.value : undefined} />
           )}
           {section === 'overview' && role === 'TEACHER' && !isPreview && (
             <div className={model?.lessonsPending ? undefined : 'classroom-content-reveal'}>
@@ -503,7 +511,25 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
             );
           })()}
 
-          {section === 'members' && role !== 'STUDENT' && !isPreview && resourcesSupported && (
+          {section === 'members' && role === 'ADMIN' && !isPreview && resourcesSupported && (
+            <AdminClassroomMembersAuditPanel
+              classroomCode={content.classCode ?? ''}
+              ownerName={('ownerName' in content && content.ownerName) || content.ownerId}
+              ownerEmail={'ownerEmail' in content ? content.ownerEmail : undefined}
+              members={members.data?.items.map(({ studentId, username, email, status, joinedAt }) => ({
+                studentId, fullName: username.trim() || email.trim() || studentId, username, email, status, joinedAt,
+              })) ?? []}
+              totalElements={auditPagination?.totalElements}
+              activeTotalCount={model?.counts.members.status === 'ready' ? model.counts.members.value : undefined}
+              page={memberPage}
+              totalPages={auditPagination?.totalPages}
+              onPageChange={setMemberPage}
+              loading={members.isPending}
+              error={members.isError ? classroomError(members.error) : undefined}
+            />
+          )}
+
+          {section === 'members' && role === 'TEACHER' && !isPreview && resourcesSupported && (
             <div className={members.isPending && !members.data ? undefined : 'classroom-content-reveal'}>
               <BackendClassroomPeoplePanel
                 role={role}
@@ -581,6 +607,27 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
               />
             </div>
           )}
+
+          {section === 'inspect' && role === 'ADMIN' && (
+            <AdminClassroomInspectPanel mode="backend" classroomId={id} classroomStatus={content.status} classroomName={content.name} />
+          )}
+          {section === 'analytics' && role === 'ADMIN' && (
+            <div className="classroom-content-reveal">
+              <AdminClassAnalyticsPanel
+                classroomId={id}
+                classroomName={content.name}
+                classroomCode={content.classCode ?? undefined}
+                teacherName={'ownerName' in content ? content.ownerName : undefined}
+                studentCount={
+                  members.data?.pagination.totalElements ??
+                  (model?.counts.members.status === 'ready' ? model.counts.members.value : undefined) ??
+                  ('members' in content
+                    ? content.members.filter(member => member.status === 'ACTIVE').length
+                    : undefined)
+                }
+              />
+            </div>
+          )}
       </>}
     </div>}
     {confirmation && <ConfirmationModal
@@ -591,4 +638,46 @@ function BackendClassroomContent({ role, model, section = 'overview', isPreview 
       onCancel={() => { setConfirmation(null); setError(''); }}
     />}
   </>;
+}
+
+
+function BackendAdminOverview({ classId, activeMembersCount }: { classId: string; activeMembersCount?: number }) {
+  const byClassroomParams = { classroomId: classId, page: 0, size: 5 };
+  const byTargetParams = { q: classId, page: 0, size: 5 };
+  const trail = useQuery({
+    queryKey: [...adminAuditKeys.all, 'classroom-overview', classId] as const,
+    queryFn: async ({ signal }) => {
+      const [byClassroom, byTarget] = await Promise.all([
+        adminAuditApi.list(byClassroomParams, signal),
+        adminAuditApi.list(byTargetParams, signal),
+      ]);
+      const seen = new Map<string, typeof byClassroom.items[number]>();
+      for (const entry of [...byClassroom.items, ...byTarget.items]) {
+        const matchesClassroom = entry.classroomId === classId || entry.targetId === classId;
+        if (matchesClassroom && !seen.has(entry.id)) seen.set(entry.id, entry);
+      }
+      return Array.from(seen.values())
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 5);
+    },
+    retry: false,
+  });
+
+  return <div className="classroom-content-reveal space-y-4">
+    <ClassroomPolicyOverview canHardDelete={(activeMembersCount ?? 0) > 0 ? false : undefined} />
+    <RecentClassroomAuditTrail
+      href={`/admin/audit-logs?q=${encodeURIComponent(classId)}`}
+      loading={trail.isPending}
+      onRetry={trail.isError ? () => void trail.refetch() : undefined}
+      entries={(trail.data ?? []).map(entry => ({
+        id: entry.id,
+        action: entry.action,
+        actor: `${entry.actorUsername || entry.actorId || 'System'}${entry.actorRole ? ` (${entry.actorRole})` : ''}`,
+        outcome: entry.outcome,
+        reason: entry.reason,
+        target: [entry.targetType, entry.targetId].filter(Boolean).join(' · '),
+        createdAt: entry.createdAt,
+      }))}
+    />
+  </div>;
 }

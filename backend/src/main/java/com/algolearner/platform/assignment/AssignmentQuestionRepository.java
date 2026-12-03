@@ -12,6 +12,8 @@ public interface AssignmentQuestionRepository extends JpaRepository<AssignmentQu
     @org.springframework.data.jpa.repository.Query("select q from AssignmentQuestionEntity q where q.assignment.id=:assignmentId and q.retired=false order by q.displayOrder")
     List<AssignmentQuestionEntity> findByAssignmentIdOrderByDisplayOrderAsc(@org.springframework.data.repository.query.Param("assignmentId") UUID assignmentId);
 
+    List<AssignmentQuestionEntity> findByAssignmentIdInAndRetiredFalseOrderByDisplayOrderAscIdAsc(List<UUID> assignmentIds);
+
     Optional<AssignmentQuestionEntity> findByIdAndAssignmentId(UUID id, UUID assignmentId);
 
     @org.springframework.data.jpa.repository.Query("select count(q) from AssignmentQuestionEntity q where q.assignment.id=:assignmentId and q.retired=false")
