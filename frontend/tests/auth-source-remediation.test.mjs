@@ -332,14 +332,19 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
     assert.match(container.textContent, /student1/);
     assert.doesNotMatch(container.textContent, /Backend connection is required/);
 
-    // Switch to mock source: must render interactive local prototype workspace with prototype notice rather than blocking
+    // Switching to mock source renders the local prototype workspace and its controls.
     await act(async () => { mod.observeApiSource('mock'); });
     await flush();
-    assert.match(container.textContent, /Frontend Prototype Mode/);
-    assert.match(container.textContent, /running interactive local prototype store/i);
-    assert.match(container.textContent, /Account Management/);
-    assert.match(container.textContent, /Reset Demo Data/);
+    const prototypeBanner = container.querySelector('aside[aria-label="Frontend prototype"]');
+    assert.ok(prototypeBanner);
+    assert.match(prototypeBanner.textContent, /Frontend Prototype Mode · Local Storage/);
+    assert.equal(container.querySelector('h1')?.textContent, 'Accounts');
+    const resetButton = [...prototypeBanner.querySelectorAll('button')]
+      .find(button => button.textContent.trim() === 'Reset Demo Data');
+    assert.ok(resetButton);
+    assert.equal(resetButton.disabled, false);
     assert.match(container.textContent, /alex_chen/);
+    assert.equal(listCalls, 1);
   } finally {
     await act(async () => { root.unmount(); });
     queryClient.clear();

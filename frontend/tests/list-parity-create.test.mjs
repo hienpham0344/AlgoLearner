@@ -25,7 +25,25 @@ const module = { exports: {} };
 new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(module, module.exports, require);
 const { CreateClassroomModal, BackendCreateClassroomModal, BackendClassroomListView } = module.exports;
 
-for (const role of ['TEACHER', 'ADMIN', 'STUDENT']) {
+test('ADMIN backend empty list shows the governance empty state and create action', () => {
+  const html = renderToStaticMarkup(React.createElement(MemoryRouter, {}, React.createElement(BackendClassroomListView, {
+    role: 'ADMIN', base: '/admin/classrooms', pending: false, error: '', notice: '',
+    listData: { items: [], pagination: { page: 0, size: 20, totalElements: 0, totalPages: 0 } },
+    listPending: false, listIsError: false, pageNumber: 0, notificationPage: 0,
+    notificationsPending: false, notificationsIsError: false, onClearFeedback() {},
+  })));
+  const document = new JSDOM(html).window.document;
+  assert.equal(document.querySelector('h1')?.textContent, 'Classrooms');
+  assert.equal(document.querySelector('.admin-empty-state h2')?.textContent, 'No classrooms yet');
+  assert.equal(document.querySelectorAll('tbody tr').length, 0);
+  const createButton = [...document.querySelectorAll('button')]
+    .find(button => button.textContent.trim() === 'Create for Teacher');
+  assert.ok(createButton);
+  assert.equal(createButton.disabled, false);
+  assert.doesNotMatch(html, /AlgoLearner Minimal Workspace/);
+});
+
+for (const role of ['TEACHER', 'STUDENT']) {
   test(`${role} backend empty list uses the canonical demo empty state`, () => {
     const html = renderToStaticMarkup(React.createElement(MemoryRouter, {}, React.createElement(BackendClassroomListView, {
       role, base: `/${role.toLowerCase()}/classrooms`, pending: false, error: '', notice: '',
