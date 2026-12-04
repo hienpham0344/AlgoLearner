@@ -1,0 +1,31 @@
+.public-problem-authoring { max-width: 1060px; width: 100%; margin: 0 auto; padding: 28px 24px 70px; color: #182629; }
+.public-problem-page-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; border-bottom: 1px solid #d8dedb; padding-bottom: 20px; }
+.public-problem-page-head h1 { margin: 4px 0; font-size: clamp(28px, 3vw, 42px); letter-spacing: -.03em; }
+.public-problem-page-head p { margin: 0; color: #52615e; }
+.public-problem-authoring a { color: #154f48; }
+.public-problem-form { margin: 24px 0 16px; }
+.public-problem-form fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.public-problem-form > fieldset { display: grid; gap: 20px; }
+.public-problem-form label { display: grid; gap: 6px; color: #243936; font-size: 14px; font-weight: 600; }
+.public-problem-form input:not([type="checkbox"]), .public-problem-form textarea, .public-problem-form select { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid #bfcac6; border-radius: 7px; background: #fff; color: #182629; font: inherit; font-weight: 400; }
+.public-problem-form input:focus-visible, .public-problem-form textarea:focus-visible, .public-problem-form select:focus-visible { outline: 2px solid #187968; outline-offset: 2px; }
+.public-problem-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.public-problem-form .public-problem-language { display: flex; flex-wrap: wrap; gap: 14px; }
+.public-problem-language legend { font-weight: 700; margin-bottom: 8px; }
+.public-problem-language label, .public-problem-case label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: 8px; }
+.public-problem-form section { border-top: 1px solid #d8dedb; padding-top: 14px; }
+.public-problem-form section h2 { font-size: 22px; margin: 0 0 4px; }
+.public-problem-form section p { margin: 0 0 14px; color: #52615e; }
+.public-problem-form .public-problem-case { display: grid; gap: 12px; border: 1px solid #d7dfdb; border-radius: 10px; padding: 16px; margin: 0 0 14px; background: #fffefa; }
+.public-problem-case legend { padding: 0 4px; font-weight: 700; }
+.public-problem-form button:not(.practice-btn-primary), .public-problem-pagination button { width: fit-content; padding: 8px 12px; border: 1px solid #9aada5; border-radius: 7px; background: #fff; color: #164b43; cursor: pointer; }
+.public-problem-form button:disabled, .public-problem-pagination button:disabled { opacity: .5; cursor: not-allowed; }
+.public-problem-error, .public-problem-review-note { padding: 12px 14px; border-radius: 7px; background: #fff0ee; color: #8b2d25; }
+.public-problem-review-note { background: #fff8df; color: #684e12; }
+.public-problem-notice { padding: 12px 14px; border-radius: 7px; background: #e9f8ee; color: #185d39; }
+.public-problem-proposal-list { padding: 0; list-style: none; display: grid; gap: 10px; }
+.public-problem-proposal-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 16px; border: 1px solid #d7dfdb; border-radius: 8px; background: #fff; }
+.public-problem-proposal-list a { display: flex; gap: 16px; flex-wrap: wrap; }
+.public-problem-proposal-list time { color: #52615e; font-size: 13px; }
+.public-problem-pagination { display: flex; align-items: center; gap: 14px; }
+@media (max-width: 650px) { .public-problem-authoring { padding: 20px 16px 60px; } .public-problem-form-grid { grid-template-columns: 1fr; } }

@@ -548,7 +548,7 @@ Because every move between adjacent open cells has unit cost $1$, **BFS** from $
         }
 
         if (route === '/api/v1/problems/statistics/me' && method === 'GET') {
-          ok(response, { solved: 1, currentStreak: 2, highestStreak: 5 });
+          ok(response, { solved: 1, solvedByDifficulty: { EASY: 0, MEDIUM: 1, HARD: 0 }, totalSubmissions: 3, acceptanceRate: 33.3, currentStreak: 2, highestStreak: 5 });
           return;
         }
 

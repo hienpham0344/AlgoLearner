@@ -29,11 +29,13 @@ test('student taskbar excludes Class lessons, Notifications and Profile and keep
   assert.equal(lessonsMap['My classes'].isCurrent, true);
 });
 
-test('teacher and admin taskbars exclude Notifications, Profile, Class lessons and Practice links', () => {
+test('teacher taskbar exposes public practice and proposals while admin keeps its separate workspace', () => {
   const teacherLessons = getWorkspaceNavItems('TEACHER', '/teacher/classrooms/cls-algo-2026/lessons');
-  assert.equal(teacherLessons.some((item) => /practice|class lessons|notification|profile/i.test(item.label)), false);
+  assert.equal(teacherLessons.some((item) => /class lessons|notification|profile/i.test(item.label)), false);
   const teacherMap = Object.fromEntries(teacherLessons.map((item) => [item.label, item]));
   assert.equal(teacherMap['My classes'].isCurrent, true);
+  assert.equal(teacherMap['Coding practice'].href, '/practice?scope=public');
+  assert.equal(teacherMap['Problem proposals'].href, '/teacher/public-problems');
 
   const adminClassrooms = getWorkspaceNavItems('ADMIN', '/admin/classrooms');
   assert.equal(adminClassrooms.some((item) => /practice|notification|profile|security$/i.test(item.label)), false);

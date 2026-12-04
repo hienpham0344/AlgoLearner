@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -608,6 +609,7 @@ export function ProblemReviewDrawer({
     >
       {problem && (
         <div className="admin-mod-drawer-body">
+          {!isDemoMode && <p><Link to={`/admin/problems/${encodeURIComponent(problem.id)}/edit`} onClick={onClose}>Edit problem content and test cases</Link></p>}
           {!isDemoMode && detailQuery.isError && (
             <div
               role="alert"

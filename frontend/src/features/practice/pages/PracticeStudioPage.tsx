@@ -305,6 +305,7 @@ export const PracticeStudioPage: React.FC = () => {
       >
         <PublicProblemGallery
           userId={userId}
+          canContribute={user?.role === 'TEACHER'}
           recentDraft={recentDraft}
           onSwitchToClassroom={() => updateParams({ scope: null, page: '0', selected: null }, true)}
         />

@@ -14,6 +14,9 @@ import type {
   PublicProblemSummary,
   PublicSubmissionRecord,
   PublicSubmissionDetail,
+  PublicProblemContent,
+  PublicProblemContribution,
+  PublicProblemContributionSummary,
   RunResult,
 } from '../types';
 
@@ -60,6 +63,8 @@ export const practiceKeys = {
   publicJob: (problemId: string, jobId: string) =>
     [...practiceKeys.all, 'public-job', problemId, jobId] as const,
   publicStats: () => [...practiceKeys.all, 'public-stats'] as const,
+  contributions: (page: number) => [...practiceKeys.all, 'contributions', page] as const,
+  contribution: (problemId: string) => [...practiceKeys.all, 'contribution', problemId] as const,
 };
 
 const classBase = (classroomId: string) =>
@@ -258,6 +263,33 @@ export const publicPracticeApi = {
 
   statistics: async (): Promise<PublicPracticeStatistics> =>
     unwrap(await apiClient.get<ApiResponse<PublicPracticeStatistics>>(`${publicBase}/statistics/me`)),
+
+  contributions: async (page = 0): Promise<PaginatedData<PublicProblemContributionSummary>> =>
+    pageData(await apiClient.get<PageResponse<PublicProblemContributionSummary>>(`${publicBase}/contributions/me`, { params: { page, size: 20 } })),
+
+  contribution: async (problemId: string): Promise<PublicProblemContribution> =>
+    unwrap(await apiClient.get<ApiResponse<PublicProblemContribution>>(`${publicBase}/${encodeURIComponent(problemId)}/contribution`)),
+
+  createContribution: async (content: PublicProblemContent): Promise<string> =>
+    unwrap(await apiClient.post<ApiResponse<string>>(publicBase, content)),
+
+  updateContribution: async (problemId: string, content: PublicProblemContent): Promise<void> => {
+    await apiClient.put<ApiResponse<null>>(`${publicBase}/${encodeURIComponent(problemId)}`, content);
+  },
+
+  submitReview: async (problemId: string): Promise<void> => {
+    await apiClient.post<ApiResponse<null>>(`${publicBase}/${encodeURIComponent(problemId)}/submit-review`);
+  },
+
+  createAdminProblem: async (content: PublicProblemContent): Promise<string> =>
+    unwrap(await apiClient.post<ApiResponse<string>>('/admin/problems', content)),
+
+  adminProblem: async (problemId: string): Promise<PublicProblemContribution> =>
+    unwrap(await apiClient.get<ApiResponse<PublicProblemContribution>>(`/admin/problems/${encodeURIComponent(problemId)}`)),
+
+  updateAdminProblem: async (problemId: string, content: PublicProblemContent): Promise<void> => {
+    await apiClient.put<ApiResponse<null>>(`/admin/problems/${encodeURIComponent(problemId)}/content`, content);
+  },
 };
 
 export interface ClassifiedPracticeError {

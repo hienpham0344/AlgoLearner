@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -1273,6 +1273,7 @@ export function AdminContentModerationPage() {
             <div className="admin-card-header">
               <h2 className="admin-card-title">Public Problems Queue</h2>
               <span className="role-ledger-tag">{problemsCountTag}</span>
+              {!isDemoMode && <Link className="practice-btn-secondary" to="/admin/problems/new">Create problem</Link>}
             </div>
 
             <div className="admin-toolbar">
