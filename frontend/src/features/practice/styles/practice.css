@@ -4840,25 +4840,101 @@
 }
 
 .public-practice-statistics {
-  margin: 0 0 24px;
-  padding: 20px 24px;
-  border: 1px solid #d7d9d7;
-  border-radius: 14px;
-  background: #fffefa;
+  margin: 0 0 16px;
+  padding: 11px 0 12px;
+  border-top: 1px solid var(--prac-border);
+  border-bottom: 1px solid var(--prac-border);
 }
-.public-practice-statistics-heading {
+.problem-gallery .practice-library-section { margin-top: 0; }
+.public-practice-overview {
   display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: 8px 20px;
-  margin-bottom: 16px;
-  color: #475569;
+  align-items: flex-start;
+}
+.public-practice-metric {
+  min-width: 0;
+  padding: 0 clamp(16px, 2.4vw, 32px);
+}
+.public-practice-metric:first-child { padding-left: 0; }
+.public-practice-metric + .public-practice-metric { border-left: 1px solid var(--prac-border); }
+.public-practice-solved { flex: 1.5; }
+.public-practice-streak { flex: 1; }
+.public-practice-acceptance { flex: 1; }
+.public-practice-metric-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  white-space: nowrap;
+}
+.public-practice-metric-line span {
+  color: var(--prac-secondary);
   font-size: 12px;
 }
-.public-practice-statistics-heading h2 { margin: 2px 0 0; color: #172124; font-size: 20px; }
-.public-practice-statistics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.public-practice-statistics-grid div { padding: 12px 14px; border: 1px solid #e2e5e2; border-radius: 8px; background: #fff; }
-.public-practice-statistics-grid dt { color: #475569; font-size: 12px; }
-.public-practice-statistics-grid dd { margin: 4px 0 0; color: #18272b; font-size: 21px; font-weight: 700; }
-@media (max-width: 700px) { .public-practice-statistics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.public-practice-value {
+  color: var(--prac-ink);
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+}
+.public-practice-solved .public-practice-value { font-size: 25px; }
+.public-practice-streak svg {
+  flex: none;
+  align-self: center;
+  color: #9a4c0e;
+}
+.public-practice-metric p,
+.public-practice-difficulty {
+  margin: 7px 0 0;
+  color: var(--prac-secondary);
+  font: 11px 'JetBrains Mono', ui-monospace, monospace;
+  line-height: 1.4;
+}
+.public-practice-metric p strong,
+.public-practice-difficulty strong { color: var(--prac-ink); font-weight: 700; }
+.public-practice-difficulty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 13px;
+  padding: 0;
+  list-style: none;
+}
+.public-practice-metric p.public-practice-empty {
+  font-family: inherit;
+  font-size: 11px;
+}
+.public-practice-state {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  color: var(--prac-secondary);
+  font-size: 12px;
+}
+.public-practice-state p { margin: 0; }
+.public-practice-state button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--prac-ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 700px) {
+  .problem-gallery .atelier-page-head { padding-bottom: 12px; }
+  .public-practice-statistics { padding: 10px 0; }
+  .public-practice-overview { flex-wrap: wrap; gap: 12px 0; }
+  .public-practice-solved {
+    flex: 0 0 100%;
+    padding: 0 0 9px;
+    border-bottom: 1px solid var(--prac-border);
+  }
+  .public-practice-streak,
+  .public-practice-acceptance { flex: 1 1 50%; }
+  .public-practice-metric + .public-practice-streak { padding-left: 0; border-left: 0; }
+  .public-practice-acceptance { padding-right: 0; }
+  .public-practice-metric-line { flex-wrap: wrap; gap: 3px 6px; white-space: normal; }
+}

@@ -5,6 +5,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { FilterSelect } from '@/components/ui/FilterSelect';
 import type { PaginatedData } from '@/types/api';
 import { classifyPracticeError, practiceKeys, publicPracticeApi } from '../api/practiceApi';
+import { PublicPracticeOverview } from '../components/PublicPracticeOverview';
 import { ProblemFolio } from '../components/folio/ProblemFolio';
 import { PracticeMarkdown } from '../components/shared/PracticeMarkdown';
 import type {
@@ -444,35 +445,16 @@ export function PublicProblemGallery({
           <h1>Public catalog.</h1>
           <p>Explore open algorithm challenges available to practice anytime.</p>
         </div>
-        {statsQuery.data && (
-          <span className="atelier-enrolled">
-            {statsQuery.data.solved} solved · {statsQuery.data.currentStreak}d current streak ·{' '}
-            {statsQuery.data.highestStreak}d best
-          </span>
-        )}
       </header>
 
       <section className="public-practice-statistics" aria-label="My public practice statistics">
-        <div className="public-practice-statistics-heading">
-          <div><span className="practice-kicker">YOUR PRACTICE</span><h2>Progress at a glance</h2></div>
-          <span>Accepted public submissions · Vietnam time (UTC+7)</span>
-        </div>
-        {statsQuery.isPending ? <p role="status">Loading practice statistics…</p> : statsQuery.isError ? (
-          <div role="alert" className="atelier-notice">
+        {statsQuery.isPending ? <p role="status" className="public-practice-state">Loading practice statistics…</p> : statsQuery.isError ? (
+          <div role="alert" className="public-practice-state">
             <p>{classifyPracticeError(statsQuery.error).message}</p>
             <button type="button" onClick={() => void statsQuery.refetch()}>Retry statistics</button>
           </div>
         ) : statsQuery.data ? (
-          <dl className="public-practice-statistics-grid">
-            <div><dt>Problems solved</dt><dd>{statsQuery.data.solved}</dd></div>
-            <div><dt>Easy</dt><dd>{statsQuery.data.solvedByDifficulty?.EASY ?? 0}</dd></div>
-            <div><dt>Medium</dt><dd>{statsQuery.data.solvedByDifficulty?.MEDIUM ?? 0}</dd></div>
-            <div><dt>Hard</dt><dd>{statsQuery.data.solvedByDifficulty?.HARD ?? 0}</dd></div>
-            <div><dt>Official submissions</dt><dd>{statsQuery.data.totalSubmissions ?? 0}</dd></div>
-            <div><dt>Acceptance rate</dt><dd>{Number.isFinite(statsQuery.data.acceptanceRate) ? `${statsQuery.data.acceptanceRate.toFixed(1)}%` : '—'}</dd></div>
-            <div><dt>Current streak</dt><dd>{statsQuery.data.currentStreak} days</dd></div>
-            <div><dt>Best streak</dt><dd>{statsQuery.data.highestStreak} days</dd></div>
-          </dl>
+          <PublicPracticeOverview statistics={statsQuery.data} />
         ) : null}
       </section>
 
