@@ -4,11 +4,20 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
 import { classifyPracticeError, practiceKeys, publicPracticeApi } from '../api/practiceApi';
-import type { PublicProblemContent, PublicProblemContribution } from '../types';
+import type { PublicProblemContent, PublicProblemContribution, PublicProblemContributionSummary } from '../types';
 import { formatVietnamDateTime } from '../utils/practiceFormatters';
 import '../styles/public-problem-contribution.css';
 
 type Case = PublicProblemContent['testCases'][number];
+type ProposalStatus = PublicProblemContributionSummary['status'];
+const statusLabels: Record<ProposalStatus, string> = {
+  DRAFT: 'Draft', PENDING_REVIEW: 'Pending review', APPROVED: 'Approved',
+  CHANGES_REQUESTED: 'Changes requested', REJECTED: 'Rejected',
+};
+const actionLabels: Record<ProposalStatus, string> = {
+  DRAFT: 'Edit proposal', PENDING_REVIEW: 'View proposal', APPROVED: 'View proposal',
+  CHANGES_REQUESTED: 'Review changes', REJECTED: 'Edit proposal',
+};
 const emptyCase = (sample: boolean): Case => ({ input: '', expectedOutput: '', sample, allowDetails: sample });
 const defaultContent = (): PublicProblemContent => ({
   title: '', statement: '', languages: ['JAVA', 'PYTHON'],
@@ -43,25 +52,31 @@ export function PublicProblemContributionListPage() {
   });
   return <WorkspaceLayout role="TEACHER" mainClassName="public-problem-authoring">
     <header className="public-problem-page-head">
-      <div><span className="practice-kicker">PUBLIC PRACTICE</span><h1>My problem proposals</h1><p>Prepare a public challenge for Admin review.</p></div>
-      <Link className="practice-btn-primary" to="/teacher/public-problems/new">New proposal</Link>
+      <div><span className="practice-kicker">PUBLIC PRACTICE / AUTHOR WORKSPACE</span><h1>My proposals.</h1><p>Draft coding challenges and follow their review status.</p></div>
+      <Link className="public-problem-primary-action" to="/teacher/public-problems/new"><span aria-hidden="true">+</span> New proposal</Link>
     </header>
-    <p><Link to="/practice?scope=public">← Public catalog</Link></p>
+    <nav className="public-problem-back" aria-label="Page navigation"><Link to="/practice?scope=public">← Public catalog</Link></nav>
     {user?.role !== 'TEACHER' ? <p role="alert">Teacher access required.</p> : contributions.isPending ? <p role="status">Loading proposals…</p> : contributions.isError ? (
       <div role="alert"><p>{classifyPracticeError(contributions.error).message}</p><button onClick={() => void contributions.refetch()}>Retry</button></div>
     ) : contributions.data?.items.length ? <>
+      <div className="public-problem-list-heading"><h2>Proposal index</h2><span>{contributions.data.pagination.totalElements} {contributions.data.pagination.totalElements === 1 ? 'proposal' : 'proposals'}</span></div>
       <ul className="public-problem-proposal-list">
-        {contributions.data.items.map(item => <li key={item.id}>
-          <Link to={`/teacher/public-problems/${encodeURIComponent(item.id)}`}><strong>{item.title}</strong><span>{item.status.replace(/_/g, ' ')}</span></Link>
-          <time dateTime={item.createdAt}>{formatVietnamDateTime(item.createdAt)} (UTC+7)</time>
+        {contributions.data.items.map((item, index) => <li key={item.id}>
+          <span className="public-problem-row-number" aria-hidden="true">{String(contributions.data.pagination.page * contributions.data.pagination.size + index + 1).padStart(2, '0')}</span>
+          <div className="public-problem-proposal-detail"><Link className="public-problem-proposal-title" to={`/teacher/public-problems/${encodeURIComponent(item.id)}`}>{item.title}</Link><span className="public-problem-proposal-date">Created <time dateTime={item.createdAt}>{formatVietnamDateTime(item.createdAt)} (UTC+7)</time></span></div>
+          <div className="public-problem-row-review" data-status={item.status}>
+            <span className="public-problem-row-caption">REVIEW STATUS</span>
+            <span className="public-problem-status" data-status={item.status}>{statusLabels[item.status]}</span>
+            <Link className="public-problem-row-action" to={`/teacher/public-problems/${encodeURIComponent(item.id)}`}>{actionLabels[item.status]} <span aria-hidden="true">↗</span></Link>
+          </div>
         </li>)}
       </ul>
-      <div className="public-problem-pagination">
+      {contributions.data.pagination.totalPages > 1 && <div className="public-problem-pagination">
         <button type="button" disabled={contributions.data.pagination.isFirst} onClick={() => setPage(value => value - 1)}>Previous</button>
         <span>Page {page + 1} of {Math.max(1, contributions.data.pagination.totalPages)}</span>
         <button type="button" disabled={contributions.data.pagination.isLast} onClick={() => setPage(value => value + 1)}>Next</button>
-      </div>
-    </> : <p>No proposals yet. Create your first problem to begin.</p>}
+      </div>}
+    </> : <div className="public-problem-empty"><h2>No proposals yet.</h2><p>Start with a problem statement and a sample test case.</p><Link to="/teacher/public-problems/new">Create a proposal →</Link></div>}
   </WorkspaceLayout>;
 }
 
@@ -75,6 +90,7 @@ export function PublicProblemContributionEditorPage({ admin = false }: { admin?:
   const [error, setError] = useState('');
   const [savedId, setSavedId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [selectedCaseIndex, setSelectedCaseIndex] = useState(0);
   const detail = useQuery({
     queryKey: [...practiceKeys.contribution(problemId ?? ''), admin ? 'admin' : 'teacher'],
     queryFn: () => admin ? publicPracticeApi.adminProblem(problemId!) : publicPracticeApi.contribution(problemId!),
@@ -86,6 +102,7 @@ export function PublicProblemContributionEditorPage({ admin = false }: { admin?:
     setContent(editable);
     setTagsText(editable.tags.join(', '));
     setDirty(false);
+    setSelectedCaseIndex(0);
   }, [detail.data]);
 
   const activeId = savedId ?? (problemId && problemId !== 'new' ? problemId : null);
@@ -127,44 +144,47 @@ export function PublicProblemContributionEditorPage({ admin = false }: { admin?:
     setError(''); save.mutate(payload);
   };
   const contribution: PublicProblemContribution | undefined = detail.data;
+  const selectedCase = content.testCases[selectedCaseIndex];
   return <WorkspaceLayout role={admin ? 'ADMIN' : 'TEACHER'} mainClassName="public-problem-authoring">
-    <header className="public-problem-page-head"><div><span className="practice-kicker">PUBLIC PRACTICE</span><h1>{admin ? activeId ? 'Edit public problem' : 'Create public problem' : activeId ? 'Edit proposal' : 'New proposal'}</h1><p>Write a clear statement, sample and hidden tests, then save the draft.</p></div></header>
-    <p><Link to={admin ? '/admin/submissions?tab=problems' : '/teacher/public-problems'}>← Back to {admin ? 'moderation' : 'my proposals'}</Link></p>
+    <nav className="public-problem-back" aria-label="Page navigation"><Link to={admin ? '/admin/submissions?tab=problems' : '/teacher/public-problems'}>← Back to {admin ? 'moderation' : 'my proposals'}</Link></nav>
+    <header className="public-problem-page-head public-problem-editor-head"><div><span className="practice-kicker">PUBLIC PRACTICE / {admin ? 'ADMIN WORKSPACE' : 'AUTHOR WORKSPACE'}</span><h1>{admin ? activeId ? 'Edit public problem.' : 'Create public problem.' : activeId ? 'Edit proposal.' : 'New proposal.'}</h1><p>Shape the challenge, configure the judge, and check each test case.</p></div></header>
     {detail.isPending && Boolean(problemId && problemId !== 'new') ? <p role="status">Loading problem…</p> : detail.isError ? <p role="alert">{classifyPracticeError(detail.error).message}</p> : <>
-      {contribution?.reviewReason && <p role="note" className="public-problem-review-note">Admin review note: {contribution.reviewReason}</p>}
-      {contribution && <p>Review: <strong>{contribution.status.replace(/_/g, ' ')}</strong> · Publication: <strong>{contribution.publicationStatus}</strong></p>}
-      {!canEdit && <p role="status">This proposal is read only in its current state.</p>}
-      <form className="public-problem-form" onSubmit={handleSave} onChange={() => setDirty(true)}>
-        <fieldset disabled={!canEdit || save.isPending}>
-          <label>Title<input value={content.title} maxLength={255} required onChange={event => setContent(current => ({ ...current, title: event.target.value }))} /></label>
-          <label>Problem statement<textarea value={content.statement} rows={9} maxLength={100000} required onChange={event => setContent(current => ({ ...current, statement: event.target.value }))} /></label>
-          <div className="public-problem-form-grid">
-            <label>Difficulty<select value={content.difficulty} onChange={event => setContent(current => ({ ...current, difficulty: event.target.value as PublicProblemContent['difficulty'] }))}><option value="EASY">Easy</option><option value="MEDIUM">Medium</option><option value="HARD">Hard</option></select></label>
-            <label>Tags, comma separated<input value={tagsText} onChange={event => setTagsText(event.target.value)} /></label>
-          </div>
-          <fieldset className="public-problem-language"><legend>Languages</legend>{(['JAVA', 'PYTHON'] as const).map(language => <label key={language}><input type="checkbox" checked={content.languages.includes(language)} onChange={event => setContent(current => ({ ...current, languages: event.target.checked ? [...current.languages, language] : current.languages.filter(value => value !== language) }))} />{language === 'JAVA' ? 'Java' : 'Python'}</label>)}</fieldset>
-          <div className="public-problem-form-grid">
-            <label>Compile limit (seconds)<input type="number" min={1} max={10} value={content.limits.compileSeconds} onChange={event => setContent(current => ({ ...current, limits: { ...current.limits, compileSeconds: Number(event.target.value) } }))} /></label>
-            <label>Runtime limit (ms)<input type="number" min={1} max={5000} value={content.limits.runtimeMillis} onChange={event => setContent(current => ({ ...current, limits: { ...current.limits, runtimeMillis: Number(event.target.value) } }))} /></label>
-            <label>Output limit (bytes)<input type="number" min={1} max={65536} value={content.limits.outputBytes} onChange={event => setContent(current => ({ ...current, limits: { ...current.limits, outputBytes: Number(event.target.value) } }))} /></label>
-            <label>Judge feedback<select value={content.feedback} onChange={event => setContent(current => ({ ...current, feedback: event.target.value as PublicProblemContent['feedback'] }))}><option value="PASS_FAIL">Pass/fail</option><option value="TESTCASE_STATUS">Testcase status</option><option value="FULL_DETAILS">Full details</option></select></label>
-          </div>
-          <section aria-label="Test cases"><h2>Test cases</h2><p>Hidden cases remain private to the author and Admin.</p>
-            {content.testCases.map((test, index) => <fieldset className="public-problem-case" key={index}><legend>Case {index + 1} · {test.sample ? 'Sample' : 'Hidden'}</legend>
-              <label><input type="checkbox" checked={test.sample} onChange={event => updateCase(index, { sample: event.target.checked, allowDetails: event.target.checked })} /> Public sample</label>
-              <label>Input<textarea value={test.input} rows={3} onChange={event => updateCase(index, { input: event.target.value })} /></label>
-              <label>Expected output<textarea value={test.expectedOutput} rows={3} onChange={event => updateCase(index, { expectedOutput: event.target.value })} /></label>
-              <button type="button" disabled={content.testCases.length <= 2} onClick={() => { setDirty(true); setContent(current => ({ ...current, testCases: current.testCases.filter((_, offset) => offset !== index) })); }}>Remove case</button>
-            </fieldset>)}
-            <button type="button" onClick={() => { setDirty(true); setContent(current => ({ ...current, testCases: [...current.testCases, emptyCase(false)] })); }}>Add test case</button>
-          </section>
-          <label>Official editorial (optional)<textarea value={content.editorial ?? ''} rows={6} maxLength={100000} onChange={event => setContent(current => ({ ...current, editorial: event.target.value }))} /></label>
-          <button className="practice-btn-primary" type="submit">{save.isPending ? 'Saving…' : 'Save draft'}</button>
-        </fieldset>
-      </form>
+      <div className="public-problem-action-bar">
+        <div className="public-problem-workflow">{contribution && <><span className="public-problem-status" data-status={contribution.status}>{statusLabels[contribution.status]}</span><span className="public-problem-publication">Publication: {contribution.publicationStatus.toLowerCase()}</span></>}</div>
+        <div className="public-problem-actions">
+          {!admin && activeId && canEdit && !save.isPending && <button type="button" className="public-problem-secondary-action" disabled={submit.isPending || dirty} onClick={() => submit.mutate()}>{submit.isPending ? 'Submitting…' : 'Submit for review'}</button>}
+          {canEdit && <button className="public-problem-primary-action" form="public-problem-form" type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save draft'}</button>}
+        </div>
+      </div>
+      {contribution?.reviewReason && ['CHANGES_REQUESTED', 'REJECTED'].includes(contribution.status) && <div role="note" className="public-problem-review-note"><strong>Reviewer feedback</strong><p>{contribution.reviewReason}</p></div>}
+      {!canEdit && <p role="status" className="public-problem-readonly">This proposal is read only in its current state.</p>}
       {error && <p role="alert" className="public-problem-error">{error}</p>}
       {notice && <p role="status" className="public-problem-notice">{notice}</p>}
-      {!admin && activeId && canEdit && !save.isPending && <><button type="button" className="practice-btn-secondary" disabled={submit.isPending || dirty} onClick={() => submit.mutate()}>{submit.isPending ? 'Submitting…' : 'Submit for review'}</button>{dirty && <p role="status">Save your changes before submitting for review.</p>}</>}
+      {dirty && !admin && activeId && canEdit && <p role="status" className="public-problem-unsaved">Save your changes before submitting for review.</p>}
+      <form id="public-problem-form" className="public-problem-form" onSubmit={handleSave} onChange={() => setDirty(true)}>
+          <div className="public-problem-editor-layout">
+            <div className="public-problem-editor-main">
+              <section className="public-problem-section" aria-labelledby="problem-details-title"><div className="public-problem-section-heading"><span>01 / CONTENT</span><h2 id="problem-details-title">Problem details</h2></div>
+                <fieldset disabled={!canEdit || save.isPending}>
+                <label>Title<input value={content.title} maxLength={255} required placeholder="e.g. Two Sum" onChange={event => setContent(current => ({ ...current, title: event.target.value }))} /></label>
+                <label>Problem statement<textarea value={content.statement} rows={7} maxLength={100000} required placeholder="Describe the task, input and expected output." onChange={event => setContent(current => ({ ...current, statement: event.target.value }))} /></label>
+                <div className="public-problem-form-grid"><label>Difficulty<select value={content.difficulty} onChange={event => setContent(current => ({ ...current, difficulty: event.target.value as PublicProblemContent['difficulty'] }))}><option value="EASY">Easy</option><option value="MEDIUM">Medium</option><option value="HARD">Hard</option></select></label><label>Tags, comma separated<input value={tagsText} placeholder="arrays, strings" onChange={event => setTagsText(event.target.value)} /></label></div>
+                </fieldset>
+              </section>
+              <section className="public-problem-section" aria-labelledby="test-cases-title"><div className="public-problem-section-heading"><span>02 / VERIFICATION</span><h2 id="test-cases-title">Test cases</h2><p>Samples are visible to learners. Hidden cases stay private.</p></div>
+                <div className="public-problem-case-toolbar"><div className="public-problem-case-tabs" role="group" aria-label="Choose test case">{content.testCases.map((test, index) => <button key={index} type="button" className="public-problem-case-tab" aria-pressed={selectedCaseIndex === index} onClick={() => setSelectedCaseIndex(index)}>Case {index + 1} <span>{test.sample ? 'Sample' : 'Hidden'}</span></button>)}</div><button type="button" className="public-problem-add-case" disabled={!canEdit || save.isPending || content.testCases.length >= 100} onClick={() => { setDirty(true); setSelectedCaseIndex(content.testCases.length); setContent(current => ({ ...current, testCases: [...current.testCases, emptyCase(false)] })); }}>+ Add test case</button></div>
+                {selectedCase && <fieldset className="public-problem-case-editor" disabled={!canEdit || save.isPending}><div className="public-problem-case-editor-head"><span>CASE {selectedCaseIndex + 1} / {content.testCases.length}</span><button type="button" className="public-problem-remove-case" disabled={content.testCases.length <= 2} onClick={() => { setDirty(true); setSelectedCaseIndex(index => Math.min(index, content.testCases.length - 2)); setContent(current => ({ ...current, testCases: current.testCases.filter((_, offset) => offset !== selectedCaseIndex) })); }}>Remove case</button></div><label className="public-problem-sample-toggle"><input type="checkbox" checked={selectedCase.sample} onChange={event => updateCase(selectedCaseIndex, { sample: event.target.checked, allowDetails: event.target.checked })} /> Public sample</label><div className="public-problem-form-grid"><label>Input<textarea className="public-problem-code-field" value={selectedCase.input} rows={5} onChange={event => updateCase(selectedCaseIndex, { input: event.target.value })} /></label><label>Expected output<textarea className="public-problem-code-field" value={selectedCase.expectedOutput} rows={5} onChange={event => updateCase(selectedCaseIndex, { expectedOutput: event.target.value })} /></label></div></fieldset>}
+              </section>
+              <section className="public-problem-section" aria-labelledby="editorial-title"><div className="public-problem-section-heading"><span>03 / REFERENCE</span><h2 id="editorial-title">Official editorial <small>Optional</small></h2></div><fieldset disabled={!canEdit || save.isPending}><label>Editorial<textarea value={content.editorial ?? ''} rows={6} maxLength={100000} onChange={event => setContent(current => ({ ...current, editorial: event.target.value }))} /></label></fieldset></section>
+            </div>
+            <aside className="public-problem-settings" aria-labelledby="judge-settings-title"><div className="public-problem-section-heading"><span>JUDGE CONFIGURATION</span><h2 id="judge-settings-title">Judge settings</h2></div>
+              <fieldset disabled={!canEdit || save.isPending}>
+              <fieldset className="public-problem-language"><legend>Languages</legend>{(['JAVA', 'PYTHON'] as const).map(language => <label key={language}><input type="checkbox" checked={content.languages.includes(language)} onChange={event => setContent(current => ({ ...current, languages: event.target.checked ? [...current.languages, language] : current.languages.filter(value => value !== language) }))} />{language === 'JAVA' ? 'Java' : 'Python'}</label>)}</fieldset>
+              <div className="public-problem-settings-fields"><label>Compile limit <span>seconds · 1–10</span><input type="number" min={1} max={10} value={content.limits.compileSeconds} onChange={event => setContent(current => ({ ...current, limits: { ...current.limits, compileSeconds: Number(event.target.value) } }))} /></label><label>Runtime limit <span>ms · 1–5000</span><input type="number" min={1} max={5000} value={content.limits.runtimeMillis} onChange={event => setContent(current => ({ ...current, limits: { ...current.limits, runtimeMillis: Number(event.target.value) } }))} /></label><label>Output limit <span>bytes · 1–65536</span><input type="number" min={1} max={65536} value={content.limits.outputBytes} onChange={event => setContent(current => ({ ...current, limits: { ...current.limits, outputBytes: Number(event.target.value) } }))} /></label><label>Judge feedback<select value={content.feedback} onChange={event => setContent(current => ({ ...current, feedback: event.target.value as PublicProblemContent['feedback'] }))}><option value="PASS_FAIL">Pass/fail</option><option value="TESTCASE_STATUS">Testcase status</option><option value="FULL_DETAILS">Full details</option></select></label></div>
+              </fieldset>
+            </aside>
+          </div>
+      </form>
     </>}
   </WorkspaceLayout>;
 }
