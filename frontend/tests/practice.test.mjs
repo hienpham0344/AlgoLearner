@@ -199,6 +199,7 @@ test('publicPracticeApi supports catalog filters, saved/bookmark, editorial, and
         get: async (url, config) => {
           globalThis.__practiceApiCalls.push({ method: 'GET', url, config });
           if (url.endsWith('/editorial')) return { data: { success: true, data: '# Editorial' } };
+          if (url.endsWith('/submissions/sub-1')) return { data: { success: true, data: { id: 'sub-1', source: 'print(1)', judgements: [] } } };
           return { data: { success: true, data: { items: [], pagination: { page: 0, size: 20, totalElements: 0, totalPages: 0, isFirst: true, isLast: true } } } };
         },
         put: async (url) => {
@@ -267,6 +268,10 @@ test('publicPracticeApi supports catalog filters, saved/bookmark, editorial, and
     const editorial = await apiModule.publicPracticeApi.editorial('pub-1');
     assert.equal(editorial, '# Editorial');
     assert.equal(requests.at(-1).url, '/problems/pub-1/editorial');
+
+    const submission = await apiModule.publicPracticeApi.submission('pub-1', 'sub-1');
+    assert.equal(submission.source, 'print(1)');
+    assert.equal(requests.at(-1).url, '/problems/pub-1/submissions/sub-1');
 
     // Report without image sends JSON payload
     const jsonReportId = await apiModule.publicPracticeApi.report('pub-1', {

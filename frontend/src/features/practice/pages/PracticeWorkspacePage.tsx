@@ -284,6 +284,25 @@ export const PracticeWorkspacePage: React.FC = () => {
     retry: false,
   });
 
+  const publicSolvedQuery = useQuery({
+    queryKey: [...practiceKeys.all, 'public-solved', practiceId, publicProblemQuery.data?.title],
+    queryFn: async () => {
+      const title = publicProblemQuery.data!.title;
+      const first = await publicPracticeApi.list({ q: title, page: 0, size: 100 });
+      const match = first.items.find(item => item.id === practiceId);
+      if (match) return Boolean(match.solved);
+      for (let page = 1; page < first.pagination.totalPages; page++) {
+        const next = await publicPracticeApi.list({ q: title, page, size: 100 });
+        const found = next.items.find(item => item.id === practiceId);
+        if (found) return Boolean(found.solved);
+      }
+      return false;
+    },
+    enabled: hasWorkspaceAccess && scope === 'public' && Boolean(publicProblemQuery.data?.title),
+    staleTime: 30_000,
+    retry: false,
+  });
+
   const publicSavedQuery = useQuery({
     queryKey: practiceKeys.publicSaved(0),
     queryFn: () => publicPracticeApi.saved(0, 100),
@@ -591,8 +610,8 @@ export const PracticeWorkspacePage: React.FC = () => {
         language: input.language,
         testsPassed: evalRes.passed,
         totalTests: evalRes.total,
-        runtimeMs: null,
-        memoryKb: null,
+        runtimeMs: evalRes.runtimeMs,
+        memoryKb: evalRes.memoryUsedKb,
         testcaseVersion: evalRes.generation,
         submittedAt: new Date().toISOString(),
       };
@@ -848,7 +867,9 @@ export const PracticeWorkspacePage: React.FC = () => {
     scope === 'classroom' ? classPracticeQuery.error : publicProblemQuery.error;
 
   const isCompleted =
-    problem?.completionStatus === 'COMPLETED' || submissionOutcome?.verdict === 'ACCEPTED';
+    problem?.completionStatus === 'COMPLETED' ||
+    (scope === 'public' && publicSolvedQuery.data === true) ||
+    submissionOutcome?.verdict === 'ACCEPTED';
   const isResultStale =
     lastExecutedSnapshot !== null &&
     (code !== lastExecutedSnapshot || (lastAction === 'run' && lastRunInput !== customInput));

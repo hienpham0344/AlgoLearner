@@ -632,6 +632,8 @@ Because every move between adjacent open cells has unit cost $1$, **BFS** from $
             verdict: 'ACCEPTED',
             passed: 1,
             total: 1,
+            runtimeMs: 12,
+            memoryUsedKb: 2048,
             cases: [
               {
                 index: 0,
