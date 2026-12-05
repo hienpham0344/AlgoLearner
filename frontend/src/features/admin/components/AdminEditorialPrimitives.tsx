@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { RotateCcw, X } from 'lucide-react';
 import { resetAdminMockStore } from '../store/adminMockStore';
@@ -101,10 +101,17 @@ export interface AdminSlideDrawerProps {
   footer?: ReactNode;
   width?: 'md' | 'lg' | 'xl' | 'mobile-sheet';
   closeLabel?: string;
+  panelClassName?: string;
+  backdropClassName?: string;
+  headerContent?: ReactNode;
+  navigation?: ReactNode;
+  bodyRef?: RefObject<HTMLDivElement | null>;
+  closeDisabled?: boolean;
 }
 
 export function AdminSlideDrawer({
   open, onClose, eyebrow, title, subtitle, headerBadge, children, footer, width = 'lg', closeLabel = 'Close details',
+  panelClassName, backdropClassName, headerContent, navigation, bodyRef, closeDisabled = false,
 }: AdminSlideDrawerProps) {
   const titleId = useId();
   const subtitleId = useId();
@@ -112,9 +119,9 @@ export function AdminSlideDrawer({
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="admin-drawer-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={`admin-drawer-backdrop${backdropClassName ? ` ${backdropClassName}` : ''}`} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div
-        className={`admin-drawer admin-drawer--${width}`}
+        className={`admin-drawer admin-drawer--${width}${panelClassName ? ` ${panelClassName}` : ''}`}
         ref={panelRef}
         role="dialog"
         aria-modal="true"
@@ -123,7 +130,10 @@ export function AdminSlideDrawer({
         tabIndex={-1}
       >
         <header className="admin-drawer-header">
-          <div className="admin-drawer-heading">
+          {headerContent ? <>
+            <h2 id={titleId} className="sr-only">{title}</h2>
+            {headerContent}
+          </> : <div className="admin-drawer-heading">
             {(eyebrow || headerBadge) && (
               <div className="admin-drawer-kicker">
                 {eyebrow && <span className="admin-eyebrow">{eyebrow}</span>}
@@ -132,12 +142,13 @@ export function AdminSlideDrawer({
             )}
             <h2 id={titleId} className="admin-drawer-title">{title}</h2>
             {subtitle && <p id={subtitleId} className="admin-drawer-subtitle">{subtitle}</p>}
-          </div>
-          <button type="button" className="admin-icon-btn admin-drawer-close" onClick={onClose} aria-label={closeLabel}>
+          </div>}
+          <button type="button" className="admin-icon-btn admin-drawer-close" onClick={onClose} aria-label={closeLabel} disabled={closeDisabled}>
             <X size={16} aria-hidden="true" />
           </button>
         </header>
-        <div className="admin-drawer-body">{children}</div>
+        {navigation && <div className="admin-drawer-navigation">{navigation}</div>}
+        <div className="admin-drawer-body" ref={bodyRef}>{children}</div>
         {footer && <footer className="admin-drawer-footer">{footer}</footer>}
       </div>
     </div>,
