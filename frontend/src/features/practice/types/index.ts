@@ -159,6 +159,8 @@ export interface PublicEvaluationResult {
     expectedOutput: string | null;
     actualOutput: string | null;
   }>;
+  runtimeMs: number | null;
+  memoryUsedKb: number | null;
 }
 
 /** SRS 4.12 Public Submission summary returned by GET /api/v1/problems/{id}/submissions */
@@ -169,10 +171,58 @@ export interface PublicSubmissionRecord {
   submittedAt: string;
 }
 
+export interface PublicSubmissionDetail {
+  id: string;
+  submittedAt: string;
+  language: PracticeLanguage;
+  source: string;
+  revisionId: string;
+  judgements: Array<{
+    jobId: string;
+    generation: number;
+    status: PracticeVerdict;
+    createdAt: string;
+    testsPassed: number | null;
+    totalTests: number | null;
+    runtimeMs: number | null;
+    memoryUsedKb: number | null;
+  }>;
+}
+
 export interface PublicPracticeStatistics {
   solved: number;
   currentStreak: number;
   highestStreak: number;
+  solvedByDifficulty: Record<PublicProblemDifficulty, number>;
+  totalSubmissions: number;
+  acceptanceRate: number;
+}
+
+export interface PublicProblemContent {
+  title: string;
+  statement: string;
+  languages: PracticeLanguage[];
+  testCases: Array<{ input: string; expectedOutput: string; sample: boolean; allowDetails: boolean }>;
+  limits: { compileSeconds: number; runtimeMillis: number; outputBytes: number };
+  feedback: 'PASS_FAIL' | 'TESTCASE_STATUS' | 'FULL_DETAILS';
+  difficulty: PublicProblemDifficulty;
+  tags: string[];
+  editorial: string | null;
+}
+
+export interface PublicProblemContributionSummary {
+  id: string;
+  title: string;
+  status: 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'CHANGES_REQUESTED' | 'REJECTED';
+  createdAt: string;
+}
+
+export interface PublicProblemContribution {
+  id: string;
+  status: PublicProblemContributionSummary['status'];
+  reviewReason: string | null;
+  publicationStatus: 'DRAFT' | 'PUBLISHED' | 'UNPUBLISHED' | 'ARCHIVED';
+  content: PublicProblemContent & { revisionId: string };
 }
 
 /** Normalized item for the Practice Studio library table & Problem Inspector */

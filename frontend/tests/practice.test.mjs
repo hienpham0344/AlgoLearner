@@ -199,6 +199,7 @@ test('publicPracticeApi supports catalog filters, saved/bookmark, editorial, and
         get: async (url, config) => {
           globalThis.__practiceApiCalls.push({ method: 'GET', url, config });
           if (url.endsWith('/editorial')) return { data: { success: true, data: '# Editorial' } };
+          if (url.endsWith('/submissions/sub-1')) return { data: { success: true, data: { id: 'sub-1', source: 'print(1)', judgements: [] } } };
           return { data: { success: true, data: { items: [], pagination: { page: 0, size: 20, totalElements: 0, totalPages: 0, isFirst: true, isLast: true } } } };
         },
         put: async (url) => {
@@ -267,6 +268,33 @@ test('publicPracticeApi supports catalog filters, saved/bookmark, editorial, and
     const editorial = await apiModule.publicPracticeApi.editorial('pub-1');
     assert.equal(editorial, '# Editorial');
     assert.equal(requests.at(-1).url, '/problems/pub-1/editorial');
+
+    const submission = await apiModule.publicPracticeApi.submission('pub-1', 'sub-1');
+    assert.equal(submission.source, 'print(1)');
+    assert.equal(requests.at(-1).url, '/problems/pub-1/submissions/sub-1');
+
+    await apiModule.publicPracticeApi.contributions(1);
+    assert.deepEqual(requests.at(-1), { method: 'GET', url: '/problems/contributions/me', config: { params: { page: 1, size: 20 } } });
+
+    await apiModule.publicPracticeApi.contribution('pub-1');
+    assert.equal(requests.at(-1).url, '/problems/pub-1/contribution');
+
+    await apiModule.publicPracticeApi.createContribution({ title: 'New problem' });
+    assert.equal(requests.at(-1).url, '/problems');
+    assert.equal(requests.at(-1).body.title, 'New problem');
+
+    await apiModule.publicPracticeApi.submitReview('pub-1');
+    assert.equal(requests.at(-1).url, '/problems/pub-1/submit-review');
+
+    await apiModule.publicPracticeApi.updateContribution('pub-1', { title: 'Revision' });
+    assert.deepEqual(requests.at(-1), { method: 'PUT', url: '/problems/pub-1' });
+
+    await apiModule.publicPracticeApi.createAdminProblem({ title: 'Admin draft' });
+    assert.equal(requests.at(-1).url, '/admin/problems');
+    await apiModule.publicPracticeApi.adminProblem('pub-1');
+    assert.equal(requests.at(-1).url, '/admin/problems/pub-1');
+    await apiModule.publicPracticeApi.updateAdminProblem('pub-1', { title: 'Admin revision' });
+    assert.deepEqual(requests.at(-1), { method: 'PUT', url: '/admin/problems/pub-1/content' });
 
     // Report without image sends JSON payload
     const jsonReportId = await apiModule.publicPracticeApi.report('pub-1', {
