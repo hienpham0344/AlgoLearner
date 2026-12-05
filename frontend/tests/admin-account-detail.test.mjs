@@ -263,6 +263,33 @@ test('native name button opens the drawer with Enter and Space', async (t) => {
   }
 });
 
+test('Flagged combines with lifecycle status and search without changing the selected status', async (t) => {
+  const ui = await mount(t);
+  const flag = ui.document.querySelector('.admin-acct-flag-filter');
+  await ui.click(flag);
+  assert.equal(flag.getAttribute('aria-pressed'), 'true');
+  assert.match(ui.document.querySelector('.admin-acct-summary').textContent, /^Showing 1 of \d+ accounts$/);
+  assert.ok(row(ui.document, 'Marcus Vance'));
+
+  const tabs = [...ui.document.querySelectorAll('[role="tab"]')];
+  await ui.click(tabs.find(tab => tab.textContent.trim() === 'Active'));
+  assert.equal(row(ui.document, 'Marcus Vance'), undefined);
+  assert.ok(ui.document.querySelector('.admin-empty-state'));
+  assert.equal(flag.getAttribute('aria-pressed'), 'true');
+
+  await ui.key(tabs.find(tab => tab.textContent.trim() === 'Active'), 'ArrowRight');
+  assert.equal(tabs.find(tab => tab.textContent.trim() === 'Suspended').getAttribute('aria-selected'), 'true');
+  assert.ok(row(ui.document, 'Marcus Vance'));
+
+  await ui.fill(ui.document.querySelector('.admin-acct-search-input'), 'no matching account');
+  assert.equal(row(ui.document, 'Marcus Vance'), undefined);
+  assert.equal(ui.document.querySelector('.admin-acct-summary').textContent.trim(), 'No matching accounts');
+  await ui.click(button(ui.document, 'Reset filters'));
+  assert.equal(flag.getAttribute('aria-pressed'), 'false');
+  assert.equal(tabs.find(tab => tab.textContent.trim() === 'All').getAttribute('aria-selected'), 'true');
+  assert.match(ui.document.querySelector('.admin-acct-summary').textContent, /^\d+ accounts$/);
+});
+
 test('protected Live Admin accounts display their violation history read-only', async (t) => {
   const api = liveApi([currentAdmin, otherAdmin], [violation('admin'), violation('other-admin')]);
   const ui = await mount(t, { demo: false, api });
@@ -390,9 +417,12 @@ test('Demo Add account supports keyboard, generating and copying a password, and
 
   await ui.click(button(panel, 'Create account'));
   assert.equal(drawer(ui.document), null);
+  assert.equal(ui.document.activeElement, trigger);
+  assert.equal(row(ui.document, 'Demo Teacher'), undefined);
+  assert.equal(ui.document.querySelector('[role="tab"][aria-selected="true"]').textContent.trim(), 'Suspended');
+  await ui.click(button(ui.document, 'All'));
   assert.ok(row(ui.document, 'Demo Teacher'));
   assert.match(ui.document.querySelector('[role="status"]').textContent, /Account @demo_new created as Teacher\./);
-  assert.equal(ui.document.activeElement, trigger);
   await ui.click(trigger);
   assert.equal(drawer(ui.document).querySelector('[name="password"]').value, '');
   assert.equal(drawer(ui.document).querySelector('[name="role"]').value, 'STUDENT');
@@ -400,7 +430,7 @@ test('Demo Add account supports keyboard, generating and copying a password, and
   assert.equal(drawer(ui.document), null);
 });
 
-test('Live Add account shows API errors and refreshes the first page after creation', async (t) => {
+test('Live Add account shows API errors and preserves the active filter after creation', async (t) => {
   const accounts = [];
   const calls = [];
   const listParams = [];
@@ -467,7 +497,11 @@ test('Live Add account shows API errors and refreshes the first page after creat
   await ui.key(panel, 'Escape');
   assert.equal(drawer(ui.document), panel);
   await act(async () => resolveCreation());
-  await waitFor(() => !drawer(ui.document) && row(ui.document, 'student_retry'));
+  await waitFor(() => !drawer(ui.document));
+  assert.equal(row(ui.document, 'student_retry'), undefined);
+  assert.equal(ui.document.querySelector('[role="tab"][aria-selected="true"]').textContent.trim(), 'Suspended');
+  await ui.click(button(ui.document, 'All'));
+  await waitFor(() => row(ui.document, 'student_retry'));
   assert.deepEqual(calls[0], {
     fullName: null, username: 'student_new', email: 'new@example.test', role: 'STUDENT', password: 'TempPass1234',
   });

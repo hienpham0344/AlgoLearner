@@ -99,11 +99,12 @@ export interface AdminSlideDrawerProps {
   headerBadge?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
-  width?: 'md' | 'lg' | 'xl';
+  width?: 'md' | 'lg' | 'xl' | 'mobile-sheet';
+  closeLabel?: string;
 }
 
 export function AdminSlideDrawer({
-  open, onClose, eyebrow, title, subtitle, headerBadge, children, footer, width = 'lg',
+  open, onClose, eyebrow, title, subtitle, headerBadge, children, footer, width = 'lg', closeLabel = 'Close details',
 }: AdminSlideDrawerProps) {
   const titleId = useId();
   const subtitleId = useId();
@@ -132,7 +133,7 @@ export function AdminSlideDrawer({
             <h2 id={titleId} className="admin-drawer-title">{title}</h2>
             {subtitle && <p id={subtitleId} className="admin-drawer-subtitle">{subtitle}</p>}
           </div>
-          <button type="button" className="admin-icon-btn admin-drawer-close" onClick={onClose} aria-label="Close details">
+          <button type="button" className="admin-icon-btn admin-drawer-close" onClick={onClose} aria-label={closeLabel}>
             <X size={16} aria-hidden="true" />
           </button>
         </header>
@@ -320,9 +321,10 @@ export function AdminKpiStrip({ items, columns = 4, className }: AdminKpiStripPr
 export interface AdminPrototypeBannerProps {
   onReset?: () => void;
   dismissible?: boolean;
+  label?: ReactNode;
 }
 
-export function AdminPrototypeBanner({ onReset = resetAdminMockStore, dismissible = true }: AdminPrototypeBannerProps) {
+export function AdminPrototypeBanner({ onReset = resetAdminMockStore, dismissible = true, label = 'Frontend Prototype Mode · Local Storage' }: AdminPrototypeBannerProps) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
 
@@ -330,7 +332,7 @@ export function AdminPrototypeBanner({ onReset = resetAdminMockStore, dismissibl
     <aside className="admin-prototype-banner" aria-label="Frontend prototype">
       <span className="admin-prototype-label">
         <span className="admin-prototype-dot" aria-hidden="true" />
-        Frontend Prototype Mode · Local Storage
+        {label}
       </span>
       <div className="admin-prototype-actions">
         <button type="button" className="admin-btn admin-btn-ghost" onClick={onReset}>

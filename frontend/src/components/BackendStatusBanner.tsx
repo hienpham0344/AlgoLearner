@@ -95,7 +95,7 @@ export function BackendStatusBanner() {
     };
   }, [source]);
   if (source !== 'mock') return null;
-  return <div ref={bannerRef} role="status" className="sticky top-0 z-40 bg-amber-100 px-4 py-2 text-center text-sm text-amber-950 border-b border-amber-200/80">
+  return <div ref={bannerRef} role="status" className="alg-backend-status-banner sticky top-0 z-40 bg-amber-100 px-4 py-2 text-center text-sm text-amber-950 border-b border-amber-200/80">
     Backend is not running — using demo data, changes will not be saved.
     {' '}Demo account: learner@example.test / DemoPass123!
   </div>;
