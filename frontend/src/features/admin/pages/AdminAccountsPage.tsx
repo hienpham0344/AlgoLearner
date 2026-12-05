@@ -1071,8 +1071,10 @@ export function AdminAccountsPage() {
             <AdminPrototypeBanner onReset={handleResetDemoData} />
 
             <AdminPageHeader
+              eyebrow="FR-ADM-002 · IDENTITY GOVERNANCE"
               title="Accounts"
               subtitle="Manage student and teacher access, violations, and account lifecycle."
+              meta="Student / Teacher · Status changes are audited"
               actions={addAccountAction}
             />
             {createDrawerMode === 'demo' && (
@@ -1456,8 +1458,10 @@ export function AdminAccountsPage() {
         ) : (
           <>
             <AdminPageHeader
+              eyebrow="FR-ADM-002 · IDENTITY GOVERNANCE"
               title="Accounts"
               subtitle="Manage student and teacher access, violations, and account lifecycle."
+              meta="Student / Teacher · Status changes are audited"
               actions={addAccountAction}
             />
             {createDrawerMode === 'live' && (

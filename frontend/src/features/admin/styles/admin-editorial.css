@@ -1733,6 +1733,42 @@
   .admin-mod-row, .admin-mod-chevron, .grade-band-col, .grade-band-fill { transition: none; }
 }
 
+/* Configuration reads as one technical ledger instead of nested cards. */
+.admin-runtime-ledger {
+  border-block-start: 1px solid var(--dash-line);
+}
+
+.admin-runtime-row {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 17px 0 17px 18px;
+  border-block-end: 1px solid var(--dash-line);
+  transition: padding-left 160ms ease, background-color 160ms ease;
+}
+
+.admin-runtime-row::before {
+  content: '';
+  position: absolute;
+  inset: 17px auto 17px 0;
+  width: 2px;
+  background: var(--admin-sage);
+}
+
+.admin-runtime-row[data-available="false"]::before {
+  background: var(--admin-amber);
+}
+
+.admin-runtime-row:hover,
+.admin-runtime-row:focus-within {
+  padding-left: 22px;
+  background: #f9faf8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-runtime-row { transition: none; }
+}
+
 .admin-page.admin-audit-page {
   --admin-audit-muted: #52575e;
   gap: 16px;
@@ -1932,4 +1968,13 @@
 @media (max-width: 540px) {
   .admin-audit-toolbar-primary .admin-audit-search { flex-basis: 100%; }
   .admin-audit-technical-filters { justify-content: flex-start; }
+}
+
+/* Keep shell metadata legible across the admin workspace. */
+.student-dashboard:has(.admin-page) .dashboard-topbar-path {
+  color: #59605b;
+}
+
+.student-dashboard:has(.admin-page) .dashboard-footer {
+  color: #606560;
 }

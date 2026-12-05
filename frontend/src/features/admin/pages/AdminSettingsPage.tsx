@@ -478,23 +478,15 @@ export function AdminSettingsPage() {
                 </button>
               </div>
             ) : (
-              <div style={{ display: 'grid', gap: '12px' }}>
+              <div className="admin-runtime-ledger">
                 {liveLanguages.map((language) => {
                   const ruleNoteId = `live-judge-rule-${language.id}`;
 
                   return (
                     <article
                       key={language.id}
-                      style={{
-                        border: '1px solid var(--dash-line)',
-                        borderRadius: '9px',
-                        padding: '15px 16px',
-                        background: language.judgeSupported
-                          ? 'var(--admin-surface)'
-                          : 'var(--admin-paper)',
-                        display: 'grid',
-                        gap: '10px',
-                      }}
+                      className="admin-runtime-row"
+                      data-available={language.judgeSupported}
                     >
                       <div
                         style={{
@@ -620,7 +612,7 @@ export function AdminSettingsPage() {
               </div>
             )
           ) : (
-            <div style={{ display: 'grid', gap: '12px' }}>
+            <div className="admin-runtime-ledger">
               {demoCodeLanguages.map((language) => {
                 const cannotEnable = !language.enabled && !language.judgeSupported;
                 const ruleNoteId = `judge-rule-${language.id}`;
@@ -628,16 +620,8 @@ export function AdminSettingsPage() {
                 return (
                   <article
                     key={language.id}
-                    style={{
-                      border: '1px solid var(--dash-line)',
-                      borderRadius: '9px',
-                      padding: '15px 16px',
-                      background: language.judgeSupported
-                        ? 'var(--admin-surface)'
-                        : 'var(--admin-paper)',
-                      display: 'grid',
-                      gap: '10px',
-                    }}
+                    className="admin-runtime-row"
+                    data-available={language.judgeSupported}
                   >
                     <div
                       style={{
