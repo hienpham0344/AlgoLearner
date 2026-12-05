@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -963,7 +963,14 @@ export function AdminContentModerationPage() {
     >
       {isDemoMode && <AdminPrototypeBanner onReset={handleResetDemo} />}
 
-      <AdminPageHeader title="Content & Reviews" />
+      <AdminPageHeader
+        title="Content & Reviews"
+        actions={(
+          <Link className="admin-btn admin-btn-secondary" to="/admin/courses">
+            Manage public courses
+          </Link>
+        )}
+      />
 
       {pageNotice && (
         <div

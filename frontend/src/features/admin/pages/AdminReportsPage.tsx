@@ -622,10 +622,13 @@ export function AdminReportsPage() {
             <h1 className="admin-page-title mt-0! text-[clamp(25px,3vw,36px)]!">Reports &amp; Export</h1>
             {isDemoMode && <ReportDemoIndicator />}
           </div>
-          <Link to={REPORT_AUDIT_URL} className="admin-btn admin-btn-secondary">
-            <span>Audit Log</span>
-            <ExternalLink size={14} aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Link to="/admin/reports/system" className="admin-btn admin-btn-secondary">System reports</Link>
+            <Link to={REPORT_AUDIT_URL} className="admin-btn admin-btn-secondary">
+              <span>Audit Log</span>
+              <ExternalLink size={14} aria-hidden="true" />
+            </Link>
+          </div>
         </header>
 
         {/* Live Loading / Error State for Dashboard Telemetry */}
