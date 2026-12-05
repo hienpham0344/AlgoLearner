@@ -571,6 +571,7 @@ export function ProblemReviewDrawer({
 
   return (
     <AdminSlideDrawer
+      panelClassName="admin-content-reviews-drawer"
       open={open && problem !== null}
       onClose={onClose}
       width="lg"
@@ -684,8 +685,8 @@ export function ProblemReviewDrawer({
 
           <section
             aria-labelledby={`${baseId}-judge-heading`}
-            className="admin-card"
-            style={{ display: 'grid', gap: 12, padding: 16 }}
+            className="admin-card admin-review-section"
+            style={{ display: 'grid', gap: 12 }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -933,8 +934,8 @@ export function ProblemReviewDrawer({
 
           <section
             aria-labelledby={`${baseId}-review-heading`}
-            className="admin-card"
-            style={{ display: 'grid', gap: 12, padding: 16 }}
+            className="admin-card admin-review-section admin-review-section--decision"
+            style={{ display: 'grid', gap: 12 }}
           >
             <h3 id={`${baseId}-review-heading`} className="admin-mod-drawer-title">
               Review Decision
@@ -1080,8 +1081,8 @@ export function ProblemReviewDrawer({
 
           <section
             aria-labelledby={`${baseId}-pub-heading`}
-            className="admin-card"
-            style={{ display: 'grid', gap: 12, padding: 16 }}
+            className="admin-card admin-review-section"
+            style={{ display: 'grid', gap: 12 }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
