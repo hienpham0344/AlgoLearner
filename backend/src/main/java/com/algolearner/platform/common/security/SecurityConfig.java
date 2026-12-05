@@ -10,11 +10,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.*;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
@@ -31,7 +34,13 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain security(HttpSecurity http, AccountAccess accounts,
-            ObjectProvider<InternalSessionAccess> internalSessions, ObjectMapper mapper) throws Exception {
+            ObjectProvider<InternalSessionAccess> internalSessions, ObjectMapper mapper, JwtDecoder decoder) throws Exception {
+        var normalAuthentication = authentication(decoder, accounts, internalSessions, false);
+        var readOnlyAuthentication = authentication(decoder, accounts, internalSessions, true);
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var systemReports = new OrRequestMatcher(
+                paths.matcher("/api/v1/admin/reports/{reportType}"),
+                paths.matcher("/api/v1/admin/reports/{reportType}/export"));
         http.csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
@@ -44,26 +53,8 @@ public class SecurityConfig {
                 .anyRequest().authenticated())
             .oauth2ResourceServer(oauth -> oauth
                 .bearerTokenResolver(bearerTokenResolver())
-                .jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
-                    try {
-                        UUID accountId = UUID.fromString(token.getSubject());
-                        var sessionAccess = internalSessions.getIfAvailable();
-                        String role;
-                        if (sessionAccess != null) {
-                            String sid = token.getClaimAsString("sid");
-                            if (sid == null) {
-                                throw new ApiException(ErrorCode.UNAUTHORIZED_ACCESS);
-                            }
-                            role = sessionAccess.resolveActiveRole(accountId, UUID.fromString(sid))
-                                    .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED_ACCESS));
-                        } else {
-                            role = accounts.activeRole(accountId);
-                        }
-                        return new JwtAuthenticationToken(token, List.of(new SimpleGrantedAuthority("ROLE_" + role)), token.getSubject());
-                    } catch (ApiException | IllegalArgumentException ex) {
-                        throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"), "Account access denied");
-                    }
-                }))
+                .authenticationManagerResolver(request -> systemReports.matches(request)
+                        ? readOnlyAuthentication : normalAuthentication)
                 .authenticationEntryPoint((request, response, ex) -> {
                     response.setStatus(ErrorCode.UNAUTHORIZED_ACCESS.getHttpStatus().value());
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -90,6 +81,36 @@ public class SecurityConfig {
                             .path(request.getRequestURI()).build());
                 }));
         return http.build();
+    }
+
+    private static ProviderManager authentication(JwtDecoder decoder, AccountAccess accounts,
+                                                   ObjectProvider<InternalSessionAccess> internalSessions,
+                                                   boolean readOnly) {
+        var provider = new JwtAuthenticationProvider(decoder);
+        provider.setJwtAuthenticationConverter(token -> {
+            try {
+                UUID accountId = UUID.fromString(token.getSubject());
+                var sessionAccess = internalSessions.getIfAvailable();
+                String role;
+                if (sessionAccess != null) {
+                    String sid = token.getClaimAsString("sid");
+                    if (sid == null) {
+                        throw new ApiException(ErrorCode.UNAUTHORIZED_ACCESS);
+                    }
+                    var sessionId = UUID.fromString(sid);
+                    var activeRole = readOnly ? sessionAccess.resolveActiveRoleReadOnly(accountId, sessionId)
+                            : sessionAccess.resolveActiveRole(accountId, sessionId);
+                    role = activeRole
+                            .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED_ACCESS));
+                } else {
+                    role = accounts.activeRole(accountId);
+                }
+                return new JwtAuthenticationToken(token, List.of(new SimpleGrantedAuthority("ROLE_" + role)), token.getSubject());
+            } catch (ApiException | IllegalArgumentException ex) {
+                throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"), "Account access denied");
+            }
+        });
+        return new ProviderManager(provider);
     }
 
     private static BearerTokenResolver bearerTokenResolver() {

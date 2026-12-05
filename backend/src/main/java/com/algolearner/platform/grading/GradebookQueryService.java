@@ -8,7 +8,9 @@ import com.algolearner.platform.quiz.QuizGradeSource;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("!mock")
 @RequiredArgsConstructor
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-public class GradebookQueryService {
+public class GradebookQueryService implements GradebookAnalyticsReader {
     private final GradebookAccess access;
     private final GradebookSchemeService schemes;
     private final GradebookReadRepository reads;
@@ -55,6 +57,33 @@ public class GradebookQueryService {
         access.requireActiveStudentInClass(classroomId, studentId);
         return teacherRow(reads.student(classroomId, studentId), schemes.active(schemes.find(classroomId)),
                 load(classroomId, reads.items(classroomId), List.of(studentId), GradeSourceResult.Audience.TEACHER));
+    }
+
+    @Override
+    public Map<UUID, BigDecimal> currentPercentages(Authentication principal, UUID classroomId) {
+        access.requireTeacherRead(principal, classroomId);
+        var scheme = schemes.active(schemes.find(classroomId));
+        if (scheme.mode() == null) {
+            return Map.of();
+        }
+        var catalog = reads.items(classroomId);
+        Map<UUID, BigDecimal> percentages = new HashMap<>();
+        var next = PageRequest.of(0, 100);
+        for (;;) {
+            var page = reads.roster(classroomId, next);
+            var grades = load(classroomId, catalog, page.stream().map(StudentIdentity::studentId).toList(),
+                    GradeSourceResult.Audience.TEACHER).stream().collect(Collectors.groupingBy(GradeSourceResult::studentId));
+            grades.forEach((studentId, results) -> {
+                var current = calculator.calculate(scheme.mode(), scheme.items(), results).current();
+                if (current != null) {
+                    percentages.put(studentId, current.percentage());
+                }
+            });
+            if (!page.hasNext()) {
+                return Map.copyOf(percentages);
+            }
+            next = next.next();
+        }
     }
 
     public ClassGradebookSummary summary(Authentication principal, UUID classroomId) {

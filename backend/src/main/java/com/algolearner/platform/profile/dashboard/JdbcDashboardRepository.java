@@ -1,5 +1,7 @@
 package com.algolearner.platform.profile.dashboard;
 
+import static com.algolearner.platform.judge.OfficialSubmissionEvents.DASHBOARD;
+
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -40,7 +42,7 @@ public class JdbcDashboardRepository implements DashboardRepository {
                     (SELECT COUNT(*) FROM tbl_classroom) AS classroom_count,
                     (SELECT COUNT(*) FROM tbl_public_course WHERE status='PUBLISHED') AS public_course_count,
                     (SELECT COUNT(*) FROM tbl_public_problem WHERE status='PUBLISHED') AS public_problem_count,
-                    (SELECT COUNT(*) FROM (""" + OFFICIAL_EVENTS + """
+                    (SELECT COUNT(*) FROM (""" + DASHBOARD + """
                     ) official) AS official_submission_count
                 FROM (
                     SELECT
@@ -69,7 +71,7 @@ public class JdbcDashboardRepository implements DashboardRepository {
                 rs.getLong("violation_count")));
     }
     @Override public List<ChartEvent> chartEvents(Instant from, Instant to) {
-        return jdbc.query("SELECT created_at, role AS metric FROM tbl_account WHERE role IN ('STUDENT','TEACHER') AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'CLASSROOM' AS metric FROM tbl_classroom WHERE created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'COURSE' AS metric FROM tbl_public_course WHERE status='PUBLISHED' AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'PROBLEM' AS metric FROM tbl_public_problem WHERE status='PUBLISHED' AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'SUBMISSION' AS metric FROM ("+OFFICIAL_EVENTS+") official WHERE created_at>=:from AND created_at<:to",
+        return jdbc.query("SELECT created_at, role AS metric FROM tbl_account WHERE role IN ('STUDENT','TEACHER') AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'CLASSROOM' AS metric FROM tbl_classroom WHERE created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'COURSE' AS metric FROM tbl_public_course WHERE status='PUBLISHED' AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'PROBLEM' AS metric FROM tbl_public_problem WHERE status='PUBLISHED' AND created_at>=:from AND created_at<:to UNION ALL SELECT created_at, 'SUBMISSION' AS metric FROM ("+DASHBOARD+") official WHERE created_at>=:from AND created_at<:to",
                 Map.of("from", Timestamp.from(from), "to", Timestamp.from(to)),
                 (rs, row) -> new ChartEvent(rs.getTimestamp("created_at").toInstant(), rs.getString("metric"), 1));
     }
@@ -89,11 +91,7 @@ public class JdbcDashboardRepository implements DashboardRepository {
         long total = items.isEmpty() ? 0L : totalHolder[0];
         return new Preview<>(items, total, total > items.size());
     }
-    private static final String OFFICIAL_EVENTS = """
-            SELECT id,submitted_at AS created_at FROM tbl_assignment_attempt WHERE submitted_at IS NOT NULL
-            UNION ALL SELECT id,submitted_at AS created_at FROM tbl_quiz_attempt WHERE submitted_at IS NOT NULL
-            UNION ALL SELECT id,created_at FROM tbl_submission WHERE scope IN ('PUBLIC_PROBLEM','CLASS_PRACTICE')
-            """;
+    /** Official submission events shared by the dashboard and system reports. */
     private static final String OWNED_ATTEMPTS = """
             SELECT t.id,a.classroom_id,a.id AS assignment_id,NULL::uuid AS practice_id,
                    t.student_id,u.username,t.submitted_at AS created_at,'ASSIGNMENT' AS kind

@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -28,8 +29,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.web.bind.annotation.*;
 
+@Slf4j
 @RestController
 @Profile("!mock")
 @RequiredArgsConstructor
@@ -167,16 +170,30 @@ public class GradebookController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "422", description = "Export exceeds the configured limits",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public void export(Authentication principal, @PathVariable UUID classId, @RequestParam String format,
+                       @RequestParam(required = false) String search,
                        HttpServletRequest request, HttpServletResponse response) throws IOException {
-        try (var download = exports.export(principal, classId, format,
-                new RequestContext(request.getRemoteAddr(), request.getHeader("User-Agent")))) {
-            response.setContentType(download.mediaType().toString());
-            response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-            response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
-                    ContentDisposition.attachment().filename(download.filename(classId)).build().toString());
-            if (download.schemeRevision() != null) response.setHeader("X-Gradebook-Scheme-Revision", download.schemeRevision().toString());
-            response.setContentLengthLong(Files.size(download.path()));
-            Files.copy(download.path(), response.getOutputStream());
+        try (var download = exports.export(principal, classId, format, search)) {
+            try {
+                response.setContentType(download.mediaType().toString());
+                response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+                response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(download.filename(classId)).build().toString());
+                if (download.schemeRevision() != null) response.setHeader("X-Gradebook-Scheme-Revision", download.schemeRevision().toString());
+                response.setContentLengthLong(Files.size(download.path()));
+                if (HttpMethod.HEAD.matches(request.getMethod())) return;
+                Files.copy(download.path(), response.getOutputStream());
+                response.flushBuffer();
+            } catch (IOException | RuntimeException failure) {
+                if (!response.isCommitted()) response.reset();
+                throw failure;
+            }
+            try {
+                exports.recordDelivered(classId, download,
+                        new RequestContext(request.getRemoteAddr(), request.getHeader("User-Agent")));
+            } catch (IOException | RuntimeException failure) {
+                log.error("Gradebook export audit failed after delivery: actorId={}, classId={}, format={}, exceptionType={}",
+                        download.actorId(), classId, download.format(), failure.getClass().getName());
+            }
         }
     }
 }
