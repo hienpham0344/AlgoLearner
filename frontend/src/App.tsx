@@ -72,6 +72,8 @@ const StudentQuizResultPage = lazy(() => import('@/features/classroom/quizzes/pa
 const TeacherPracticeLibraryPage = lazy(loadTeacherPracticeLibraryPage);
 const TeacherPracticeDetailPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeDetailPage })));
 const TeacherPracticeEditorPage = lazy(() => import('@/features/classroom/practice').then(m => ({ default: m.TeacherPracticeEditorPage })));
+const TeacherReportsPage = lazy(() => import('@/features/reports/pages/TeacherReportsPage').then(module => ({ default: module.TeacherReportsPage })));
+const AdminSystemReportsPage = lazy(() => import('@/features/reports/pages/AdminReportsPage').then(module => ({ default: module.AdminReportsPage })));
 const AdminContentModerationPage = lazy(() =>
   import('@/features/admin/pages/AdminContentModerationPage').then(module => ({ default: module.AdminContentModerationPage })),
 );
@@ -155,6 +157,7 @@ export const App: React.FC = () => {
       <Route path="/admin/submissions" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminContentModerationPage /></ProtectedRoute>} />
       <Route path="/admin/content" element={<ProtectedRoute allowedRoles={['ADMIN']}><Navigate to="/admin/submissions" replace /></ProtectedRoute>} />
       <Route path="/admin/reports" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminReportsPage /></ProtectedRoute>} />
+      <Route path="/admin/reports/system" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminSystemReportsPage /></ProtectedRoute>} />
       <Route path="/admin/security-audit" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminAuditLogPage initialTab="security" /></ProtectedRoute>} />
       <Route path="/admin/system-logs" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminAuditLogPage initialTab="technical" /></ProtectedRoute>} />
       <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminSettingsPage /></ProtectedRoute>} />
@@ -188,6 +191,7 @@ export const App: React.FC = () => {
         <Route path="assignments" element={<TeacherAssignmentsPage />} />
         <Route path="quizzes" element={<TeacherQuizzesPage />} />
         <Route path="practice" element={<TeacherPracticeLibraryPage />} />
+        <Route path="reports" element={<TeacherReportsPage />} />
       </Route>
 
       <Route
