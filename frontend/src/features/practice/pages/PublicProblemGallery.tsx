@@ -461,25 +461,24 @@ export function PublicProblemGallery({
       <section className="practice-library-section" aria-label="Public problem library">
         {/* Unified Filter & Catalog Controls Toolbar */}
         <div className="practice-unified-controls">
+          <div className="problem-gallery-catalog-tabs problem-gallery-view" role="group" aria-label="Catalog collection">
+            <button
+              type="button"
+              aria-pressed={!savedOnly}
+              onClick={() => update({ tab: null, page: null, selected: null })}
+            >
+              All problems
+            </button>
+            <button
+              type="button"
+              aria-pressed={savedOnly}
+              onClick={() => update({ tab: 'saved', page: null, selected: null })}
+            >
+              Saved{savedIds.size > 0 ? ` (${savedIds.size})` : ''}
+            </button>
+          </div>
           <div className="practice-toolbar problem-gallery-toolbar">
             <div className="practice-toolbar-left problem-gallery-toolbar-left">
-              <div className="problem-gallery-view" role="group" aria-label="Catalog collection">
-                <button
-                  type="button"
-                  aria-pressed={!savedOnly}
-                  onClick={() => update({ tab: null, page: null, selected: null })}
-                >
-                  All problems
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={savedOnly}
-                  onClick={() => update({ tab: 'saved', page: null, selected: null })}
-                >
-                  Saved{savedIds.size > 0 ? ` (${savedIds.size})` : ''}
-                </button>
-              </div>
-
               <label className="practice-search-box">
                 <Search size={15} className="text-slate-500 shrink-0" aria-hidden="true" />
                 <span className="sr-only">Search public problems</span>

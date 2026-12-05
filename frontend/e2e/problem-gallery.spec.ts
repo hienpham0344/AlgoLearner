@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
 test('public practice overview keeps statistics clear across populated and empty states', async ({ page }) => {
   let failStatistics = false;
@@ -20,26 +21,45 @@ test('public practice overview keeps statistics clear across populated and empty
   await page.goto('http://127.0.0.1:3100/practice?scope=public');
 
   const overview = page.getByRole('region', { name: 'My public practice statistics' });
-  await expect(overview.getByText('12', { exact: true })).toBeVisible();
-  await expect(overview.getByText('4 days')).toBeVisible();
-  await expect(overview.getByText('Best streak: 9 days')).toBeVisible();
-  await expect(overview.getByText('62.5%')).toBeVisible();
-  await expect(overview.getByText('24', { exact: true })).toBeVisible();
+  const streakPanel = overview.getByRole('group', { name: 'Current streak' });
+  const progressPanel = overview.getByRole('group', { name: 'Practice progress' });
+  await expect(streakPanel.getByText('4 days')).toBeVisible();
+  await expect(streakPanel.getByText('Best streak: 9 days')).toBeVisible();
+  await expect(streakPanel.getByText('Daily history unavailable')).toBeVisible();
+  await expect(progressPanel.getByText('12', { exact: true })).toBeVisible();
+  await expect(progressPanel.getByText('62.5%')).toBeVisible();
+  await expect(progressPanel.getByText('24 official submissions')).toBeVisible();
   await expect(overview.getByRole('progressbar')).toHaveCount(0);
-  expect((await overview.boundingBox())?.height ?? Infinity).toBeLessThan(100);
-  await expect(overview.getByText('Daily activity history is not available')).toHaveCount(0);
-  await page.screenshot({ path: 'test-results/public-practice-overview-desktop.png', animations: 'disabled' });
+  expect((await streakPanel.boundingBox())?.y).toBe((await progressPanel.boundingBox())?.y);
+  const accessibility = await new AxeBuilder({ page })
+    .include('.public-practice-statistics')
+    .include('.practice-unified-controls')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(accessibility.violations).toEqual([]);
+  const searchBox = page.locator('.problem-gallery-toolbar .practice-search-box');
+  const difficultyFilter = page.getByRole('button', { name: 'Difficulty filter' });
+  expect(Math.abs((await searchBox.boundingBox())!.y - (await difficultyFilter.boundingBox())!.y)).toBeLessThan(4);
+  await page.screenshot({ path: 'test-results/public-practice-overview-desktop.png', animations: 'disabled', fullPage: true });
+
+  for (const width of [1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await expect(streakPanel).toBeVisible();
+    await expect(progressPanel).toBeVisible();
+  }
 
   statistics = { solved: 0, currentStreak: 0, highestStreak: 0,
     solvedByDifficulty: { EASY: 0, MEDIUM: 0, HARD: 0 }, totalSubmissions: 0, acceptanceRate: 0 };
   await page.reload();
   await expect(overview.getByText('Your first accepted solution starts a streak.')).toBeVisible();
-  await expect(overview.getByText('0 official submissions')).toBeVisible();
+  await expect(progressPanel.getByText('0 official submissions')).toBeVisible();
   await expect(overview.getByText('0.0%')).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-  await page.screenshot({ path: 'test-results/public-practice-overview-mobile.png', animations: 'disabled' });
+  expect((await progressPanel.boundingBox())?.y ?? 0).toBeGreaterThan((await streakPanel.boundingBox())?.y ?? 0);
+  await page.screenshot({ path: 'test-results/public-practice-overview-mobile.png', animations: 'disabled', fullPage: true });
   await page.getByRole('button', { name: 'Index', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Gallery', exact: true })).toBeVisible();
 
