@@ -122,6 +122,14 @@
   letter-spacing: -.045em;
 }
 
+.admin-mod-scope-note {
+  margin: -7px 0 17px;
+  color: #626863;
+  font-family: var(--admin-mono, monospace);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .admin-content-reviews-panel .admin-card-header .role-ledger-tag {
   color: #666b68;
   font-size: 11px;
@@ -329,4 +337,8 @@
   .admin-content-reviews-drawer .admin-drawer-header { padding: 20px 20px 16px; }
   .admin-content-reviews-drawer .admin-drawer-body { padding: 20px; }
   .admin-content-reviews-drawer .admin-review-section--decision.admin-card { padding: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-content-reviews-tabs .classroom-tab-btn { transition: none; }
 }

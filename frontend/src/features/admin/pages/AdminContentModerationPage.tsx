@@ -815,24 +815,23 @@ export function AdminContentModerationPage() {
     if (isDemoMode) {
       const pendingCourses = courses.filter((item) => item.reviewStatus === 'PENDING_REVIEW').length;
       const pendingProblems = problems.filter((item) => item.reviewStatus === 'PENDING_REVIEW').length;
-      const activeReports = problemReports.filter((item) => getReportPriority(item.status) < 2).length;
+      const totalReports = problemReports.length;
 
       return {
         pendingCourses,
         pendingProblems,
-        activeReports,
+        totalReports,
       };
     }
 
     const pendingCourses = livePendingCourseReviewsQuery.data?.pagination.totalElements ?? 0;
     const pendingProblems = livePendingProblemsCountQuery.data?.pagination.totalElements ?? 0;
-    const loadedReports = liveReportsListQuery.data?.items ?? [];
-    const activeReports = loadedReports.filter((item) => getReportPriority(item.status) < 2).length;
+    const totalReports = liveReportsListQuery.data?.pagination.totalElements ?? 0;
 
     return {
       pendingCourses,
       pendingProblems,
-      activeReports,
+      totalReports,
     };
   }, [
     isDemoMode,
@@ -955,7 +954,7 @@ export function AdminContentModerationPage() {
 
   const reportsCountTag = isDemoMode
     ? `Showing ${filteredDemoReports.length} of ${problemReports.length}`
-    : `Showing ${liveFilteredReportRows.length} of ${liveReportsListQuery.data?.pagination.totalElements ?? 0}`;
+    : `${liveFilteredReportRows.length} on this page · ${liveReportsListQuery.data?.pagination.totalElements ?? 0} total`;
 
   return (
     <WorkspaceLayout
@@ -1057,8 +1056,8 @@ export function AdminContentModerationPage() {
               style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
             >
               <span>Problem Reports</span>
-              <AdminStatusPill tone={metrics.activeReports > 0 ? 'amber' : 'neutral'} mono>
-                {metrics.activeReports}
+              <AdminStatusPill tone="neutral" mono>
+                {metrics.totalReports}
               </AdminStatusPill>
             </button>
           </div>
@@ -1534,6 +1533,12 @@ export function AdminContentModerationPage() {
                 </button>
               )}
             </div>
+
+            {!isDemoMode && (
+              <p className="admin-mod-scope-note">
+                Search and status filter apply to this page of reports.
+              </p>
+            )}
 
             {isDemoMode ? (
               filteredDemoReports.length === 0 ? (
