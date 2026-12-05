@@ -29,6 +29,11 @@ public class InternalSessionAccess {
         this.administration = administration;
     }
 
+    /** Resolve a session without applying account maintenance during a read-only request. */
+    public Optional<String> resolveActiveRoleReadOnly(UUID accountId, UUID sessionId) {
+        return activeRole(sessions.findSessionAccount(sessionId, accountId, clock.instant()).orElse(null));
+    }
+
     /**
      * Resolve the active role for an authenticated session in a single joined query.
      * Session validity is never cached across requests; expired suspensions are released on demand.
@@ -50,7 +55,11 @@ public class InternalSessionAccess {
                 }
             }
         }
-        if (row.getStatus() != AccountStatus.ACTIVE || row.getRole() == null) {
+        return activeRole(row);
+    }
+
+    private static Optional<String> activeRole(AuthSessionRepository.ActiveSessionAccount row) {
+        if (row == null || row.getStatus() != AccountStatus.ACTIVE || row.getRole() == null) {
             return Optional.empty();
         }
         return Optional.of(row.getRole().name());
