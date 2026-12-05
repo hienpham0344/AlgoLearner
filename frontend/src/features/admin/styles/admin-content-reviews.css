@@ -1,0 +1,344 @@
+.admin-page.admin-content-reviews-page {
+  gap: 0;
+  padding-top: 30px;
+}
+
+.admin-content-reviews-page .admin-prototype-banner {
+  margin-bottom: 28px;
+  padding: 6px 0 10px 12px;
+  border: 0;
+  border-left: 2px solid #303331;
+  border-bottom: 1px solid #d8dad6;
+  border-radius: 0;
+  background: transparent;
+}
+
+.admin-content-reviews-page .admin-page-header {
+  padding: 0 0 27px;
+  border-bottom: 1px solid #d0d2ce;
+}
+
+.admin-content-reviews-page .admin-eyebrow {
+  margin-bottom: 9px;
+  color: #626764;
+  font-size: 10px;
+}
+
+.admin-content-reviews-page .admin-page-title {
+  margin: 0;
+  font-size: clamp(34px, 3.7vw, 48px);
+  font-weight: 760;
+  line-height: 1.08;
+  letter-spacing: -.055em;
+}
+
+.admin-content-reviews-page .admin-page-subtitle {
+  margin-top: 10px;
+  color: #565b59;
+  font-size: 14px;
+}
+
+.admin-content-reviews-workspace {
+  display: grid;
+  gap: 0;
+}
+
+.admin-content-reviews-nav {
+  min-width: 0;
+  margin-top: 20px;
+  border-bottom: 1px solid #c8cbc6;
+}
+
+.admin-content-reviews-tabs.classroom-tabs {
+  display: flex;
+  width: 100%;
+  gap: 28px;
+  padding: 0;
+  overflow-x: auto;
+  border-radius: 0;
+  background: transparent;
+  scrollbar-width: thin;
+}
+
+.admin-content-reviews-tabs .classroom-tab-btn {
+  display: inline-flex;
+  flex: none;
+  min-height: 48px;
+  padding: 7px 0 12px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #5c615f;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.admin-content-reviews-tabs .classroom-tab-btn:hover {
+  color: #202321;
+}
+
+.admin-content-reviews-tabs .classroom-tab-btn[data-active='true'] {
+  border-bottom-color: #202321;
+  background: transparent;
+  box-shadow: none;
+  color: #202321;
+  font-weight: 750;
+}
+
+.admin-content-reviews-tabs .admin-pill {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #777b78;
+  font-size: 11px;
+}
+
+.admin-content-reviews-tabs .classroom-tab-btn[data-active='true'] .admin-pill {
+  color: #303331;
+}
+
+.admin-content-reviews-page .admin-content-reviews-panel.admin-card {
+  min-width: 0;
+  margin-top: 22px;
+  padding: 23px 24px 0;
+  border: 1px solid #cfd2cc;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 3px 0 #dfe1da;
+}
+
+.admin-content-reviews-panel .admin-card-header {
+  align-items: baseline;
+  margin-bottom: 19px;
+}
+
+.admin-content-reviews-panel .admin-card-title {
+  font-size: 23px;
+  font-weight: 730;
+  letter-spacing: -.045em;
+}
+
+.admin-mod-scope-note {
+  margin: -7px 0 17px;
+  color: #626863;
+  font-family: var(--admin-mono, monospace);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.admin-content-reviews-panel .admin-card-header .role-ledger-tag {
+  color: #666b68;
+  font-size: 11px;
+}
+
+.admin-content-reviews-panel .admin-toolbar {
+  gap: 10px;
+  padding-bottom: 19px;
+}
+
+.admin-content-reviews-panel .classroom-search-input,
+.admin-content-reviews-panel .form-select-trigger--inline {
+  min-height: 40px;
+  border: 1px solid #c4c7c2;
+  border-radius: 2px;
+  background: #fff;
+  color: #252826;
+  font-size: 13px;
+}
+
+.admin-content-reviews-panel .classroom-search-input::placeholder {
+  color: #6a6e6b;
+}
+
+.admin-content-reviews-panel .classroom-search-icon {
+  color: #565b58;
+}
+
+.admin-content-reviews-panel .admin-mod-queue {
+  border-top: 2px solid #252826;
+}
+
+.admin-content-reviews-panel .admin-mod-head-bar {
+  padding: 12px 16px;
+  border-bottom: 1px solid #c6c9c4;
+  background: #f4f5f1;
+  color: #5d625f;
+}
+
+.admin-content-reviews-panel .admin-mod-row {
+  min-height: 79px;
+  padding: 17px 16px;
+  border-bottom-color: #d8dbd6;
+  background: #fff;
+}
+
+.admin-content-reviews-panel .admin-mod-row:is([data-priority='0'], .admin-mod-row--report[data-priority='1']) {
+  background: #faf8f2;
+  box-shadow: inset 3px 0 #9a691e;
+}
+
+.admin-content-reviews-panel .admin-mod-row[data-priority='2']:not(:hover, :focus-visible) {
+  background: #f8f9f6;
+}
+
+.admin-content-reviews-panel .admin-mod-row:hover,
+.admin-content-reviews-panel .admin-mod-row:focus-visible {
+  background: #eef0ea;
+}
+
+.admin-content-reviews-panel .admin-mod-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+
+.admin-content-reviews-panel .admin-mod-meta {
+  color: #5e6460;
+  font-size: 12px;
+}
+
+.admin-content-reviews-panel .admin-mod-status-primary {
+  color: #303431;
+  font-size: 13px;
+}
+
+.admin-content-reviews-panel .admin-mod-row:is([data-priority='0'], .admin-mod-row--report[data-priority='1']) .admin-mod-status-primary {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #303431;
+}
+
+.admin-content-reviews-panel .admin-mod-dot--sage { background: #47735b; }
+.admin-content-reviews-panel .admin-mod-dot--amber { background: #9a691e; }
+.admin-content-reviews-panel .admin-mod-dot--crimson { background: #914940; }
+.admin-content-reviews-panel .admin-mod-dot--neutral { background: #747a76; }
+.admin-content-reviews-panel .admin-mod-time {
+  color: #59605b;
+  font-size: 11px;
+}
+
+.admin-content-reviews-panel .admin-mod-action {
+  gap: 5px;
+  color: #242825;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-content-reviews-panel .admin-mod-inspect-label {
+  display: inline;
+}
+
+.admin-content-reviews-panel .admin-mod-row:is([data-priority='0'], .admin-mod-row--report[data-priority='1']) .admin-mod-inspect-label {
+  display: none;
+}
+
+.admin-content-reviews-panel .admin-mod-review-label {
+  font-size: 12px;
+}
+
+.admin-content-reviews-panel .admin-mod-chevron,
+.admin-content-reviews-panel .admin-mod-row:is([data-priority='0'], .admin-mod-row--report[data-priority='1']) .admin-mod-chevron {
+  display: block;
+  opacity: 1;
+}
+
+.admin-content-reviews-panel .admin-empty-state {
+  justify-items: start;
+  padding: 34px 0;
+  border-top: 2px solid #252826;
+  text-align: left;
+}
+
+.admin-content-reviews-drawer {
+  border-left: 2px solid #252826;
+  background: #f5f6f2;
+  box-shadow: -8px 0 28px rgb(0 0 0 / 9%);
+}
+
+.admin-content-reviews-drawer .admin-drawer-header {
+  padding: 24px 30px 22px;
+  border-bottom: 2px solid #252826;
+}
+
+.admin-content-reviews-drawer .admin-drawer-title {
+  font-size: clamp(25px, 2vw, 31px);
+  font-weight: 760;
+  letter-spacing: -.045em;
+}
+
+.admin-content-reviews-drawer .admin-drawer-body {
+  padding: 24px 30px 32px;
+}
+
+.admin-content-reviews-drawer .admin-mod-drawer-body {
+  gap: 24px;
+}
+
+.admin-content-reviews-drawer .admin-review-section.admin-card {
+  padding: 20px 0 0;
+  border: 0;
+  border-top: 1px solid #cdd0ca;
+  border-radius: 0;
+  background: transparent;
+}
+
+.admin-content-reviews-drawer .admin-review-section--decision.admin-card {
+  padding: 18px 20px;
+  border: 1px solid #ced1ca;
+  border-left: 3px solid #252826;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 2px 0 #dfe1da;
+}
+
+.admin-content-reviews-drawer .admin-review-section .admin-mod-drawer-title {
+  font-size: 16px;
+  letter-spacing: -.025em;
+}
+
+.admin-content-reviews-drawer .admin-json-panel {
+  border-color: #cdd0ca;
+  border-radius: 2px;
+  background: #f3f4f1;
+}
+
+.admin-content-reviews-drawer .admin-json-panel-title {
+  font-family: var(--admin-mono, monospace);
+  font-size: 10px;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+
+.admin-content-reviews-drawer :is(.admin-input, .admin-select, .admin-btn, .admin-icon-btn) {
+  border-radius: 2px;
+}
+
+@media (max-width: 760px) {
+  .admin-content-reviews-tabs.classroom-tabs { gap: 22px; }
+  .admin-content-reviews-panel .admin-mod-row { padding: 15px 5px; }
+  .admin-content-reviews-panel .admin-mod-time { text-align: right; }
+}
+
+@media (max-width: 640px) {
+  .admin-page.admin-content-reviews-page { padding: 22px 16px 42px; }
+  .admin-content-reviews-page .admin-prototype-banner { gap: 8px; }
+  .admin-content-reviews-page .admin-page-title { font-size: 35px; }
+  .admin-content-reviews-tabs.classroom-tabs { gap: 14px; }
+  .admin-content-reviews-tabs .classroom-tab-btn { font-size: 12px; }
+  .admin-content-reviews-panel .admin-card-header { gap: 5px 12px; }
+  .admin-content-reviews-page .admin-content-reviews-panel.admin-card { padding: 20px 14px 0; }
+  .admin-content-reviews-panel .admin-toolbar-search { flex-basis: 100%; }
+  .admin-content-reviews-drawer { border-left: 0; }
+  .admin-content-reviews-drawer .admin-drawer-header { padding: 20px 20px 16px; }
+  .admin-content-reviews-drawer .admin-drawer-body { padding: 20px; }
+  .admin-content-reviews-drawer .admin-review-section--decision.admin-card { padding: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-content-reviews-tabs .classroom-tab-btn { transition: none; }
+}

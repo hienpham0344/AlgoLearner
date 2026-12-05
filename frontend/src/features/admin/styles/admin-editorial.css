@@ -1933,3 +1933,12 @@
   .admin-audit-toolbar-primary .admin-audit-search { flex-basis: 100%; }
   .admin-audit-technical-filters { justify-content: flex-start; }
 }
+
+/* Keep shell metadata legible across the admin workspace. */
+.student-dashboard:has(.admin-page) .dashboard-topbar-path {
+  color: #59605b;
+}
+
+.student-dashboard:has(.admin-page) .dashboard-footer {
+  color: #606560;
+}
