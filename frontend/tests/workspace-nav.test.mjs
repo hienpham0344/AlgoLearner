@@ -72,6 +72,7 @@ test('admin taskbar exposes the exact 7 SRS-aligned items and active states', ()
     ['/admin/submissions', 'Content & Reviews'],
     ['/admin/content', 'Content & Reviews'],
     ['/admin/reports', 'Reports & Export'],
+    ['/admin/reports/system', 'Reports & Export'],
     ['/admin/security-audit', 'Audit Log'],
     ['/admin/system-logs', 'Audit Log'],
     ['/admin/settings', 'System Config'],

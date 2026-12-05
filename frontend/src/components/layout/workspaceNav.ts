@@ -46,7 +46,7 @@ export function getWorkspaceNavItems(
       { label: 'Accounts', href: '/admin/accounts', iconKey: 'accounts', isCurrent: pathname === '/admin/accounts' },
       { label: 'Classrooms', href: '/admin/classrooms', iconKey: 'classes', isCurrent: isClassroomsRoute },
       { label: 'Content & Reviews', href: '/admin/submissions', iconKey: 'submissions', isCurrent: pathname === '/admin/submissions' || pathname === '/admin/content' },
-      { label: 'Reports & Export', href: '/admin/reports', iconKey: 'reports', isCurrent: pathname === '/admin/reports' },
+      { label: 'Reports & Export', href: '/admin/reports', iconKey: 'reports', isCurrent: pathname === '/admin/reports' || pathname === '/admin/reports/system' },
       { label: 'Audit Log', href: '/admin/security-audit', iconKey: 'audit', isCurrent: pathname === '/admin/security-audit' || pathname === '/admin/system-logs' },
       { label: 'System Config', href: '/admin/settings', iconKey: 'settings', isCurrent: pathname === '/admin/settings' },
     ];
