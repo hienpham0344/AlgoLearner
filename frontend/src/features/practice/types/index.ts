@@ -159,6 +159,8 @@ export interface PublicEvaluationResult {
     expectedOutput: string | null;
     actualOutput: string | null;
   }>;
+  runtimeMs: number | null;
+  memoryUsedKb: number | null;
 }
 
 /** SRS 4.12 Public Submission summary returned by GET /api/v1/problems/{id}/submissions */
@@ -167,6 +169,24 @@ export interface PublicSubmissionRecord {
   submissionId: string;
   status: PracticeVerdict;
   submittedAt: string;
+}
+
+export interface PublicSubmissionDetail {
+  id: string;
+  submittedAt: string;
+  language: PracticeLanguage;
+  source: string;
+  revisionId: string;
+  judgements: Array<{
+    jobId: string;
+    generation: number;
+    status: PracticeVerdict;
+    createdAt: string;
+    testsPassed: number | null;
+    totalTests: number | null;
+    runtimeMs: number | null;
+    memoryUsedKb: number | null;
+  }>;
 }
 
 export interface PublicPracticeStatistics {

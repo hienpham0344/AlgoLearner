@@ -13,6 +13,7 @@ import type {
   PublicProblemListParams,
   PublicProblemSummary,
   PublicSubmissionRecord,
+  PublicSubmissionDetail,
   RunResult,
 } from '../types';
 
@@ -54,6 +55,8 @@ export const practiceKeys = {
   publicEditorial: (problemId: string) => [...practiceKeys.all, 'public-editorial', problemId] as const,
   publicHistory: (problemId: string, page: number) =>
     [...practiceKeys.all, 'public-history', problemId, page] as const,
+  publicSubmission: (problemId: string, submissionId: string) =>
+    [...practiceKeys.all, 'public-submission', problemId, submissionId] as const,
   publicJob: (problemId: string, jobId: string) =>
     [...practiceKeys.all, 'public-job', problemId, jobId] as const,
   publicStats: () => [...practiceKeys.all, 'public-stats'] as const,
@@ -243,6 +246,13 @@ export const publicPracticeApi = {
       await apiClient.get<PageResponse<PublicSubmissionRecord>>(
         `${publicBase}/${encodeURIComponent(problemId)}/submissions`,
         { params: { page, size: 20 } },
+      ),
+    ),
+
+  submission: async (problemId: string, submissionId: string): Promise<PublicSubmissionDetail> =>
+    unwrap(
+      await apiClient.get<ApiResponse<PublicSubmissionDetail>>(
+        `${publicBase}/${encodeURIComponent(problemId)}/submissions/${encodeURIComponent(submissionId)}`,
       ),
     ),
 
