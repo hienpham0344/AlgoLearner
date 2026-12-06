@@ -1,6 +1,7 @@
 package com.algolearner.platform.judge;
 
 import com.algolearner.platform.auth.*;
+import com.algolearner.platform.audit.AuditService;
 import com.algolearner.platform.common.exception.AppException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -38,6 +39,7 @@ public class JudgeService {
     private final RunRateLimiter limiter;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final AuditService audit;
 
     public JudgeService(JudgeProblemRepository problems, JudgeTestCaseVersionRepository versions,
             JudgeTestCaseRepository testCases, SubmissionRepository submissions,
@@ -45,6 +47,17 @@ public class JudgeService {
             SubmissionTestResultRepository results, RejudgeHistoryRepository rejudges,
             AccountRepository accounts, JudgeAccessPolicy access, JudgeExecutionPort execution,
             RunRateLimiter limiter, ApplicationEventPublisher events, Clock clock) {
+        this(problems, versions, testCases, submissions, evaluations, snapshots, results, rejudges,
+                accounts, access, execution, limiter, events, clock, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public JudgeService(JudgeProblemRepository problems, JudgeTestCaseVersionRepository versions,
+            JudgeTestCaseRepository testCases, SubmissionRepository submissions,
+            SubmissionEvaluationRepository evaluations, SubmissionTestCaseSnapshotRepository snapshots,
+            SubmissionTestResultRepository results, RejudgeHistoryRepository rejudges,
+            AccountRepository accounts, JudgeAccessPolicy access, JudgeExecutionPort execution,
+            RunRateLimiter limiter, ApplicationEventPublisher events, Clock clock, AuditService audit) {
         this.problems = problems;
         this.versions = versions;
         this.testCases = testCases;
@@ -59,6 +72,7 @@ public class JudgeService {
         this.limiter = limiter;
         this.events = events;
         this.clock = clock;
+        this.audit = audit;
     }
 
     public RunResponse run(UUID actorId, RunRequest request) {
@@ -156,6 +170,9 @@ public class JudgeService {
         history.setReason(request == null ? null : clean(request.reason()));
         history.setRequestedAt(clock.instant());
         rejudges.save(history);
+        if (audit != null) audit.record(actorId, actor.getRole().name(), "SUBMISSION", submissionId.toString(),
+                "SUBMISSION_REJUDGE_REQUESTED", submission.getStatus().name(), history.getStatus().name(),
+                null, history.getId().toString());
         events.publishEvent(new RejudgeQueuedEvent(history.getId()));
         return new RejudgeResponse(history.getId(), submissionId, submission.getStatus(), history.getStatus(), history.getRequestedAt());
     }
@@ -280,6 +297,10 @@ public class JudgeService {
             testCase.setWeight(input.weight() == null ? BigDecimal.ONE : input.weight());
             testCases.save(testCase);
         }
+        if (audit != null && previous != null && !submissions.findByProblemIdOrderByCreatedAtAsc(problemId).isEmpty())
+            audit.record(actorId, actor.getRole().name(), "JUDGE_PROBLEM", problemId.toString(),
+                    "TEST_CASE_VERSION_PUBLISHED", previous.getId().toString(), version.getId().toString(),
+                    null, null);
         if (request.rejudgeExistingSubmissions()) {
             for (SubmissionEntity submission : submissions.findByProblemIdOrderByCreatedAtAsc(problemId)) {
                 requestRejudge(actorId, submission.getId(), new RejudgeRequest("TEST_CASE_VERSION_CHANGED"));
