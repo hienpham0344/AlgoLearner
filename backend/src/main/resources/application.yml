@@ -59,6 +59,8 @@ app:
       email: ${ADMIN_BOOTSTRAP_EMAIL:}
       username: ${ADMIN_BOOTSTRAP_USERNAME:}
       password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+    admin-mfa:
+      secret: ${ADMIN_MFA_SECRET:}
   storage:
     avatar-directory: ${AVATAR_DIRECTORY:./data/avatars}
     max-bytes: ${AVATAR_MAX_BYTES:5242880}

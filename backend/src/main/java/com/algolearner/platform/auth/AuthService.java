@@ -5,6 +5,7 @@ import static com.algolearner.platform.auth.AuthDtos.*;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
 import com.algolearner.platform.admin.AccountAdministrationService;
+import com.algolearner.platform.admin.AdminMfa;
 import java.security.SecureRandom;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -36,11 +37,19 @@ public class AuthService {
     private final AuthSessionService sessions;
     private final AccountAdministrationService administration;
     private final Clock clock;
+    private final AdminMfa adminMfa;
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(AccountRepository accounts, RegistrationOtpRepository otps, RegistrationMailer mailer,
             PasswordEncoder passwords, OtpCodeHasher otpHasher, AuthSessionService sessions,
             AccountAdministrationService administration, Clock clock) {
+        this(accounts, otps, mailer, passwords, otpHasher, sessions, administration, clock, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AuthService(AccountRepository accounts, RegistrationOtpRepository otps, RegistrationMailer mailer,
+            PasswordEncoder passwords, OtpCodeHasher otpHasher, AuthSessionService sessions,
+            AccountAdministrationService administration, Clock clock, AdminMfa adminMfa) {
         this.accounts = accounts;
         this.identities = new AccountIdentityResolver(accounts);
         this.otps = otps;
@@ -50,6 +59,7 @@ public class AuthService {
         this.sessions = sessions;
         this.administration = administration;
         this.clock = clock;
+        this.adminMfa = adminMfa;
     }
 
     @Transactional
@@ -246,6 +256,7 @@ public class AuthService {
             }
             throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
         }
+        if (account.getRole() == AccountRole.ADMIN && adminMfa != null) adminMfa.verify(request.mfaCode());
         account.setFailedLoginAttempts(0);
         return sessions.issue(account, request.rememberMe(), userAgent);
     }
