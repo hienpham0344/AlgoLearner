@@ -256,7 +256,20 @@ public class AuthService {
             }
             throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
         }
-        if (account.getRole() == AccountRole.ADMIN && adminMfa != null) adminMfa.verify(request.mfaCode());
+        if (account.getRole() == AccountRole.ADMIN && adminMfa != null) {
+            try {
+                adminMfa.verify(request.mfaCode());
+            } catch (ApiException invalidMfa) {
+                int failures = account.getFailedLoginAttempts() + 1;
+                account.setFailedLoginAttempts(failures);
+                if (failures >= 5) {
+                    Instant lockedUntil = now.plus(LOGIN_LOCK);
+                    account.setLoginLockedUntil(lockedUntil);
+                    throw ApiException.withRetryAfter(ErrorCode.ACCOUNT_TEMP_LOCKED, retryAfterSeconds(now, lockedUntil));
+                }
+                throw invalidMfa;
+            }
+        }
         account.setFailedLoginAttempts(0);
         return sessions.issue(account, request.rememberMe(), userAgent);
     }
