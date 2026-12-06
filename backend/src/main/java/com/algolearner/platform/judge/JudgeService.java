@@ -1,6 +1,7 @@
 package com.algolearner.platform.judge;
 
 import com.algolearner.platform.auth.*;
+import com.algolearner.platform.admin.JudgeLanguageAdministration;
 import com.algolearner.platform.common.exception.AppException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -38,6 +39,7 @@ public class JudgeService {
     private final RunRateLimiter limiter;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final JudgeLanguageAdministration languageConfiguration;
 
     public JudgeService(JudgeProblemRepository problems, JudgeTestCaseVersionRepository versions,
             JudgeTestCaseRepository testCases, SubmissionRepository submissions,
@@ -45,6 +47,18 @@ public class JudgeService {
             SubmissionTestResultRepository results, RejudgeHistoryRepository rejudges,
             AccountRepository accounts, JudgeAccessPolicy access, JudgeExecutionPort execution,
             RunRateLimiter limiter, ApplicationEventPublisher events, Clock clock) {
+        this(problems, versions, testCases, submissions, evaluations, snapshots, results, rejudges,
+                accounts, access, execution, limiter, events, clock, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public JudgeService(JudgeProblemRepository problems, JudgeTestCaseVersionRepository versions,
+            JudgeTestCaseRepository testCases, SubmissionRepository submissions,
+            SubmissionEvaluationRepository evaluations, SubmissionTestCaseSnapshotRepository snapshots,
+            SubmissionTestResultRepository results, RejudgeHistoryRepository rejudges,
+            AccountRepository accounts, JudgeAccessPolicy access, JudgeExecutionPort execution,
+            RunRateLimiter limiter, ApplicationEventPublisher events, Clock clock,
+            JudgeLanguageAdministration languageConfiguration) {
         this.problems = problems;
         this.versions = versions;
         this.testCases = testCases;
@@ -59,6 +73,7 @@ public class JudgeService {
         this.limiter = limiter;
         this.events = events;
         this.clock = clock;
+        this.languageConfiguration = languageConfiguration;
     }
 
     public RunResponse run(UUID actorId, RunRequest request) {
@@ -66,6 +81,7 @@ public class JudgeService {
         JudgeProblemEntity problem = problem(request.problemId());
         access.requireExecute(actor, problem);
         requireLanguage(problem, request.language());
+        if (languageConfiguration != null) languageConfiguration.requireEnabled(request.language().name());
         if (!limiter.tryAcquire(actorId, clock.instant())) {
             throw error(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMIT_EXCEEDED", "RUN is limited to 5 requests per minute");
         }
@@ -99,6 +115,7 @@ public class JudgeService {
         JudgeProblemEntity problem = problem(request.problemId());
         access.requireExecute(actor, problem);
         requireLanguage(problem, request.language());
+        if (languageConfiguration != null) languageConfiguration.requireEnabled(request.language().name());
         JudgeTestCaseVersionEntity version = activeVersion(problem.getId());
         List<JudgeTestCaseEntity> sourceCases = allCases(version);
 

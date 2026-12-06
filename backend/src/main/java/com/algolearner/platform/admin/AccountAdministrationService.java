@@ -86,6 +86,20 @@ public class AccountAdministrationService {
     }
 
     @Transactional
+    public AccountView deactivateByAdmin(UUID actorId, UUID targetId) {
+        var actor = admin(actorId);
+        var target = target(targetId);
+        if (target.getRole() == AccountRole.ADMIN || target.getStatus() != AccountStatus.ACTIVE)
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "Only active Student or Teacher accounts can be deactivated.");
+        target.setStatus(AccountStatus.DEACTIVATED);
+        target.setSuspensionReason(null);
+        target.setSuspensionEndsAt(null);
+        sessions.revokeOtherSessions(targetId, null);
+        audit(actor, target, "DEACTIVATE", null);
+        return view(target);
+    }
+
+    @Transactional
     public void deactivate(UUID actorId, String currentPassword, boolean confirmed) {
         var target = target(actorId);
         if (!confirmed || target.getRole() == AccountRole.ADMIN || target.getStatus() != AccountStatus.ACTIVE

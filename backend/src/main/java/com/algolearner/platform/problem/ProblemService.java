@@ -158,7 +158,7 @@ public class ProblemService implements PublicProblemCatalog {
                 id,
                 approve ? ProblemDtos.ReviewDecision.APPROVE : ProblemDtos.ReviewDecision.REJECT,
                 reason,
-                approve);
+                false);
     }
 
     @Transactional
