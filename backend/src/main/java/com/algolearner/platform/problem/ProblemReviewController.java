@@ -115,8 +115,7 @@ public class ProblemReviewController {
                     request.approve()
                             ? ProblemDtos.ReviewDecision.APPROVE
                             : ProblemDtos.ReviewDecision.REJECT;
-        boolean publish =
-                request.publish() != null ? request.publish() : request.decision() == null;
+        boolean publish = Boolean.TRUE.equals(request.publish());
         service.review(UUID.fromString(auth.getName()), id, decision, request.reason(), publish);
         return ApiResponse.success(null);
     }
