@@ -2,6 +2,7 @@ package com.algolearner.platform.admin;
 
 import com.algolearner.platform.audit.AccountAuditEntity;
 import com.algolearner.platform.audit.AccountAuditRepository;
+import com.algolearner.platform.audit.AuditService;
 import com.algolearner.platform.auth.*;
 import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.ApiException;
@@ -27,14 +28,22 @@ public class AccountAdministrationService {
     private final AccountAuditRepository audits;
     private final PasswordEncoder passwords;
     private final Clock clock;
+    private final AuditService unifiedAudit;
 
     public AccountAdministrationService(AccountRepository accounts, AuthSessionService sessions,
             AccountAuditRepository audits, PasswordEncoder passwords, Clock clock) {
+        this(accounts, sessions, audits, passwords, clock, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AccountAdministrationService(AccountRepository accounts, AuthSessionService sessions,
+            AccountAuditRepository audits, PasswordEncoder passwords, Clock clock, AuditService unifiedAudit) {
         this.accounts = accounts;
         this.sessions = sessions;
         this.audits = audits;
         this.passwords = passwords;
         this.clock = clock;
+        this.unifiedAudit = unifiedAudit;
     }
 
     @Transactional
@@ -154,6 +163,9 @@ public class AccountAdministrationService {
         event.setAction(action);
         event.setReason(reason);
         audits.save(event);
+        if (unifiedAudit != null) unifiedAudit.record(actor == null ? null : actor.getId(),
+                actor == null ? "SYSTEM" : actor.getRole().name(), "ACCOUNT", target.getId().toString(),
+                "ACCOUNT_" + action, null, target.getStatus().name(), reason, null);
     }
 
     private AccountView view(AccountEntity account) {
