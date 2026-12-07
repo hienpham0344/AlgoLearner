@@ -5,18 +5,14 @@ import { isAxiosError } from 'axios';
 import {
   AlertCircle,
   BarChart3,
-  BookOpen,
   CheckCircle2,
-  Cpu,
   Download,
   ExternalLink,
-  Layers,
   Loader2,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Table2,
-  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -31,7 +27,6 @@ import {
   type AdminDashboardInterval,
   type AdminDashboardReportParams,
 } from '../api/adminReportsApi';
-import { AdminStatusPill } from '../components/AdminEditorialPrimitives';
 import { AdminComboChart, type ComboChartPoint } from '../components/AdminComboChart';
 import { resetAdminMockStore, useAdminMockStore } from '../store/adminMockStore';
 import type {
@@ -48,6 +43,7 @@ import {
   vnDateToUtcRange,
 } from '../utils/adminFormatters';
 import '../styles/admin-editorial.css';
+import '../styles/admin-reports-canvas.css';
 import '../../dashboard/styles/role-dashboard.css';
 
 type PreviewMode = 'chart' | 'table';
@@ -72,13 +68,11 @@ interface ComboSeriesSpec {
 const TEMPLATE_META: Record<
   AdminReportTemplateKey,
   {
-    Icon: typeof Users;
     shortTitle: string;
     combo: ComboSeriesSpec;
   }
 > = {
   USERS: {
-    Icon: Users,
     shortTitle: 'Accounts',
     combo: {
       barLabel: 'New sign-ups',
@@ -90,7 +84,6 @@ const TEMPLATE_META: Record<
     },
   },
   CLASSROOMS: {
-    Icon: BookOpen,
     shortTitle: 'Classrooms',
     combo: {
       barLabel: 'New classrooms',
@@ -102,7 +95,6 @@ const TEMPLATE_META: Record<
     },
   },
   CONTENT: {
-    Icon: Layers,
     shortTitle: 'Content',
     combo: {
       barLabel: 'New courses & problems',
@@ -114,7 +106,6 @@ const TEMPLATE_META: Record<
     },
   },
   JUDGE: {
-    Icon: Cpu,
     shortTitle: 'Code Judge',
     combo: {
       barLabel: 'Official submissions',
@@ -166,14 +157,6 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)?$/
 const MAX_DASHBOARD_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REPORT_AUDIT_URL = '/admin/security-audit?category=REPORT';
-
-function extractCompactDelta(deltaLabel: string): string | null {
-  const pctMatch = deltaLabel.match(/[+-]\d+(?:\.\d+)?%/);
-  if (pctMatch) return pctMatch[0];
-  const signedMatch = deltaLabel.match(/[+-]\d[\d,]*/);
-  if (signedMatch) return signedMatch[0];
-  return null;
-}
 
 function ReportDemoIndicator() {
   const [dismissed, setDismissed] = useState(false);
@@ -616,13 +599,13 @@ export function AdminReportsPage() {
 
   return (
     <WorkspaceLayout role="ADMIN">
-      <div className="admin-page gap-4! py-5!">
-        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:items-center">
+      <div className="admin-page admin-reports-canvas">
+        <header className="admin-reports-header">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="admin-page-title mt-0! text-[clamp(25px,3vw,36px)]!">Reports &amp; Export</h1>
+            <h1 className="admin-reports-title">Reports &amp; Export</h1>
             {isDemoMode && <ReportDemoIndicator />}
           </div>
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="admin-reports-header-actions">
             <Link to="/admin/reports/system" className="admin-btn admin-btn-secondary">System reports</Link>
             <Link to={REPORT_AUDIT_URL} className="admin-btn admin-btn-secondary">
               <span>Audit Log</span>
@@ -635,14 +618,9 @@ export function AdminReportsPage() {
         {isLiveDashboardLoading && (
           <section aria-label="Loading live report templates" role="status">
             <span className="sr-only">Loading live administrative report metrics…</span>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
-              {[0, 1, 2, 3].map((idx) => (
-                <div key={idx} className="admin-card space-y-2 p-3!">
-                  <div className="h-6 w-28 rounded bg-[#efefec]" />
-                  <div className="h-7 w-20 rounded bg-[#e7e7e5]" />
-                  <div className="h-3 w-36 max-w-full rounded bg-[#efefec]" />
-                </div>
-              ))}
+            <div className="admin-reports-loading" aria-hidden="true">
+              <div className="admin-reports-loading-nav" />
+              <div className="admin-reports-loading-panel"><div /><div /><div /></div>
             </div>
           </section>
         )}
@@ -675,244 +653,38 @@ export function AdminReportsPage() {
           </div>
         )}
 
-        {/* 1. Four Selectable Report Template Cards */}
+        {/* One report selector; headline metrics live inside the analytical canvas. */}
         {reportTemplates.length > 0 && (
-          <section aria-label="Report templates" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <nav aria-label="Report categories" className="admin-reports-categories" data-selected={selectedKey}>
             {reportTemplates.map((template) => {
               const isSelected = selectedTemplate?.key === template.key;
-              const { Icon, shortTitle } = TEMPLATE_META[template.key];
-              const compactDelta = extractCompactDelta(template.deltaLabel);
               return (
                 <button
                   key={template.key}
                   type="button"
                   aria-pressed={isSelected}
-                  title={template.deltaLabel}
                   onClick={() => handleSelectTemplate(template.key)}
-                  className={[
-                    'flex min-w-0 flex-col gap-2 rounded-[12px] border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700',
-                    isSelected
-                      ? 'border-emerald-700 bg-[#f4f8f1] ring-1 ring-inset ring-emerald-700/20'
-                      : 'border-[#e7e7e5] bg-white hover:bg-[#f6f6f4]',
-                  ].join(' ')}
+                  className={`admin-reports-category${isSelected ? ' is-selected' : ''}`}
                 >
-                  <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#60646a]">
-                    <Icon size={15} aria-hidden="true" className={isSelected ? 'text-emerald-700' : 'text-[#7b8087]'} />
-                    <span className={isSelected ? 'font-semibold text-[#222427]' : undefined}>{shortTitle}</span>
-                    {isSelected && <span aria-hidden="true" className="ml-auto size-1.5 shrink-0 rounded-full bg-emerald-700" />}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[26px] font-bold leading-none tracking-[-0.03em] tabular-nums text-[#222427]">
-                      {template.metricValue}
-                    </span>
-                    {compactDelta && (
-                      <span className="shrink-0 rounded-full bg-[#eaf0e5] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#315641]">
-                        {compactDelta}
-                      </span>
-                    )}
-                  </div>
-
-                  <span className="truncate text-[11.5px] text-[#7b8087]">
-                    {template.metricLabel}
-                  </span>
+                  {TEMPLATE_META[template.key].shortTitle}
                 </button>
               );
             })}
-          </section>
+          </nav>
         )}
 
         {selectedTemplate && (
-          <section aria-label="Export controls" aria-describedby="report-export-caption" className="admin-card p-3!">
-            <div className="grid grid-cols-2 items-end gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto_auto]">
-              <div className="grid min-w-0 gap-1">
-                <label
-                  htmlFor="admin-report-from-date"
-                  className="text-[11.5px] font-semibold text-[#60646a]"
-                >
-                  From
-                </label>
-                <input
-                  id="admin-report-from-date"
-                  type="date"
-                  className="admin-input w-full"
-                  value={fromDate}
-                  onChange={(event) => {
-                    setFromDate(event.target.value);
-                    setActiveBarIndex(null);
-                    setExportError(null);
-                  }}
-                />
-              </div>
-
-              <div className="grid min-w-0 gap-1">
-                <label
-                  htmlFor="admin-report-to-date"
-                  className="text-[11.5px] font-semibold text-[#60646a]"
-                >
-                  To
-                </label>
-                <input
-                  id="admin-report-to-date"
-                  type="date"
-                  className="admin-input w-full"
-                  value={toDate}
-                  onChange={(event) => {
-                    setToDate(event.target.value);
-                    setActiveBarIndex(null);
-                    setExportError(null);
-                  }}
-                />
-              </div>
-
-              <div className="col-span-2 grid min-w-0 gap-1 xl:col-span-1">
-                <label
-                  htmlFor="admin-report-scope"
-                  className="text-[11.5px] font-semibold text-[#60646a]"
-                >
-                  {primaryColumn?.label ?? 'Scope'}
-                </label>
-                <Select
-                  id="admin-report-scope"
-                  size="sm"
-                  value={scopeFilter}
-                  disabled={isLiveDatasetLoading}
-                  onValueChange={(value) => setScopeFilter(value)}
-                >
-                  <option value="ALL">
-                    {isLiveDatasetLoading ? 'Loading options…' : 'All records'}
-                  </option>
-                  {scopeOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="grid justify-items-start gap-1">
-                <span
-                  id="admin-report-format-label"
-                  className="text-[11.5px] font-semibold text-[#60646a]"
-                >
-                  Format
-                </span>
-                <div
-                  role="group"
-                  aria-labelledby="admin-report-format-label"
-                  className="inline-flex min-h-9 items-center rounded-[8px] border border-[#e7e7e5] bg-[#f6f6f4] p-0.5"
-                >
-                  {(['csv', 'xlsx'] as const).map((option) => {
-                    const active = format === option;
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setFormat(option)}
-                        className={[
-                          'min-h-[28px] rounded-[6px] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.04em] transition-colors',
-                          active
-                            ? 'border border-[#d6e2d1] bg-[#eaf0e5] text-[#315641]'
-                            : 'border border-transparent bg-transparent text-[#60646a] hover:text-[#222427]',
-                        ].join(' ')}
-                      >
-                        {option.toUpperCase()}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                {!isDemoMode && (
-                  <button
-                    type="button"
-                    aria-label="Refresh Live Data"
-                    title="Refresh Live Data"
-                    className="admin-icon-btn min-h-9!"
-                    disabled={liveDashboardQuery.isFetching || Boolean(dateRangeValidation.error)}
-                    onClick={() => {
-                      void liveDashboardQuery.refetch();
-                      if (selectedKey !== 'JUDGE') {
-                        void liveDatasetQuery.refetch();
-                      }
-                    }}
-                  >
-                    <RefreshCw
-                      size={14}
-                      aria-hidden="true"
-                      className={liveDashboardQuery.isFetching ? 'animate-spin' : undefined}
-                    />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-sage min-h-9! whitespace-nowrap"
-                  disabled={isExportButtonDisabled}
-                  onClick={() => {
-                    void handleGenerateExport();
-                  }}
-                >
-                  {isExporting ? (
-                    <Loader2 size={15} aria-hidden="true" className="animate-spin" />
-                  ) : (
-                    <Download size={15} aria-hidden="true" />
-                  )}
-                  <span>{isExporting ? 'Exporting…' : `Export ${format.toUpperCase()}`}</span>
-                </button>
-              </div>
-            </div>
-            <p id="report-export-caption" className="mt-2 flex items-center gap-1.5 text-xs text-[#60646a]">
-              <ShieldCheck size={13} aria-hidden="true" className="shrink-0" />
-              <span>Times in UTC+7 · Passwords, OTPs &amp; tokens excluded</span>
-            </p>
-
-            {(dateRangeValidation.error || exportError) && (
-              <div
-                role="alert"
-                className="mt-3 flex items-center gap-2 rounded-[8px] border border-[#eed2d8] bg-[#fae9ec] px-3 py-2 text-[12px] font-medium text-[#8c2635]"
-              >
-                <AlertCircle size={15} aria-hidden="true" />
-                <span>{dateRangeValidation.error ?? exportError}</span>
-              </div>
-            )}
-
-            {exportFeedback && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="mt-3 rounded-[8px] border border-[#d6e2d1] bg-[#eaf0e5] px-3 py-2 text-[12px] text-[#315641]"
-              >
-                <span className="inline-flex items-center gap-2 font-medium">
-                  <CheckCircle2 size={15} aria-hidden="true" className="shrink-0" />
-                  <span className="min-w-0 break-words">
-                    Exported <strong className="font-mono">{exportFeedback.filename}</strong> (
-                    {exportFeedback.rowCount}{' '}
-                    {exportFeedback.rowCount === 1 ? 'row' : 'rows'},{' '}
-                    {exportFeedback.format.toUpperCase()}) for {exportFeedback.templateTitle}
-                    {exportFeedback.isLiveMode
-                      ? ' and recorded in session export history.'
-                      : ' and logged to Security Audit Trail.'}
-                  </span>
-                </span>
-              </div>
-            )}
-          </section>
-        )}
-
-        {selectedTemplate && (
-          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
-            <section aria-labelledby="report-preview-heading" className="admin-card p-3! sm:p-4!">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                <h2 id="report-preview-heading" className="admin-card-title">
+          <div className="admin-reports-content">
+            <section aria-labelledby="report-preview-heading" className={`admin-report-analysis${previewMode === 'table' ? ' is-table' : ''}`}>
+              <div className="admin-report-analysis-header">
+                <div>
+                <h2 id="report-preview-heading">
                   {selectedTemplate.title}
                 </h2>
+                <p>{selectedTemplate.subtitle} · {seriesDateSpan} · UTC+7</p>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] whitespace-nowrap tabular-nums text-[#60646a]">
-                    {seriesDateSpan}
-                  </span>
                   <div
                     role="group"
                     aria-label="Preview representation"
@@ -922,12 +694,7 @@ export function AdminReportsPage() {
                       type="button"
                       aria-pressed={previewMode === 'chart'}
                       onClick={() => setPreviewMode('chart')}
-                      className={[
-                        'inline-flex min-h-[30px] items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-semibold transition-colors',
-                        previewMode === 'chart'
-                          ? 'border border-[#d6e2d1] bg-white text-[#315641]'
-                          : 'border border-transparent text-[#60646a] hover:text-[#222427]',
-                      ].join(' ')}
+                      className={`admin-report-view-option${previewMode === 'chart' ? ' is-selected' : ''}`}
                     >
                       <BarChart3 size={13} aria-hidden="true" />
                       <span>Chart</span>
@@ -936,12 +703,7 @@ export function AdminReportsPage() {
                       type="button"
                       aria-pressed={previewMode === 'table'}
                       onClick={() => setPreviewMode('table')}
-                      className={[
-                        'inline-flex min-h-[30px] items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-semibold transition-colors',
-                        previewMode === 'table'
-                          ? 'border border-[#d6e2d1] bg-white text-[#315641]'
-                          : 'border border-transparent text-[#60646a] hover:text-[#222427]',
-                      ].join(' ')}
+                      className={`admin-report-view-option${previewMode === 'table' ? ' is-selected' : ''}`}
                     >
                       <Table2 size={13} aria-hidden="true" />
                       <span>Table</span>
@@ -950,27 +712,26 @@ export function AdminReportsPage() {
                 </div>
               </div>
 
+              <div className="admin-report-workspace">
+              <aside className="admin-report-metric" aria-label="Headline metric">
+                <strong className="admin-report-metric-value">{selectedTemplate.metricValue}</strong>
+                <span className="admin-report-metric-label">{selectedTemplate.metricLabel}</span>
+                <span className="admin-report-metric-delta">{selectedTemplate.deltaLabel}</span>
+                <p>{selectedTemplate.description}</p>
+                <div className="admin-report-metric-legend">
+                  <span><i aria-hidden="true" className="admin-report-legend-bar" />{comboSpec.barLabel}</span>
+                  {comboPoints.some((point) => point.lineValue !== null && Number.isFinite(point.lineValue)) && (
+                    <span><i aria-hidden="true" className="admin-report-legend-line" />{comboSpec.lineLabel}</span>
+                  )}
+                </div>
+              </aside>
+              <div className="admin-report-visualization">
               {previewMode === 'chart' ? (
                 <div className="space-y-2">
                   {comboPoints.length > 0 ? (
                     <>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-[#60646a]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span aria-hidden="true" className="size-2.5 rounded-xs bg-[#494d53]" />
-                          {comboSpec.barLabel}
-                        </span>
-                        {comboPoints.some((point) => point.lineValue !== null && Number.isFinite(point.lineValue)) && (
-                          <span className="inline-flex items-center gap-1.5">
-                            <span aria-hidden="true" className="relative inline-flex w-4 items-center justify-center">
-                              <span className="h-0.5 w-full rounded-full bg-[#315641]" />
-                              <span className="absolute size-1.5 rounded-full bg-[#315641]" />
-                            </span>
-                            {comboSpec.lineLabel}
-                          </span>
-                        )}
-                      </div>
                       {/* Use the page legend and retain the chart's live announcements for assistive technology. */}
-                      <div className="[&>.role-chart-studio]:py-0 [&>.role-chart-studio>div:first-child]:hidden [&>.role-chart-studio>[aria-live]]:sr-only">
+                      <div className="admin-report-chart-scroll [&>.role-chart-studio]:py-0 [&>.role-chart-studio>div:first-child]:hidden" tabIndex={0} role="region" aria-label={`${selectedTemplate.title} trend chart; scroll horizontally on narrow screens`}>
                         <AdminComboChart
                           title={selectedTemplate.title}
                           points={comboPoints}
@@ -984,10 +745,11 @@ export function AdminReportsPage() {
                           onActiveIndexChange={setActiveBarIndex}
                         />
                       </div>
+                      <p className="admin-report-chart-hint">Scroll to inspect all periods →</p>
                     </>
                   ) : (
                     <p className="rounded-md bg-[#f6f6f4] px-3 py-4 text-xs text-[#60646a]">
-                      No matching trend data. Clear or widen the date range.
+                      No data available for the selected period. Clear or widen the date range.
                     </p>
                   )}
                   <p className="text-xs text-[#60646a]">
@@ -1030,7 +792,7 @@ export function AdminReportsPage() {
                       </button>
                     </div>
                   ) : (
-                    <div className="admin-table-wrap">
+                    <div className="admin-table-wrap admin-report-table-wrap">
                       <table className="admin-table">
                         <caption className="sr-only">
                           {selectedTemplate.title} exportable dataset rows ({filteredRows.length}{' '}
@@ -1066,7 +828,7 @@ export function AdminReportsPage() {
                           ) : (
                             <tr>
                               <td colSpan={selectedTemplate.columns.length} className="text-center text-[#60646a]">
-                                No dataset rows match the active scope filter.
+                                 No data available for the selected period or scope.
                               </td>
                             </tr>
                           )}
@@ -1080,7 +842,7 @@ export function AdminReportsPage() {
                       <p className="m-0 text-[11.5px] font-semibold text-[#60646a]">
                         Period trend data
                       </p>
-                      <div className="admin-table-wrap">
+                        <div className="admin-table-wrap admin-report-table-wrap">
                         <table className="admin-table">
                           <caption className="sr-only">
                             {selectedTemplate.title} time-series values
@@ -1122,17 +884,195 @@ export function AdminReportsPage() {
                   )}
                 </div>
               )}
+              </div>
+              </div>
             </section>
 
-            <section aria-labelledby="recent-exports-heading" className="admin-card p-3! sm:p-4!">
+            <section aria-label="Export controls" aria-describedby="report-export-caption" className="admin-report-export">
+              <div className="admin-report-export-heading">
+                <h2>Export configuration</h2>
+                <span>{TEMPLATE_META[selectedTemplate.key].shortTitle} report</span>
+              </div>
+              <div className="admin-report-export-fields">
+                <div className="grid min-w-0 gap-1">
+                  <label
+                    htmlFor="admin-report-from-date"
+                    className="text-[11.5px] font-semibold text-[#60646a]"
+                  >
+                    From
+                  </label>
+                  <input
+                    id="admin-report-from-date"
+                    type="date"
+                    className="admin-input w-full"
+                    value={fromDate}
+                    onChange={(event) => {
+                      setFromDate(event.target.value);
+                      setActiveBarIndex(null);
+                      setExportError(null);
+                    }}
+                  />
+                </div>
+
+                <div className="grid min-w-0 gap-1">
+                  <label
+                    htmlFor="admin-report-to-date"
+                    className="text-[11.5px] font-semibold text-[#60646a]"
+                  >
+                    To
+                  </label>
+                  <input
+                    id="admin-report-to-date"
+                    type="date"
+                    className="admin-input w-full"
+                    value={toDate}
+                    onChange={(event) => {
+                      setToDate(event.target.value);
+                      setActiveBarIndex(null);
+                      setExportError(null);
+                    }}
+                  />
+                </div>
+
+                <div className="grid min-w-0 gap-1">
+                  <label
+                    htmlFor="admin-report-scope"
+                    className="text-[11.5px] font-semibold text-[#60646a]"
+                  >
+                    {primaryColumn?.label ?? 'Scope'}
+                  </label>
+                  <Select
+                    id="admin-report-scope"
+                    size="sm"
+                    value={scopeFilter}
+                    disabled={isLiveDatasetLoading}
+                    onValueChange={(value) => setScopeFilter(value)}
+                  >
+                    <option value="ALL">
+                      {isLiveDatasetLoading ? 'Loading options…' : 'All records'}
+                    </option>
+                    {scopeOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="grid justify-items-start gap-1">
+                  <span
+                    id="admin-report-format-label"
+                    className="text-[11.5px] font-semibold text-[#60646a]"
+                  >
+                    Format
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="admin-report-format-label"
+                    className="admin-report-format"
+                  >
+                    {(['csv', 'xlsx'] as const).map((option) => {
+                      const active = format === option;
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setFormat(option)}
+                          className={`admin-report-format-option${active ? ' is-selected' : ''}`}
+                        >
+                          {option.toUpperCase()}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="admin-report-export-actions">
+                  {!isDemoMode && (
+                    <button
+                      type="button"
+                      aria-label="Refresh Live Data"
+                      title="Refresh Live Data"
+                      className="admin-icon-btn min-h-9!"
+                      disabled={liveDashboardQuery.isFetching || Boolean(dateRangeValidation.error)}
+                      onClick={() => {
+                        void liveDashboardQuery.refetch();
+                        if (selectedKey !== 'JUDGE') {
+                          void liveDatasetQuery.refetch();
+                        }
+                      }}
+                    >
+                      <RefreshCw
+                        size={14}
+                        aria-hidden="true"
+                        className={liveDashboardQuery.isFetching ? 'animate-spin' : undefined}
+                      />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="admin-btn admin-report-export-button"
+                    disabled={isExportButtonDisabled}
+                    onClick={() => {
+                      void handleGenerateExport();
+                    }}
+                  >
+                    {isExporting ? (
+                      <Loader2 size={15} aria-hidden="true" className="animate-spin" />
+                    ) : (
+                      <Download size={15} aria-hidden="true" />
+                    )}
+                    <span>{isExporting ? 'Exporting…' : `Export ${format.toUpperCase()}`}</span>
+                  </button>
+                </div>
+              </div>
+              <p id="report-export-caption" className="mt-2 flex items-center gap-1.5 text-xs text-[#60646a]">
+                <ShieldCheck size={13} aria-hidden="true" className="shrink-0" />
+                <span>Times in UTC+7 · Passwords, OTPs &amp; tokens excluded</span>
+              </p>
+
+              {(dateRangeValidation.error || exportError) && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-center gap-2 rounded-[8px] border border-[#eed2d8] bg-[#fae9ec] px-3 py-2 text-[12px] font-medium text-[#8c2635]"
+                >
+                  <AlertCircle size={15} aria-hidden="true" />
+                  <span>{dateRangeValidation.error ?? exportError}</span>
+                </div>
+              )}
+
+              {exportFeedback && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mt-3 rounded-[8px] border border-[#d6e2d1] bg-[#eaf0e5] px-3 py-2 text-[12px] text-[#315641]"
+                >
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <CheckCircle2 size={15} aria-hidden="true" className="shrink-0" />
+                    <span className="min-w-0 break-words">
+                      Exported <strong className="font-mono">{exportFeedback.filename}</strong> (
+                      {exportFeedback.rowCount}{' '}
+                      {exportFeedback.rowCount === 1 ? 'row' : 'rows'},{' '}
+                      {exportFeedback.format.toUpperCase()}) for {exportFeedback.templateTitle}
+                      {exportFeedback.isLiveMode
+                        ? ' and recorded in session export history.'
+                        : ' and logged to Security Audit Trail.'}
+                    </span>
+                  </span>
+                </div>
+              )}
+            </section>
+
+            <section aria-labelledby="recent-exports-heading" className="admin-report-history">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h2 id="recent-exports-heading" className="admin-card-title">
+                <h2 id="recent-exports-heading" className="admin-report-history-title">
                   Recent Exports
                 </h2>
                 {isDemoMode && (
                   <Link
                     to={REPORT_AUDIT_URL}
-                    className="inline-flex min-h-6 items-center gap-1 text-xs font-semibold text-[#315641] hover:underline"
+                    className="admin-report-history-link"
                   >
                     <span>Audit Log</span>
                     <ExternalLink size={12} aria-hidden="true" />
@@ -1145,24 +1085,22 @@ export function AdminReportsPage() {
                   {exportHistory.map((item) => (
                     <li key={item.id} className="space-y-0.5 py-2">
                       <div className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={item.filename}>
+                         <span className="min-w-0 flex-1 break-all text-[13px] font-medium" title={item.filename}>
                           {item.filename}
                         </span>
-                        <AdminStatusPill tone={item.format === 'csv' ? 'sage' : 'ink'} mono>
-                          {item.format.toUpperCase()}
-                        </AdminStatusPill>
+                        <span className="admin-report-file-format">{item.format.toUpperCase()}</span>
                         {isDemoMode && (
                           <Link
                             to={REPORT_AUDIT_URL}
                             aria-label={`View audit record for ${item.filename}`}
                             title="View audit record"
-                            className="inline-grid size-6 shrink-0 place-items-center rounded text-[#315641] hover:bg-[#eaf0e5] focus-visible:outline-2"
+                            className="admin-report-history-audit"
                           >
                             <ExternalLink size={13} aria-hidden="true" />
                           </Link>
                         )}
                       </div>
-                      <div className="truncate text-xs tabular-nums text-[#60646a]">
+                      <div className="text-xs tabular-nums text-[#60646a]">
                         <time dateTime={item.exportedAt} title={item.exportedAt}>
                           {formatUtcToVn(item.exportedAt).replace(/\/\d{4}(?= )/, '')}
                         </time>
