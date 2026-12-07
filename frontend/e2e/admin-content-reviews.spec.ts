@@ -68,3 +68,32 @@ test('problem inspector keeps judge edits and review notes across tabs before co
   await expect(inspector.locator('.admin-problem-statuses')).toContainText('Approved');
   await expect(inspector.locator('.admin-problem-statuses')).toContainText('Published');
 });
+
+test('problem report keeps evidence and pending triage distinct from saved status', async ({ page }) => {
+  await page.goto('http://127.0.0.1:3100/login');
+  await page.getByLabel('Username or email').fill('admin@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('DemoPass123!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue to your workspace' }).click();
+  await page.goto('http://127.0.0.1:3100/admin/submissions');
+  await page.getByRole('tab', { name: /Problem Reports/ }).click();
+  const ticket = page.getByRole('button', { name: /Inspect report PR-0104/ });
+  await ticket.click();
+
+  const drawer = page.getByRole('dialog', { name: /PR-0104/ });
+  await expect(drawer.locator('.admin-report-topline')).toContainText('Open');
+  await expect(drawer.getByRole('button', { name: 'Save status' })).toBeDisabled();
+  await drawer.getByRole('button', { name: 'Expand Image' }).click();
+  await expect(page.getByRole('dialog', { name: /Attached Screenshot Evidence/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Close expanded screenshot' }).click();
+  await expect(drawer.getByRole('button', { name: 'Expand Image' })).toBeFocused();
+
+  await drawer.getByRole('combobox', { name: 'Report Status' }).click();
+  await page.getByRole('option', { name: 'Resolved' }).click();
+  await expect(drawer.locator('.admin-report-footer-summary')).toContainText('Pending update: Open → Resolved');
+  await expect(drawer.locator('.admin-report-topline')).toContainText('Open');
+  await drawer.getByLabel('Resolution Note').fill('Issue clarified and resolved');
+  await drawer.getByRole('button', { name: 'Save status' }).click();
+  await expect(drawer.locator('.admin-report-topline')).toContainText('Resolved');
+  await expect(drawer.locator('.admin-report-footer-summary')).toContainText('Current status: Resolved');
+});
