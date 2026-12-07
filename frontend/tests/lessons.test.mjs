@@ -23,7 +23,7 @@ const compiled = await build({
 const module = { exports: {} };
 new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
 const { validateLesson, validateAttachment, safeExternalUrl, visibleLessons, canCompleteLesson,
-  extractLessonOutline, estimateReadingMinutes,
+  extractLessonOutline, estimateReadingMinutes, computeSegmentFills,
   activitySelectable, activityPath, lessonDate, lessonKeys, lessonApi, lessonError, apiClient, LessonContent, renderLessonMarkdown } = module.exports;
 const { AxiosError } = createRequire(import.meta.url)('axios');
 const input = { title: 'Recursion', content: '# Recursion', codeExample: null, externalLinks: [],
@@ -592,4 +592,22 @@ test('lesson math renderer formats inline and display LaTeX safely while ignorin
   const outline = extractLessonOutline({ content: md, codeExample: null, externalLinks: [] }, false);
   const heading = fragment.querySelector('h2');
   assert.equal(heading?.id, outline[0]?.id);
+});
+
+test('computeSegmentFills computes fractional 20-segment fills and markdown wraps tables for local scroll', () => {
+  assert.equal(computeSegmentFills(0).filter(v => v > 0).length, 0);
+  const fourteen = computeSegmentFills(14, 20);
+  assert.equal(fourteen.length, 20);
+  assert.equal(fourteen[0], 100);
+  assert.equal(fourteen[1], 100);
+  assert.equal(fourteen[2], 80);
+  assert.equal(fourteen[3], 0);
+  assert.ok(computeSegmentFills(100).every(v => v === 100));
+
+  const tableHtml = renderLessonMarkdown('| Case | Bound |\n| --- | --- |\n| Case 1 | $O(n)$ |');
+  const fragment = JSDOM.fragment(tableHtml);
+  const wrapper = fragment.querySelector('.lesson-table-scroll');
+  assert.ok(wrapper);
+  assert.equal(wrapper.getAttribute('tabindex'), '0');
+  assert.ok(wrapper.querySelector('table'));
 });

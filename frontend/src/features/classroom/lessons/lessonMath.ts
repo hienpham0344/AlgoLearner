@@ -234,7 +234,7 @@ export function restoreMathPlaceholders(
     });
 
     if (entry.displayMode) {
-      const blockHtml = `<div class="lesson-math-block">${rendered}</div>`;
+      const blockHtml = `<div class="lesson-math-block" tabindex="0">${rendered}</div>`;
       html = html.split(`<p>${entry.token}</p>`).join(blockHtml);
       html = html.split(entry.token).join(blockHtml);
     } else {
