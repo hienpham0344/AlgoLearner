@@ -330,3 +330,92 @@
   .admin-content-reviews-drawer .admin-drawer-body { padding: 20px; }
   .admin-content-reviews-drawer .admin-review-section--decision.admin-card { padding: 16px; }
 }
+
+/* Course review workspace: scoped so problem review and directory stay unchanged. */
+.admin-course-review-backdrop {
+  background: rgb(17 18 19 / 38%);
+  backdrop-filter: blur(1px);
+}
+
+.admin-course-review-drawer.admin-drawer--xl {
+  width: min(700px, 100vw);
+  border-left: 0;
+  background: #fff;
+  box-shadow: -12px 0 36px rgb(0 0 0 / 12%);
+  animation-duration: 240ms;
+}
+
+.admin-course-review-drawer .admin-drawer-header {
+  gap: 16px;
+  padding: 26px 30px 22px;
+  border-bottom: 0;
+  background: #191a1b;
+  color: #fff;
+}
+
+.admin-course-review-identity { min-width: 0; width: 100%; }
+.admin-course-review-topline,
+.admin-course-review-statuses,
+.admin-course-review-byline { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 16px; }
+.admin-course-review-topline { justify-content: space-between; padding-right: 4px; }
+.admin-course-review-label { color: #d8d9d8; font-size: 11px; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
+.admin-course-review-statuses { gap: 8px 14px; color: #aeb2b0; font-size: 11px; }
+.admin-course-review-statuses > span { display: inline-flex; align-items: center; gap: 5px; }
+.admin-course-review-statuses .admin-status-pill { border-color: #565a58; background: #2c2e2d; color: #f1f2f1; }
+.admin-course-review-title { margin: 23px 0 10px; color: #fff; font-size: clamp(27px, 3vw, 31px); font-weight: 760; line-height: 1.13; letter-spacing: -.045em; overflow-wrap: anywhere; }
+.admin-course-review-byline { color: #c0c4c1; font-size: 12px; }
+.admin-course-review-metrics { display: flex; flex-wrap: wrap; gap: 14px 24px; margin: 23px 0 0; padding: 17px 0 0; border-top: 1px solid #444746; }
+.admin-course-review-metrics > div { min-width: 72px; }
+.admin-course-review-metrics dt { color: #aeb2b0; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.admin-course-review-metrics dd { margin: 3px 0 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.2; }
+.admin-course-review-drawer .admin-drawer-close { flex: 0 0 auto; color: #fff; border-color: #555957; background: #2a2c2b; }
+.admin-course-review-drawer .admin-drawer-close:hover { background: #3b3e3c; }
+.admin-course-review-drawer .admin-drawer-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.admin-course-review-drawer .admin-drawer-body { padding: 26px 30px 34px; background: #fff; }
+.admin-course-review-drawer .admin-mod-drawer-body { gap: 26px; }
+.admin-course-review-drawer .admin-mod-drawer-inspection { padding: 0; background: transparent; border: 0; }
+.admin-course-review-drawer .admin-mod-drawer-inspection > .admin-mod-drawer-copy { color: #3e4340; font-size: 14px; line-height: 1.65; }
+.admin-course-review-drawer .admin-mod-drawer-subsection { margin-top: 20px; }
+.admin-course-review-drawer .admin-course-review-revision { border-color: #dedfdb; background: #f3f3f1; padding: 15px 16px; border-left: 2px solid #c8cbc7; border-radius: 4px; }
+.admin-course-review-drawer .admin-review-section--decision.admin-card { padding: 20px 0 0; border: 0; border-top: 1px solid #d7dad5; background: transparent; box-shadow: none; }
+
+.admin-course-review-options { min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-course-review-options legend { margin-bottom: 9px; color: #525854; font-size: 12px; font-weight: 650; }
+.admin-course-review-options-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.admin-course-review-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 12px 14px; border: 1px solid #cfd2ce; border-radius: 4px; background: #fff; color: #191a1b; font-size: 13px; font-weight: 680; line-height: 1.3; cursor: pointer; transition: background-color 170ms ease, color 170ms ease, border-color 170ms ease; }
+.admin-course-review-option:hover { border-color: #747a75; }
+.admin-course-review-option.is-selected { border-color: #191a1b; background: #191a1b; color: #fff; }
+.admin-course-review-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.admin-course-review-option:focus-within { outline: 2px solid #6c7370; outline-offset: 2px; }
+.admin-course-review-radio { display: block; flex: 0 0 17px; width: 17px; height: 17px; border: 1.5px solid #8d938e; border-radius: 50%; }
+.admin-course-review-option.is-selected .admin-course-review-radio { border: 5px solid #fff; background: #191a1b; }
+.admin-course-review-drawer .admin-reason-input { min-height: 92px; border-color: #cfd2ce; border-radius: 4px; background: #fff; }
+.admin-course-review-drawer .admin-reason-input:focus { border-color: #191a1b; outline: none; box-shadow: 0 0 0 2px rgb(25 26 27 / 12%); }
+
+.admin-course-review-drawer .admin-drawer-footer { gap: 9px; padding: 14px 30px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid #dfe1dd; background: #f8f8f6; }
+.admin-course-review-footer-summary { flex: 1 1 140px; color: #515753; font-size: 12px; line-height: 1.35; }
+.admin-course-review-drawer .admin-drawer-footer .admin-btn { min-height: 40px; border-radius: 4px; box-shadow: none; }
+.admin-course-review-drawer .admin-drawer-footer .admin-btn-secondary { border-color: #cfd2ce; background: #fff; color: #191a1b; }
+.admin-course-review-confirm { min-width: 144px; border-color: #191a1b; background: #191a1b; color: #fff; }
+.admin-course-review-confirm:hover:not(:disabled) { border-color: #353837; background: #353837; }
+.admin-course-review-confirm--danger { border-color: #9e3e37; background: #9e3e37; }
+.admin-course-review-confirm--danger:hover:not(:disabled) { border-color: #812e29; background: #812e29; }
+.admin-course-review-confirm:disabled { opacity: .48; cursor: not-allowed; }
+
+@media (max-width: 640px) {
+  .admin-course-review-drawer .admin-drawer-header { padding: 20px 18px; }
+  .admin-course-review-drawer .admin-drawer-body { padding: 22px 18px 28px; }
+  .admin-course-review-drawer .admin-drawer-footer { padding-inline: 18px; }
+  .admin-course-review-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+
+@media (max-width: 420px) {
+  .admin-course-review-options-grid { grid-template-columns: 1fr; }
+  .admin-course-review-footer-summary { flex-basis: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-course-review-drawer.admin-drawer--xl { animation-duration: 1ms; }
+  .admin-course-review-option { transition-duration: 1ms; }
+}
