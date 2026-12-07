@@ -34,6 +34,19 @@ public class AuditService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void record(UUID actorId, String actorRole, String targetType, String targetId, String action,
+                       String beforeState, String afterState, String reason, String correlationId,
+                       RequestContext request) {
+        var now = Timestamp.from(clock.instant());
+        jdbc.update("""
+                INSERT INTO tbl_audit_log(actor_id, actor_role, target_type, target_id, action,
+                    before_state, after_state, reason, correlation_id, client_ip, user_agent, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, actorId, actorRole, targetType, targetId, action, beforeState, afterState,
+                reason, correlationId, bounded(request.clientIp(), 45), bounded(request.userAgent(), 500), now, now);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void recordGradebook(UUID classroomId, UUID gradebookId, UUID actorId, String action,
                                 String beforeState, String afterState, String reason, String metadata,
                                 RequestContext request) {

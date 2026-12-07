@@ -53,6 +53,8 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired TransactionTemplate transactions;
     @Autowired MockMvc mvc;
+    @Autowired GradebookController gradebookController;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
 
     @Test
     void hiddenLessonItemSuppressesOverallUntilRefreshAndIsExcludedFromNewScheme() throws Exception {
@@ -272,13 +274,19 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
         schemeService.apply(principal(teacher), classroomId, new GradebookDtos.SchemeApplyRequest(
                 GradeSchemeRevisionEntity.Mode.RAW, 0L,
                 List.of(new GradebookDtos.SchemeItem(SourceType.QUIZ, quiz, null, true)), null));
-        var csv = mvc.perform(get(base + "/export").param("format", "csv").with(teacherAuth))
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head(base + "/export")
+                        .param("format", "csv").with(teacherAuth))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("Content-Disposition"))
+                .andExpect(content().string(""));
+        var csv = mvc.perform(get(base + "/export").param("format", "csv").with(teacherAuth)
+                        .header("User-Agent", "Gradebook export test")
+                        .with(req -> { req.setRemoteAddr("192.0.2.20"); return req; }))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("attachment")))
                 .andReturn().getResponse();
-        try (var parser = org.apache.commons.csv.CSVParser.parse(csv.getContentAsString(java.nio.charset.StandardCharsets.UTF_8),
-                org.apache.commons.csv.CSVFormat.RFC4180)) {
-            var records = parser.getRecords();
+        {
+            var records = csvRecords(csv);
             assertThat(records).hasSize(2);
             assertThat(records.getFirst().get(4)).startsWith("'=formula");
             assertThat(records.getLast().get(2)).isEqualTo("75.0000");
@@ -307,6 +315,75 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM tbl_audit_log WHERE classroom_id=? AND action='GRADEBOOK_EXPORTED'
                 """, Long.class, classroomId)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM tbl_audit_log WHERE classroom_id=? AND action='GRADEBOOK_EXPORTED'
+                    AND client_ip='192.0.2.20' AND user_agent='Gradebook export test'
+                """, Long.class, classroomId)).isEqualTo(1L);
+    }
+
+    @Test
+    void respondsWithJsonAfterDownloadFailsBeforeCommit(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
+            throws Exception {
+        var file = java.nio.file.Files.writeString(directory.resolve("grades.csv"), "grades");
+        var classId = UUID.randomUUID();
+        var download = new GradebookExportService.Download(file, GradebookExportService.Format.CSV,
+                null, UUID.randomUUID(), UUID.randomUUID(), 1, 1);
+        var exports = org.mockito.Mockito.mock(GradebookExportService.class);
+        org.mockito.Mockito.when(exports.export(null, classId, "csv", null)).thenReturn(download);
+        var controller = new GradebookController(null, null, null, null, null, null, exports);
+        var http = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new com.algolearner.platform.common.exception.ApiExceptionHandler())
+                .addFilters((request, response, chain) -> chain.doFilter(request,
+                        new jakarta.servlet.http.HttpServletResponseWrapper((jakarta.servlet.http.HttpServletResponse) response) {
+                            private boolean firstRead = true;
+
+                            @Override
+                            public jakarta.servlet.ServletOutputStream getOutputStream() throws java.io.IOException {
+                                if (firstRead) {
+                                    firstRead = false;
+                                    throw new java.io.IOException("download failed before commit");
+                                }
+                                return super.getOutputStream();
+                            }
+                        }))
+                .build();
+
+        http.perform(get("/api/v1/classrooms/" + classId + "/gradebook/export").param("format", "csv"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(header().doesNotExist("Content-Disposition"))
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(jsonPath("$.errorCode").value("INTERNAL_SERVER_ERROR"));
+        org.mockito.Mockito.verify(exports, org.mockito.Mockito.never()).recordDelivered(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        assertThat(file).doesNotExist();
+    }
+
+    @Test
+    void preservesFlushedGradebookWhenAuditFails(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
+            throws Exception {
+        var file = java.nio.file.Files.writeString(directory.resolve("grades.csv"), "grades");
+        var classId = UUID.randomUUID();
+        var download = new GradebookExportService.Download(file, GradebookExportService.Format.CSV,
+                null, UUID.randomUUID(), UUID.randomUUID(), 1, 1);
+        var exports = org.mockito.Mockito.mock(GradebookExportService.class);
+        var controller = new GradebookController(null, null, null, null, null, null, exports);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/export");
+        request.setRemoteAddr("192.0.2.20");
+        request.addHeader("User-Agent", "Gradebook export test");
+        var context = new com.algolearner.platform.audit.AuditService.RequestContext(
+                "192.0.2.20", "Gradebook export test");
+        org.mockito.Mockito.when(exports.export(null, classId, "csv", null)).thenReturn(download);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            assertThat(response.isCommitted()).isTrue();
+            throw new IllegalStateException("audit unavailable");
+        }).when(exports).recordDelivered(classId, download, context);
+
+        controller.export(null, classId, "csv", null, request, response);
+
+        org.mockito.Mockito.verify(exports).recordDelivered(classId, download, context);
+        assertThat(response.getContentAsString()).isEqualTo("grades");
+        assertThat(file).doesNotExist();
     }
 
     @Test
@@ -741,11 +818,10 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
                 """, members.stream().map(id -> new Object[]{classroom, id}).toList());
         var base = "/api/v1/classrooms/" + classroom + "/gradebook";
         var auth = authentication(principal(teacher));
-        var response = mvc.perform(get(base + "/export").param("format", "csv").with(auth))
+        var response = mvc.perform(get(base + "/export").param("format", "csv").param("search", " EXP_ ").with(auth))
                 .andExpect(status().isOk()).andReturn().getResponse();
-        try (var parser = org.apache.commons.csv.CSVParser.parse(
-                response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), org.apache.commons.csv.CSVFormat.RFC4180)) {
-            var rows = parser.getRecords();
+        {
+            var rows = csvRecords(response);
             assertThat(rows).hasSize(102);
             assertThat(rows.subList(1, rows.size())).extracting(row -> UUID.fromString(row.get(0)))
                     .containsExactlyInAnyOrderElementsOf(members);
@@ -754,10 +830,177 @@ class GradebookAccessIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.data.students").value(101));
         var extra = account(AccountRole.STUDENT);
         classrooms.directAdd(teacher.getId(), classroom, new ClassroomDtos.DirectAdd(extra.getUsername()));
+        var filtered = mvc.perform(get(base + "/export").param("format", "csv").param("search", " EXP_ ").with(auth))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(csvRecords(filtered)).hasSize(102);
         mvc.perform(get(base + "/export").param("format", "csv").with(auth))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.errorCode").value("GRADEBOOK_EXPORT_LIMIT_EXCEEDED"))
                 .andExpect(header().doesNotExist("Content-Disposition"));
+    }
+
+    @Test
+    void exportsFilteredRosterWithWeightedAndRawOverridesAndBlankFinal() throws Exception {
+        var teacher = account(AccountRole.TEACHER);
+        var target = account(AccountRole.STUDENT);
+        var other = account(AccountRole.STUDENT);
+        var classroom = classroom(teacher);
+        for (var student : List.of(target, other)) {
+            classrooms.directAdd(teacher.getId(), classroom, new ClassroomDtos.DirectAdd(student.getUsername()));
+        }
+        var first = publishedQuiz(classroom, target.getId(), 75);
+        var second = publishedQuiz(classroom, target.getId(), 60);
+        var missing = publishedQuiz(classroom, other.getId(), 40);
+        quizService.overrideGrade(teacher.getId(), classroom, first, target.getId(),
+                new com.algolearner.platform.quiz.QuizDtos.GradeOverride(new BigDecimal("90"), "Export fixture"));
+        var base = "/api/v1/classrooms/" + classroom + "/gradebook";
+        var auth = authentication(principal(teacher));
+        var search = " " + target.getUsername().toUpperCase(java.util.Locale.ROOT) + " ";
+
+        long version = 0;
+        for (var mode : List.of(GradeSchemeRevisionEntity.Mode.WEIGHTED, GradeSchemeRevisionEntity.Mode.RAW)) {
+            boolean weighted = mode == GradeSchemeRevisionEntity.Mode.WEIGHTED;
+            schemeService.apply(principal(teacher), classroom, new GradebookDtos.SchemeApplyRequest(mode, version++,
+                    List.of(new GradebookDtos.SchemeItem(SourceType.QUIZ, first, weighted ? new BigDecimal("60") : null, true),
+                            new GradebookDtos.SchemeItem(SourceType.QUIZ, second, weighted ? new BigDecimal("30") : null, true),
+                            new GradebookDtos.SchemeItem(SourceType.QUIZ, missing, weighted ? new BigDecimal("10") : null, true)), null));
+            var before = exportSources(classroom);
+            var roster = mvc.perform(get(base).param("search", search).with(auth)).andExpect(status().isOk())
+                    .andReturn().getResponse();
+            var rows = json.readTree(roster.getContentAsByteArray()).at("/data/items");
+            assertThat(rows.size()).isEqualTo(1);
+            var row = rows.get(0);
+            var current = row.at("/overall/current/percentage").decimalValue();
+            assertThat(current).isEqualByComparingTo(weighted ? "80" : "75");
+            assertThat(row.at("/overall/finalGrade").isNull() || row.at("/overall/finalGrade").isMissingNode()).isTrue();
+
+            var csv = mvc.perform(get(base + "/export").param("format", "csv").param("search", search).with(auth))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            var records = csvRecords(csv);
+            assertThat(records).hasSize(2);
+            assertThat(records.getLast().get(0)).isEqualTo(row.at("/student/studentId").asText());
+            assertThat(records.getLast().get(1)).isEqualTo(row.at("/student/username").asText());
+            assertThat(new BigDecimal(records.getLast().get(2))).isEqualByComparingTo(current);
+            assertThat(records.getLast().get(3)).isEmpty();
+            var xlsx = mvc.perform(get(base + "/export").param("format", "xlsx").param("search", search).with(auth))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                    new java.io.ByteArrayInputStream(xlsx.getContentAsByteArray()))) {
+                var sheet = workbook.getSheetAt(0);
+                assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(2);
+                var sheetRow = sheet.getRow(1);
+                assertThat(sheetRow.getCell(0).getStringCellValue()).isEqualTo(records.getLast().get(0));
+                assertThat(sheetRow.getCell(1).getStringCellValue()).isEqualTo(records.getLast().get(1));
+                assertThat(sheetRow.getCell(2).getNumericCellValue()).isEqualTo(current.doubleValue());
+                assertThat(sheetRow.getCell(3)).isNull();
+                for (var grade : row.get("grades")) {
+                    int cell = 4;
+                    while (!records.getFirst().get(cell).contains(grade.get("sourceId").asText())) cell += 4;
+                    var earned = grade.path("earnedPoints");
+                    if (earned.isNumber()) {
+                        assertThat(new BigDecimal(records.getLast().get(cell))).isEqualByComparingTo(earned.decimalValue());
+                        assertThat(sheetRow.getCell(cell).getNumericCellValue()).isEqualTo(earned.doubleValue());
+                    } else {
+                        assertThat(records.getLast().get(cell)).isEmpty();
+                        assertThat(sheetRow.getCell(cell)).isNull();
+                    }
+                    assertThat(records.getLast().get(cell + 2)).isEqualTo(grade.get("status").asText());
+                    assertThat(sheetRow.getCell(cell + 2).getStringCellValue()).isEqualTo(grade.get("status").asText());
+                }
+            }
+            assertThat(exportSources(classroom)).isEqualTo(before);
+        }
+
+        var empty = mvc.perform(get(base + "/export").param("format", "csv").param("search", "no matches").with(auth))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var header = csvRecords(empty);
+        assertThat(header).hasSize(1);
+        assertThat(header.getFirst().get(0)).isEqualTo("Student ID");
+    }
+
+    @Test
+    @org.springframework.security.test.context.support.WithMockUser(roles = "TEACHER")
+    void failedExportLeavesNoAuditOrTemporaryFile(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var teacher = account(AccountRole.TEACHER);
+        var classroom = classroom(teacher);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        var auth = principal(teacher);
+        var path = temp.resolve("gradebook.csv");
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        try (var files = org.mockito.Mockito.mockStatic(java.nio.file.Files.class, call -> {
+            var method = call.getMethod().getName();
+            if (method.equals("createTempFile") && "gradebook-".equals(call.getArgument(0))) {
+                if (attempts.incrementAndGet() == 1) throw new java.io.IOException("temp file unavailable");
+                return java.nio.file.Files.createFile(path);
+            }
+            if (method.equals("newBufferedWriter") && path.equals(call.getArgument(0)) && attempts.get() == 2) {
+                throw new java.io.IOException("cannot write export file");
+            }
+            return call.callRealMethod();
+        })) {
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            assertThatThrownBy(() -> gradebookController.export(auth, classroom, "csv", null, request, response))
+                    .isInstanceOf(java.io.IOException.class).hasMessage("temp file unavailable");
+            assertThat(response.getHeader("Content-Disposition")).isNull();
+            assertFailedExportCleanup(temp, classroom);
+
+            assertThatThrownBy(() -> gradebookController.export(auth, classroom, "csv", null, request, response))
+                    .isInstanceOf(java.io.IOException.class).hasMessage("cannot write export file");
+            assertFailedExportCleanup(temp, classroom);
+
+            var disconnected = org.mockito.Mockito.mock(jakarta.servlet.http.HttpServletResponse.class);
+            var stream = org.mockito.Mockito.mock(jakarta.servlet.ServletOutputStream.class);
+            org.mockito.Mockito.when(disconnected.getOutputStream()).thenReturn(stream);
+            org.mockito.Mockito.doAnswer(call -> {
+                assertThat(path).isRegularFile();
+                throw new java.io.IOException("client disconnected");
+            }).when(stream).write(org.mockito.ArgumentMatchers.any(byte[].class),
+                    org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+            assertThatThrownBy(() -> gradebookController.export(auth, classroom, "csv", null, request, disconnected))
+                    .isInstanceOf(java.io.IOException.class).hasMessage("client disconnected");
+            org.mockito.Mockito.verify(disconnected).reset();
+            org.mockito.Mockito.verify(disconnected, org.mockito.Mockito.never()).flushBuffer();
+            assertFailedExportCleanup(temp, classroom);
+
+            var unflushed = org.mockito.Mockito.mock(jakarta.servlet.http.HttpServletResponse.class);
+            org.mockito.Mockito.when(unflushed.getOutputStream()).thenReturn(
+                    org.mockito.Mockito.mock(jakarta.servlet.ServletOutputStream.class));
+            org.mockito.Mockito.doThrow(new java.io.IOException("flush failed")).when(unflushed).flushBuffer();
+            assertThatThrownBy(() -> gradebookController.export(auth, classroom, "csv", null, request, unflushed))
+                    .isInstanceOf(java.io.IOException.class).hasMessage("flush failed");
+            assertFailedExportCleanup(temp, classroom);
+        }
+    }
+
+    private void assertFailedExportCleanup(java.nio.file.Path temp, UUID classroom) {
+        assertThat(temp).isEmptyDirectory();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM tbl_audit_log WHERE classroom_id=? AND action='GRADEBOOK_EXPORTED'
+                """, Long.class, classroom)).isZero();
+    }
+
+    private static List<org.apache.commons.csv.CSVRecord> csvRecords(
+            org.springframework.mock.web.MockHttpServletResponse response) throws java.io.IOException {
+        var text = response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(text).startsWith("\uFEFF");
+        try (var parser = org.apache.commons.csv.CSVParser.parse(text.substring(1),
+                org.apache.commons.csv.CSVFormat.RFC4180)) {
+            return parser.getRecords();
+        }
+    }
+
+    private List<String> exportSources(UUID classroom) {
+        return jdbc.queryForList("""
+                SELECT value FROM (
+                    SELECT to_jsonb(g)::text AS value FROM tbl_gradebook g WHERE g.classroom_id=?
+                    UNION ALL
+                    SELECT to_jsonb(a)::text FROM tbl_quiz_attempt a JOIN tbl_quiz q ON q.id=a.quiz_id WHERE q.classroom_id=?
+                    UNION ALL
+                    SELECT to_jsonb(o)::text FROM tbl_quiz_grade_override o JOIN tbl_quiz q ON q.id=o.quiz_id WHERE q.classroom_id=?
+                    UNION ALL
+                    SELECT to_jsonb(m)::text FROM tbl_classroom_membership m WHERE m.classroom_id=?
+                ) source_rows ORDER BY value
+                """, String.class, classroom, classroom, classroom, classroom);
     }
 
     @Test

@@ -1,4 +1,4 @@
-package com.algolearner.platform.grading;
+package com.algolearner.platform.common.export;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -6,16 +6,16 @@ import java.nio.file.Path;
 import java.util.List;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 
-final class GradebookXlsxWriter implements GradebookExportService.SheetWriter {
+public final class XlsxSpreadsheetWriter implements SpreadsheetWriter {
     private final Path path;
     private final SXSSFWorkbook workbook = new SXSSFWorkbook(100);
     private final org.apache.poi.xssf.streaming.SXSSFSheet sheet;
     private int nextRow;
 
-    GradebookXlsxWriter(Path path) {
+    public XlsxSpreadsheetWriter(Path path, String sheetName) {
         this.path = path;
         workbook.setCompressTempFiles(true);
-        sheet = workbook.createSheet("Gradebook");
+        sheet = workbook.createSheet(sheetName);
     }
 
     @Override

@@ -969,6 +969,11 @@ export function AdminContentModerationPage() {
         eyebrow="PUBLIC CONTENT / MODERATION"
         title="Content & Reviews"
         subtitle="Review course revisions, problem proposals, and reported problems."
+        actions={(
+          <Link className="admin-btn admin-btn-secondary" to="/admin/courses">
+            Manage public courses
+          </Link>
+        )}
       />
 
       {pageNotice && (
