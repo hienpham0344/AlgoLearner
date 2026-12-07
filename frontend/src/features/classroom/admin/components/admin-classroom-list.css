@@ -1,3 +1,5 @@
+@import '../../components/classroom-restore-confirmation.css';
+
 .admin-cls-page,
 .admin-cls-transfer-dialog {
   --dash-ink: #222427;
