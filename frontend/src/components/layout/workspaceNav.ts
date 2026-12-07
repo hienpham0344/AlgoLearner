@@ -42,6 +42,8 @@ export function getWorkspaceNavItems(
       { label: 'Public courses', href: '/student/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/student/courses') },
       { label: 'Assessments', href: '/teacher/assessments', iconKey: 'assignments', isCurrent: pathname === '/teacher/assessments' || pathname === '/teacher/assignments' },
       { label: 'Review queue', href: '/teacher/review-queue', iconKey: 'review', isCurrent: pathname === '/teacher/review-queue' },
+      { label: 'Coding practice', href: '/practice?scope=public', iconKey: 'practice', isCurrent: pathname === '/practice' || pathname.startsWith('/practice/problems') },
+      { label: 'Problem proposals', href: '/teacher/public-problems', iconKey: 'review', isCurrent: pathname.startsWith('/teacher/public-problems') },
     ];
   }
 

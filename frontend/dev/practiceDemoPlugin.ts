@@ -342,6 +342,33 @@ Because every move between adjacent open cells has unit cost $1$, **BFS** from $
 
   const savedPublicIds = new Set<string>();
   const openReportPublicIds = new Set<string>();
+  type DemoContribution = {
+    id: string;
+    status: 'DRAFT' | 'PENDING_REVIEW' | 'CHANGES_REQUESTED';
+    reviewReason: string | null;
+    publicationStatus: 'DRAFT';
+    createdAt: string;
+    content: Record<string, unknown>;
+  };
+  const demoContributions = new Map<string, DemoContribution>([[
+    'proposal-demo-1',
+    {
+      id: 'proposal-demo-1', status: 'CHANGES_REQUESTED',
+      reviewReason: 'Add one edge case for an empty input range.', publicationStatus: 'DRAFT',
+      createdAt: '2026-11-22T08:30:00Z',
+      content: {
+        title: 'Range Sum Queries', statement: 'Given an array and several inclusive ranges, print the sum of each range.',
+        languages: ['JAVA', 'PYTHON'],
+        testCases: [
+          { input: '3 1\n1 2 3\n1 3', expectedOutput: '6', sample: true, allowDetails: true },
+          { input: '1 1\n5\n1 1', expectedOutput: '5', sample: false, allowDetails: false },
+        ],
+        limits: { compileSeconds: 10, runtimeMillis: 2000, outputBytes: 65536 },
+        feedback: 'TESTCASE_STATUS', difficulty: 'EASY', tags: ['arrays', 'prefix-sums'],
+        editorial: 'Build prefix sums, then answer each query by subtraction.',
+      },
+    },
+  ]]);
   const difficultyRank: Record<'EASY' | 'MEDIUM' | 'HARD', number> = {
     EASY: 1,
     MEDIUM: 2,
@@ -515,6 +542,74 @@ Because every move between adjacent open cells has unit cost $1$, **BFS** from $
         }
 
         // SRS 4.12 Public Practice endpoints for offline preview & E2E
+        if (route === '/api/v1/problems/contributions/me' && method === 'GET') {
+          ok(response, page([...demoContributions.values()].map(item => ({
+            id: item.id, title: item.content.title, status: item.status, createdAt: item.createdAt,
+          }))));
+          return;
+        }
+
+        const contributionDetail = route.match(/^\/api\/v1\/problems\/([^/]+)\/contribution$/);
+        if (contributionDetail && method === 'GET') {
+          const found = demoContributions.get(decodeURIComponent(contributionDetail[1]));
+          if (!found) { fail(response, 404, 'PROBLEM_NOT_FOUND', 'Proposal not found.'); return; }
+          ok(response, { ...found, content: { revisionId: `revision-${found.id}`, ...found.content } });
+          return;
+        }
+
+        if (route === '/api/v1/problems' && method === 'POST') {
+          const content = await readJson(request);
+          const id = `proposal-${randomUUID().slice(0, 8)}`;
+          demoContributions.set(id, { id, status: 'DRAFT', reviewReason: null, publicationStatus: 'DRAFT', createdAt: new Date().toISOString(), content });
+          ok(response, id, 201);
+          return;
+        }
+
+        const contributionEdit = route.match(/^\/api\/v1\/problems\/([^/]+)$/);
+        if (contributionEdit && method === 'PUT') {
+          const found = demoContributions.get(decodeURIComponent(contributionEdit[1]));
+          if (!found) { fail(response, 404, 'PROBLEM_NOT_FOUND', 'Proposal not found.'); return; }
+          found.content = await readJson(request);
+          found.status = 'DRAFT';
+          found.reviewReason = null;
+          ok(response, null);
+          return;
+        }
+
+        const contributionSubmit = route.match(/^\/api\/v1\/problems\/([^/]+)\/submit-review$/);
+        if (contributionSubmit && method === 'POST') {
+          const found = demoContributions.get(decodeURIComponent(contributionSubmit[1]));
+          if (!found) { fail(response, 404, 'PROBLEM_NOT_FOUND', 'Proposal not found.'); return; }
+          found.status = 'PENDING_REVIEW';
+          ok(response, null);
+          return;
+        }
+
+        if (route === '/api/v1/admin/problems' && method === 'POST') {
+          const content = await readJson(request);
+          const id = `admin-problem-${randomUUID().slice(0, 8)}`;
+          demoContributions.set(id, { id, status: 'DRAFT', reviewReason: null, publicationStatus: 'DRAFT', createdAt: new Date().toISOString(), content });
+          ok(response, id, 201);
+          return;
+        }
+
+        const adminContributionDetail = route.match(/^\/api\/v1\/admin\/problems\/([^/]+)$/);
+        if (adminContributionDetail && method === 'GET') {
+          const found = demoContributions.get(decodeURIComponent(adminContributionDetail[1]));
+          if (!found) { fail(response, 404, 'PROBLEM_NOT_FOUND', 'Problem not found.'); return; }
+          ok(response, { ...found, content: { revisionId: `revision-${found.id}`, ...found.content } });
+          return;
+        }
+
+        const adminContributionEdit = route.match(/^\/api\/v1\/admin\/problems\/([^/]+)\/content$/);
+        if (adminContributionEdit && method === 'PUT') {
+          const found = demoContributions.get(decodeURIComponent(adminContributionEdit[1]));
+          if (!found) { fail(response, 404, 'PROBLEM_NOT_FOUND', 'Problem not found.'); return; }
+          found.content = await readJson(request);
+          ok(response, null);
+          return;
+        }
+
         if (route === '/api/v1/problems' && method === 'GET') {
           const parsedUrl = new URL(request.url ?? route, 'http://localhost');
           const q = (parsedUrl.searchParams.get('q') ?? '').trim().toLowerCase();
@@ -548,7 +643,7 @@ Because every move between adjacent open cells has unit cost $1$, **BFS** from $
         }
 
         if (route === '/api/v1/problems/statistics/me' && method === 'GET') {
-          ok(response, { solved: 1, currentStreak: 2, highestStreak: 5 });
+          ok(response, { solved: 1, solvedByDifficulty: { EASY: 0, MEDIUM: 1, HARD: 0 }, totalSubmissions: 3, acceptanceRate: 33.3, currentStreak: 2, highestStreak: 5 });
           return;
         }
 
@@ -632,6 +727,8 @@ Because every move between adjacent open cells has unit cost $1$, **BFS** from $
             verdict: 'ACCEPTED',
             passed: 1,
             total: 1,
+            runtimeMs: 12,
+            memoryUsedKb: 2048,
             cases: [
               {
                 index: 0,
