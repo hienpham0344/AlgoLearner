@@ -53,6 +53,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ApiErrorResponse> forbidden(Exception ex, HttpServletRequest request) {
+        LOG.warn("Authorization denied: method={}, exceptionType={}", request.getMethod(), ex.getClass().getName());
         return error(ErrorCode.FORBIDDEN_OPERATION, request, null);
     }
 

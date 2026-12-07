@@ -37,8 +37,11 @@ public final class AuthDtos {
         public IdentityType namespace() { return AuthDtos.namespace(usernameOrEmail, identityType); }
     }
     public record LoginRequest(@NotBlank String usernameOrEmail, @NotBlank String password, boolean rememberMe,
-            IdentityType identityType) {
-        public LoginRequest(String usernameOrEmail, String password, boolean rememberMe) { this(usernameOrEmail, password, rememberMe, null); }
+            IdentityType identityType, String mfaCode) {
+        public LoginRequest(String usernameOrEmail, String password, boolean rememberMe) { this(usernameOrEmail, password, rememberMe, null, null); }
+        public LoginRequest(String usernameOrEmail, String password, boolean rememberMe, IdentityType identityType) {
+            this(usernameOrEmail, password, rememberMe, identityType, null);
+        }
     }
     public record ForgotPasswordRequest(@Email String email, String usernameOrEmail, IdentityType identityType) {
         public ForgotPasswordRequest(String email) { this(email, null, null); }

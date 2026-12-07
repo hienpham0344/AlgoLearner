@@ -11,6 +11,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import com.algolearner.platform.common.exception.AppException;
+import com.algolearner.platform.admin.JudgeLanguageAdministration;
 
 /** No process execution exists in this API-side adapter. A separate worker leases persisted jobs. */
 @Service
@@ -19,18 +20,25 @@ public class JdbcJudgeGateway implements JudgeGateway {
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
+    private final JudgeLanguageAdministration languageConfiguration;
     @Autowired
-    public JdbcJudgeGateway(NamedParameterJdbcTemplate jdbc,ObjectMapper json,PlatformTransactionManager manager) {
-        this(jdbc,json,new TransactionTemplate(manager));
+    public JdbcJudgeGateway(NamedParameterJdbcTemplate jdbc,ObjectMapper json,PlatformTransactionManager manager,
+            JudgeLanguageAdministration languageConfiguration) {
+        this(jdbc,json,new TransactionTemplate(manager),languageConfiguration);
     }
     public JdbcJudgeGateway(NamedParameterJdbcTemplate jdbc,ObjectMapper json,TransactionTemplate tx) {
-        this.jdbc=jdbc;this.json=json;this.tx=tx;
+        this(jdbc,json,tx,null);
+    }
+    public JdbcJudgeGateway(NamedParameterJdbcTemplate jdbc,ObjectMapper json,TransactionTemplate tx,
+            JudgeLanguageAdministration languageConfiguration) {
+        this.jdbc=jdbc;this.json=json;this.tx=tx;this.languageConfiguration=languageConfiguration;
     }
     @Override public UUID submit(CodeEvaluationRequest r) { return enqueue(r,false,false); }
     @Override public UUID run(CodeEvaluationRequest r) { return enqueue(r,true,false); }
     @Override public UUID rejudge(CodeEvaluationRequest r) { return enqueue(r,false,true); }
     private UUID enqueue(CodeEvaluationRequest original,boolean run,boolean rejudge) {
         JudgePolicy.validate(original);
+        if (!rejudge && languageConfiguration != null) languageConfiguration.requireEnabled(original.language().name());
         var r=run ? new CodeEvaluationRequest(original.ownerId(),original.questionId(),original.attemptId(),original.source(),original.language(),
                 original.testCases().stream().filter(TestCaseSnapshot::sample).toList(),original.requestKey(),original.generation(),original.feedback(),
                 original.scope(),original.resourceId(),original.revisionId(),original.limits()) : original;
