@@ -84,6 +84,12 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
     enabled: scope === 'classroom' && Boolean(classroomId && problemId && selectedSubmissionId),
     retry: false,
   });
+  const publicSubmissionDetailQuery = useQuery({
+    queryKey: practiceKeys.publicSubmission(problemId, selectedSubmissionId || ''),
+    queryFn: () => publicPracticeApi.submission(problemId, selectedSubmissionId!),
+    enabled: scope === 'public' && Boolean(problemId && selectedSubmissionId),
+    retry: false,
+  });
 
   const isPending = scope === 'classroom' ? classHistoryQuery.isPending : publicHistoryQuery.isPending;
   const historyError = scope === 'classroom' ? classHistoryQuery.error : publicHistoryQuery.error;
@@ -150,9 +156,37 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
     return groups;
   }, [remainingRows]);
 
-  // STU-P07: Read-only Code Review Inspector when a classroom submission is selected
-  if (selectedSubmissionId && scope === 'classroom') {
-    const detail = submissionDetailQuery.data;
+  // Read-only source and judgement history for the selected owner's submission.
+  if (selectedSubmissionId) {
+    const publicDetail = publicSubmissionDetailQuery.data;
+    const latestJudgement = publicDetail?.judgements.at(-1);
+    const classDetail = submissionDetailQuery.data;
+    const detail = scope === 'classroom'
+      ? classDetail && {
+          code: classDetail.code,
+          language: classDetail.language,
+          verdict: classDetail.verdict,
+          testsPassed: classDetail.testsPassed,
+          totalTests: classDetail.totalTests,
+          runtimeMs: classDetail.runtimeMs,
+          memoryKb: classDetail.memoryKb,
+          testcaseVersion: classDetail.testcaseVersion,
+          rejudgeStatus: classDetail.rejudgeStatus,
+          submittedAt: classDetail.submittedAt,
+        }
+      : publicDetail && {
+          code: publicDetail.source,
+          language: publicDetail.language,
+          verdict: latestJudgement?.status ?? 'QUEUED' as PracticeVerdict,
+          testsPassed: latestJudgement?.testsPassed ?? null,
+          totalTests: latestJudgement?.totalTests ?? null,
+          runtimeMs: latestJudgement?.runtimeMs ?? null,
+          memoryKb: latestJudgement?.memoryUsedKb ?? null,
+          testcaseVersion: null,
+          rejudgeStatus: null,
+          submittedAt: publicDetail.submittedAt,
+        };
+    const detailQuery = scope === 'classroom' ? submissionDetailQuery : publicSubmissionDetailQuery;
     const detailMeta = detail ? getVerdictMeta(detail.verdict) : null;
     const codeLines = detail?.code ? detail.code.replace(/\r\n/g, '\n').split('\n') : [];
 
@@ -199,24 +233,24 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
           )}
         </div>
 
-        {submissionDetailQuery.isPending ? (
+        {detailQuery.isPending ? (
           <div role="status" className="py-8 space-y-3">
             <div className="h-5 w-48 bg-slate-200 animate-pulse rounded" />
             <div className="h-32 w-full bg-slate-200 animate-pulse rounded" />
             <span className="sr-only">Loading submission detail…</span>
           </div>
-        ) : submissionDetailQuery.isError || !detail || !detailMeta ? (
+        ) : detailQuery.isError || !detail || !detailMeta ? (
           <div role="alert" className="practice-alert-box">
             <p className="text-sm font-bold text-slate-900 m-0">
-              {classifyPracticeError(submissionDetailQuery.error).heading}
+              {classifyPracticeError(detailQuery.error).heading}
             </p>
             <p className="text-xs text-slate-600 mt-1 mb-2">
-              {classifyPracticeError(submissionDetailQuery.error).message}
+              {classifyPracticeError(detailQuery.error).message}
             </p>
             <button
               type="button"
               className="practice-btn-secondary"
-              onClick={() => void submissionDetailQuery.refetch()}
+              onClick={() => void detailQuery.refetch()}
             >
               Retry
             </button>
@@ -229,7 +263,7 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
                 Submitted code · {detail.language}
               </h3>
               <p className="text-xs text-slate-600 mt-1 mb-0">
-                {detailMeta.shortSymbol} {detailMeta.label} · {detail.testsPassed}/{detail.totalTests} tests passed
+                {detailMeta.shortSymbol} {detailMeta.label} · {detail.testsPassed ?? '—'}/{detail.totalTests ?? '—'} tests passed
               </p>
             </div>
 
@@ -241,7 +275,7 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
               <div className="practice-metric-item">
                 <span>Tests</span>
                 <strong>
-                  {detail.testsPassed}/{detail.totalTests}
+                  {detail.testsPassed ?? '—'}/{detail.totalTests ?? '—'}
                 </strong>
               </div>
               <div className="practice-metric-item">
@@ -253,8 +287,8 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
                 <strong>{formatMemoryUsage(detail.memoryKb)}</strong>
               </div>
               <div className="practice-metric-item">
-                <span>Test suite</span>
-                <strong>v{detail.testcaseVersion}</strong>
+                <span>{scope === 'public' ? 'Revision' : 'Test suite'}</span>
+                <strong>{scope === 'public' ? publicDetail?.revisionId : `v${detail.testcaseVersion}`}</strong>
               </div>
               {detail.rejudgeStatus && (
                 <div className="practice-metric-item">
@@ -315,6 +349,23 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
                 </div>
               ))}
             </div>
+            {scope === 'public' && publicDetail && (
+              <section aria-label="Rejudge history" className="space-y-2">
+                <h4 className="text-sm font-bold text-slate-900">Judgement history</h4>
+                {publicDetail.judgements.length === 0 ? (
+                  <p className="text-xs text-slate-600">Evaluation is queued.</p>
+                ) : publicDetail.judgements.map(judgement => (
+                  <div key={judgement.jobId} className="practice-ledger-row">
+                    <span className="text-xs text-slate-700">
+                      Generation {judgement.generation} · {getVerdictMeta(judgement.status).label}
+                    </span>
+                    <time dateTime={judgement.createdAt} className="text-xs text-slate-600">
+                      {formatVietnamDateTime(judgement.createdAt)}
+                    </time>
+                  </div>
+                ))}
+              </section>
+            )}
           </div>
         )}
       </div>
@@ -323,7 +374,7 @@ export const SubmissionHistoryPanel: React.FC<SubmissionHistoryPanelProps> = ({
 
   const renderLedgerItem = (item: NormalizedLedgerRow) => {
     const meta = getVerdictMeta(item.verdict);
-    const isInteractive = scope === 'classroom';
+    const isInteractive = true;
     const content = (
       <>
         <div className="min-w-0">
