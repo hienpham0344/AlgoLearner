@@ -36,6 +36,7 @@ import {
   AdminStatusPill,
   ReasonConfirmModal,
 } from '../components/AdminEditorialPrimitives';
+import '../styles/admin-runtime-switchboard.css';
 
 const DEMO_PRESET_FILE_KINDS = ['PDF', 'ZIP', 'JAVA', 'PY', 'PNG', 'JPG', 'DOCX', 'CSV'] as const;
 const BYTES_PER_MB = 1024 * 1024;
@@ -367,11 +368,11 @@ export function AdminSettingsPage() {
         </>
       }
     >
-      <div className="admin-page">
+      <div className="admin-page admin-system-config-page">
         {isDemoMode && <AdminPrototypeBanner />}
 
         <AdminPageHeader
-          eyebrow="FR-ADM-007 · PLATFORM GOVERNANCE"
+          eyebrow="Platform Governance"
           title="System Config"
           subtitle="MVP system configuration · All changes are recorded in Security Audit Log"
           meta="Displayed in UTC+7 (Asia/Ho_Chi_Minh) · Stored as ISO-8601 UTC"
@@ -431,12 +432,9 @@ export function AdminSettingsPage() {
         )}
 
         {/* SECTION 1: SUPPORTED CODE LANGUAGES (FR-ADM-007) */}
-        <section className="admin-card" aria-labelledby="supported-languages-heading">
+        <section className="admin-card admin-system-switchboard" aria-labelledby="supported-languages-heading">
           <div className="admin-card-header">
             <div>
-              <p className="admin-eyebrow" style={{ marginBottom: '4px' }}>
-                FR-ADM-007 · CODE JUDGE RUNTIMES
-              </p>
               <h2 id="supported-languages-heading" className="admin-card-title">
                 Supported Code Languages
               </h2>
@@ -478,24 +476,12 @@ export function AdminSettingsPage() {
                 </button>
               </div>
             ) : (
-              <div style={{ display: 'grid', gap: '12px' }}>
+              <div className="admin-system-runtime-list">
                 {liveLanguages.map((language) => {
                   const ruleNoteId = `live-judge-rule-${language.id}`;
 
                   return (
-                    <article
-                      key={language.id}
-                      style={{
-                        border: '1px solid var(--dash-line)',
-                        borderRadius: '9px',
-                        padding: '15px 16px',
-                        background: language.judgeSupported
-                          ? 'var(--admin-surface)'
-                          : 'var(--admin-paper)',
-                        display: 'grid',
-                        gap: '10px',
-                      }}
-                    >
+                    <article key={language.id} className="admin-system-runtime-row" data-supported={language.judgeSupported}>
                       <div
                         style={{
                           display: 'flex',
@@ -620,25 +606,13 @@ export function AdminSettingsPage() {
               </div>
             )
           ) : (
-            <div style={{ display: 'grid', gap: '12px' }}>
+            <div className="admin-system-runtime-list">
               {demoCodeLanguages.map((language) => {
                 const cannotEnable = !language.enabled && !language.judgeSupported;
                 const ruleNoteId = `judge-rule-${language.id}`;
 
                 return (
-                  <article
-                    key={language.id}
-                    style={{
-                      border: '1px solid var(--dash-line)',
-                      borderRadius: '9px',
-                      padding: '15px 16px',
-                      background: language.judgeSupported
-                        ? 'var(--admin-surface)'
-                        : 'var(--admin-paper)',
-                      display: 'grid',
-                      gap: '10px',
-                    }}
-                  >
+                  <article key={language.id} className="admin-system-runtime-row" data-supported={language.judgeSupported}>
                     <div
                       style={{
                         display: 'flex',
@@ -728,7 +702,7 @@ export function AdminSettingsPage() {
                         <button
                           type="button"
                           className={`admin-btn ${
-                            language.enabled ? 'admin-btn-secondary' : 'admin-btn-sage'
+                            language.enabled ? 'admin-btn-secondary' : 'admin-btn-primary'
                           }`}
                           disabled={cannotEnable}
                           aria-describedby={cannotEnable ? ruleNoteId : undefined}
@@ -778,20 +752,12 @@ export function AdminSettingsPage() {
         {/* SECTION 2: FILE UPLOAD POLICY (FR-ADM-007) */}
         <section
           aria-labelledby="file-upload-policy-heading"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '16px',
-            alignItems: 'start',
-          }}
+          className="admin-system-policy-grid"
         >
           {/* Left Column: Policy Editor Card */}
-          <div className="admin-card" style={{ flex: '1.35 1 420px', minWidth: 0 }}>
+          <div className="admin-card admin-system-policy-editor">
             <div className="admin-card-header">
               <div>
-                <p className="admin-eyebrow" style={{ marginBottom: '4px' }}>
-                  FR-ADM-007 · ATTACHMENT LIMITS
-                </p>
                 <h2 id="file-upload-policy-heading" className="admin-card-title">
                   File Upload Policy
                 </h2>
@@ -803,7 +769,7 @@ export function AdminSettingsPage() {
               <HardDriveUpload
                 size={18}
                 aria-hidden="true"
-                style={{ color: 'var(--admin-sage)', flex: 'none' }}
+                style={{ color: '#666', flex: 'none' }}
               />
             </div>
 
@@ -897,29 +863,7 @@ export function AdminSettingsPage() {
                           disabled={isLivePolicyFormDisabled}
                           aria-pressed={selected}
                           onClick={() => handleToggleFileKind(kind)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            minHeight: '32px',
-                            padding: '5px 11px',
-                            borderRadius: '999px',
-                            border: selected
-                              ? '1px solid var(--admin-sage)'
-                              : '1px solid var(--dash-line)',
-                            background: selected
-                              ? 'var(--admin-sage-surface)'
-                              : 'var(--admin-surface)',
-                            color: selected
-                              ? 'var(--admin-sage)'
-                              : 'var(--admin-secondary-ink)',
-                            fontFamily: 'var(--admin-mono)',
-                            fontSize: '11.5px',
-                            fontWeight: 650,
-                            cursor: isLivePolicyFormDisabled ? 'not-allowed' : 'pointer',
-                            opacity: isLivePolicyFormDisabled ? 0.6 : 1,
-                            transition: 'all 140ms ease',
-                          }}
+                          className="admin-system-file-kind"
                         >
                           {selected && <Check size={12} aria-hidden="true" />}
                           {kind}
@@ -987,7 +931,7 @@ export function AdminSettingsPage() {
                   </button>
                   <button
                     type="submit"
-                    className="admin-btn admin-btn-sage"
+                    className="admin-btn admin-btn-primary"
                     disabled={isLivePolicyFormDisabled}
                   >
                     <ShieldCheck size={14} aria-hidden="true" />
@@ -1002,15 +946,14 @@ export function AdminSettingsPage() {
 
           {/* Right Column: Active Policy Snapshot */}
           <aside
-            className="admin-card"
+            className="admin-card admin-system-policy-snapshot"
             aria-labelledby="active-policy-snapshot-heading"
-            style={{ flex: '0.95 1 280px', minWidth: 0, display: 'grid', gap: '14px' }}
           >
             <div className="admin-card-header" style={{ marginBottom: 0, alignItems: 'center' }}>
               <h3 id="active-policy-snapshot-heading" className="admin-card-title" style={{ fontSize: '15.5px' }}>
                 Active Policy Snapshot
               </h3>
-              <AdminStatusPill tone="sage" dot mono>
+              <AdminStatusPill tone="neutral" mono>
                 {isDemoMode ? 'DEMO' : 'LIVE'}
               </AdminStatusPill>
             </div>
@@ -1089,7 +1032,7 @@ export function AdminSettingsPage() {
                   gap: '6px',
                   fontSize: '12.5px',
                   fontWeight: 650,
-                  color: 'var(--admin-sage)',
+                  color: '#191a1b',
                   textDecoration: 'none',
                 }}
               >
