@@ -339,7 +339,7 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
     const prototypeBanner = container.querySelector('aside[aria-label="Frontend prototype"]');
     assert.ok(prototypeBanner);
     assert.match(prototypeBanner.textContent, /Demo · Backend offline · Saved locally/);
-    assert.equal(container.querySelector('h1')?.textContent, 'Accounts');
+    assert.equal(container.querySelector('h1')?.textContent, 'Accounts.');
     const resetButton = [...prototypeBanner.querySelectorAll('button')]
       .find(button => button.textContent.trim() === 'Reset Demo Data');
     assert.ok(resetButton);
