@@ -419,3 +419,199 @@
   .admin-course-review-drawer.admin-drawer--xl { animation-duration: 1ms; }
   .admin-course-review-option { transition-duration: 1ms; }
 }
+
+/* Timeline Ticket applies to the Content & Reviews page only. */
+.admin-content-reviews-page {
+  --ticket-accent: #d64527;
+  --ticket-accent-hover: #bc3b20;
+  --ticket-ink: #191a1b;
+  --ticket-canvas: #f3f3f1;
+  --ticket-surface: #fff;
+  --ticket-stub: #e5e5e2;
+  --ticket-border: #d8d8d5;
+  --ticket-perforation: #bdbdb9;
+  background: var(--ticket-canvas);
+  padding: 32px clamp(20px, 3vw, 40px) 48px;
+}
+
+.admin-content-reviews-page .admin-prototype-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 5px 10px;
+  border: 1px solid var(--ticket-border);
+  border-radius: 4px;
+  background: #eeefec;
+}
+
+.admin-content-reviews-page .admin-page-header { padding: 0; border: 0; }
+.admin-content-reviews-page .admin-page-title { color: var(--ticket-ink); font-size: clamp(36px, 3.4vw, 44px); line-height: 1.05; }
+.admin-content-reviews-page .admin-page-subtitle { margin-top: 8px; }
+.admin-content-reviews-page .admin-page-header .admin-btn-secondary { min-height: 42px; padding-inline: 16px; border: 1px solid var(--ticket-border); border-radius: 4px; background: #fff; color: var(--ticket-ink); box-shadow: none; }
+.admin-content-reviews-page .admin-page-header .admin-btn-secondary:hover { background: #e9eae7; }
+
+.admin-content-reviews-nav { margin-top: 26px; border: 0; }
+.admin-content-reviews-tabs.classroom-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  height: 54px;
+  padding: 5px;
+  overflow: visible;
+  border-radius: 5px;
+  background: var(--ticket-ink);
+  isolation: isolate;
+}
+.admin-content-reviews-tabs.classroom-tabs::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc((100% - 10px) / 3);
+  border-radius: 3px;
+  background: #fff;
+  transform: translateX(0);
+  transition: transform 200ms ease;
+  pointer-events: none;
+}
+.admin-content-reviews-tabs[data-active-tab='problems']::before { transform: translateX(100%); }
+.admin-content-reviews-tabs[data-active-tab='reports']::before { transform: translateX(200%); }
+.admin-content-reviews-tabs .classroom-tab-btn {
+  position: relative;
+  z-index: 1;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #c5c8c6;
+  font-size: 13px;
+  font-weight: 650;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+.admin-content-reviews-tabs .classroom-tab-btn:hover:not([data-active='true']) { background: #343637; color: #fff; }
+.admin-content-reviews-tabs .classroom-tab-btn[data-active='true'] { border: 0; background: transparent; color: var(--ticket-ink); box-shadow: none; }
+.admin-content-reviews-tabs .admin-pill { color: #c5c8c6; font-size: 11px; }
+.admin-content-reviews-tabs .classroom-tab-btn[data-active='true'] .admin-pill { color: #5c605d; }
+.admin-content-reviews-tabs .classroom-tab-btn:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+.admin-content-reviews-tabs .classroom-tab-btn[data-active='true']:focus-visible { outline-color: var(--ticket-ink); }
+
+.admin-content-reviews-page .admin-content-reviews-panel.admin-card { margin-top: 18px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.admin-content-reviews-panel .admin-card-header { margin: 0 0 13px; align-items: baseline; }
+.admin-content-reviews-panel .admin-card-title { color: var(--ticket-ink); font-size: 17px; font-weight: 730; }
+.admin-content-reviews-panel .admin-card-header .role-ledger-tag { color: #686b68; }
+.admin-content-reviews-panel .admin-toolbar { gap: 10px; padding-bottom: 0; margin-bottom: 19px; }
+.admin-content-reviews-panel .admin-toolbar-search { flex: 1 1 320px; }
+.admin-content-reviews-panel .classroom-search-input,
+.admin-content-reviews-panel .form-select-trigger--inline { min-height: 42px; border-color: var(--ticket-border); border-radius: 4px; background: #fff; }
+.admin-content-reviews-panel :is(.classroom-search-input, .form-select-trigger--inline):focus-visible { outline: 2px solid rgb(25 26 27 / 24%); outline-offset: 1px; border-color: var(--ticket-ink); }
+.admin-content-reviews-panel .admin-mod-queue { border: 0; }
+.admin-content-reviews-panel .admin-mod-queue ul { display: grid; gap: 10px; }
+
+.admin-content-reviews-panel .admin-ticket {
+  display: grid;
+  grid-template-columns: clamp(100px, 10vw, 124px) minmax(0, 1fr) auto;
+  align-items: stretch;
+  width: 100%;
+  min-height: 96px;
+  padding: 0;
+  border: 1px solid var(--ticket-border);
+  border-radius: 4px;
+  background: var(--ticket-surface);
+  color: var(--ticket-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 170ms ease, background-color 170ms ease;
+  animation: admin-ticket-enter 200ms ease both;
+}
+.admin-content-reviews-panel .admin-mod-queue li:nth-child(2) .admin-ticket { animation-delay: 35ms; }
+.admin-content-reviews-panel .admin-mod-queue li:nth-child(3) .admin-ticket { animation-delay: 70ms; }
+.admin-content-reviews-panel .admin-mod-queue li:nth-child(4) .admin-ticket { animation-delay: 105ms; }
+.admin-content-reviews-panel .admin-ticket:hover { border-color: #8f9390; background: #fcfcfb; }
+.admin-content-reviews-panel .admin-ticket:focus-visible { outline: 2px solid var(--ticket-ink); outline-offset: 2px; }
+.admin-ticket-date {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 7px;
+  border-right: 1px dashed var(--ticket-perforation);
+  background: var(--ticket-stub);
+  color: var(--ticket-ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.admin-ticket-date::before,
+.admin-ticket-date::after { content: ''; position: absolute; z-index: 1; right: -6px; width: 11px; height: 11px; border-radius: 50%; background: var(--ticket-canvas); pointer-events: none; }
+.admin-ticket-date::before { top: -6px; }
+.admin-ticket-date::after { bottom: -6px; }
+.admin-ticket[data-attention='true'] .admin-ticket-date { background: var(--ticket-accent); color: #fff; }
+.admin-ticket[data-attention='true']:hover .admin-ticket-date { background: var(--ticket-accent-hover); }
+.admin-ticket-day { font-size: 37px; font-weight: 800; letter-spacing: -.06em; }
+.admin-ticket-month { margin-top: 4px; font-size: 11px; font-weight: 760; letter-spacing: .1em; text-transform: uppercase; }
+.admin-ticket-year { margin-top: 5px; font-size: 10px; opacity: .72; }
+.admin-ticket-content { display: flex; flex-direction: column; justify-content: center; min-width: 0; gap: 5px; padding: 14px 20px; }
+.admin-ticket-content .admin-mod-status { order: -1; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; color: #5b615c; font-size: 11px; font-weight: 650; line-height: 1.3; }
+.admin-ticket-content .admin-mod-status-primary { color: inherit; font-size: inherit; font-weight: inherit; }
+.admin-ticket-content .admin-mod-status-publication { color: #686c68; }
+.admin-ticket-content .admin-mod-status-separator { color: #a7aba7; }
+.admin-ticket-content .admin-mod-main { gap: 4px; }
+.admin-ticket-content .admin-mod-title-line { align-items: baseline; gap: 7px; }
+.admin-ticket-content .admin-mod-title { color: var(--ticket-ink); font-size: 18px; font-weight: 720; line-height: 1.25; letter-spacing: -.025em; }
+.admin-ticket-content .admin-mod-meta { color: #666; font-size: 12px; line-height: 1.45; }
+.admin-ticket-content .role-ledger-tag { color: #777; font-size: 10px; }
+.admin-ticket-content .admin-mod-dot--amber { background: var(--ticket-accent); }
+.admin-ticket-action { align-self: center; justify-self: end; min-width: 82px; margin: 12px 18px; padding: 9px 13px; border: 1px solid var(--ticket-border); border-radius: 4px; background: #fff; color: var(--ticket-ink); font-size: 12px; font-weight: 700; line-height: 1.4; text-align: center; }
+.admin-ticket-action--review { border-color: var(--ticket-ink); background: var(--ticket-ink); color: #fff; }
+.admin-ticket:hover .admin-ticket-action--review { background: #343637; }
+.admin-ticket:hover .admin-ticket-action--inspect { background: #ededeb; }
+
+.admin-ticket-skeleton-list { display: grid; gap: 10px; }
+.admin-ticket-skeleton { display: grid; grid-template-columns: clamp(100px, 10vw, 124px) minmax(0, 1fr) 120px; min-height: 96px; overflow: hidden; border: 1px solid var(--ticket-border); border-radius: 4px; background: #fff; }
+.admin-ticket-skeleton-stub { border-right: 1px dashed var(--ticket-perforation); background: var(--ticket-stub); }
+.admin-ticket-skeleton-lines { display: grid; align-content: center; gap: 9px; padding: 14px 20px; }
+.admin-ticket-skeleton-lines i { display: block; width: 30%; height: 8px; border-radius: 2px; background: #e5e6e3; }
+.admin-ticket-skeleton-lines i:nth-child(2) { width: 66%; height: 17px; }
+.admin-ticket-skeleton-lines i:nth-child(3) { width: 47%; }
+.admin-ticket-skeleton-action { align-self: center; justify-self: center; width: 80px; height: 37px; border-radius: 4px; background: #e5e6e3; }
+.admin-content-reviews-panel .admin-empty-state { border-top: 1px solid var(--ticket-border); padding: 32px 12px; }
+@keyframes admin-ticket-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (max-width: 760px) {
+  .admin-content-reviews-tabs.classroom-tabs { gap: 0; }
+  .admin-content-reviews-panel .admin-ticket { grid-template-columns: 84px minmax(0, 1fr) auto; }
+  .admin-ticket-content { padding: 13px 15px; }
+  .admin-ticket-action { margin-inline: 12px; }
+}
+
+@media (max-width: 560px) {
+  .admin-page.admin-content-reviews-page { padding: 20px 16px 40px; }
+  .admin-content-reviews-page .admin-page-header { gap: 12px; }
+  .admin-content-reviews-page .admin-page-title { font-size: 36px; }
+  .admin-content-reviews-nav { margin-top: 20px; }
+  .admin-content-reviews-tabs .classroom-tab-btn { flex-direction: column; gap: 0 !important; min-height: 44px; padding: 4px; font-size: 10px; line-height: 1.1; white-space: normal; text-align: center; }
+  .admin-content-reviews-panel .admin-ticket { grid-template-columns: 62px minmax(0, 1fr); }
+  .admin-ticket-date { grid-row: 1 / 3; }
+  .admin-ticket-day { font-size: 27px; }
+  .admin-ticket-month { font-size: 10px; }
+  .admin-ticket-content { padding: 12px 13px 4px; }
+  .admin-ticket-content .admin-mod-title { font-size: 16px; }
+  .admin-ticket-action { grid-column: 2; justify-self: end; min-height: 38px; margin: 2px 12px 12px; padding: 8px 13px; }
+  .admin-ticket-skeleton { grid-template-columns: 62px minmax(0, 1fr); }
+  .admin-ticket-skeleton-stub { grid-row: 1 / 3; }
+  .admin-ticket-skeleton-action { grid-column: 2; justify-self: end; margin: 0 12px 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-content-reviews-tabs.classroom-tabs::before,
+  .admin-content-reviews-panel .admin-ticket { animation: none; transition: none; }
+}
