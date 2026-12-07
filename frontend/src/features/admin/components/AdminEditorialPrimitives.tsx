@@ -93,6 +93,7 @@ type AdminPillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
 export interface AdminSlideDrawerProps {
   open: boolean;
   onClose: () => void;
+  panelClassName?: string;
   eyebrow?: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
@@ -103,7 +104,7 @@ export interface AdminSlideDrawerProps {
 }
 
 export function AdminSlideDrawer({
-  open, onClose, eyebrow, title, subtitle, headerBadge, children, footer, width = 'lg',
+  open, onClose, panelClassName, eyebrow, title, subtitle, headerBadge, children, footer, width = 'lg',
 }: AdminSlideDrawerProps) {
   const titleId = useId();
   const subtitleId = useId();
@@ -113,7 +114,7 @@ export function AdminSlideDrawer({
   return createPortal(
     <div className="admin-drawer-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div
-        className={`admin-drawer admin-drawer--${width}`}
+        className={`admin-drawer admin-drawer--${width}${panelClassName ? ` ${panelClassName}` : ''}`}
         ref={panelRef}
         role="dialog"
         aria-modal="true"

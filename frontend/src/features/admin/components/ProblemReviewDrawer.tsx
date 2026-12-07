@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -570,6 +571,7 @@ export function ProblemReviewDrawer({
 
   return (
     <AdminSlideDrawer
+      panelClassName="admin-content-reviews-drawer"
       open={open && problem !== null}
       onClose={onClose}
       width="lg"
@@ -608,6 +610,7 @@ export function ProblemReviewDrawer({
     >
       {problem && (
         <div className="admin-mod-drawer-body">
+          {!isDemoMode && <p><Link to={`/admin/problems/${encodeURIComponent(problem.id)}/edit`} onClick={onClose}>Edit problem content and test cases</Link></p>}
           {!isDemoMode && detailQuery.isError && (
             <div
               role="alert"
@@ -682,8 +685,8 @@ export function ProblemReviewDrawer({
 
           <section
             aria-labelledby={`${baseId}-judge-heading`}
-            className="admin-card"
-            style={{ display: 'grid', gap: 12, padding: 16 }}
+            className="admin-card admin-review-section"
+            style={{ display: 'grid', gap: 12 }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -931,8 +934,8 @@ export function ProblemReviewDrawer({
 
           <section
             aria-labelledby={`${baseId}-review-heading`}
-            className="admin-card"
-            style={{ display: 'grid', gap: 12, padding: 16 }}
+            className="admin-card admin-review-section admin-review-section--decision"
+            style={{ display: 'grid', gap: 12 }}
           >
             <h3 id={`${baseId}-review-heading`} className="admin-mod-drawer-title">
               Review Decision
@@ -1078,8 +1081,8 @@ export function ProblemReviewDrawer({
 
           <section
             aria-labelledby={`${baseId}-pub-heading`}
-            className="admin-card"
-            style={{ display: 'grid', gap: 12, padding: 16 }}
+            className="admin-card admin-review-section"
+            style={{ display: 'grid', gap: 12 }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

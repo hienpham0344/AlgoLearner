@@ -49,6 +49,7 @@ import type {
 } from '../types/admin';
 import { formatUtcToVn } from '../utils/adminFormatters';
 import '../styles/admin-editorial.css';
+import '../styles/admin-content-reviews.css';
 import '@/features/dashboard/styles/role-dashboard.css';
 import '@/features/classroom/styles/classroom.css';
 
@@ -432,6 +433,7 @@ function ModerationRowAction() {
   return (
     <span className="admin-mod-action" aria-hidden="true">
       <span className="admin-mod-review-label">Review</span>
+      <span className="admin-mod-inspect-label">Inspect</span>
       <ChevronRight size={15} className="admin-mod-chevron" />
     </span>
   );
@@ -959,12 +961,14 @@ export function AdminContentModerationPage() {
     <WorkspaceLayout
       role="ADMIN"
       breadcrumb="Content & Reviews"
-      mainClassName="dashboard-content admin-page"
+      mainClassName="dashboard-content admin-page admin-content-reviews-page"
     >
       {isDemoMode && <AdminPrototypeBanner onReset={handleResetDemo} />}
 
       <AdminPageHeader
+        eyebrow="PUBLIC CONTENT / MODERATION"
         title="Content & Reviews"
+        subtitle="Review course revisions, problem proposals, and reported problems."
         actions={(
           <Link className="admin-btn admin-btn-secondary" to="/admin/courses">
             Manage public courses
@@ -1003,9 +1007,9 @@ export function AdminContentModerationPage() {
         </div>
       )}
 
-      <section aria-label="Content moderation queues" style={{ display: 'grid', gap: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div className="classroom-tabs" role="tablist" aria-label="Moderation categories">
+      <section aria-label="Content moderation queues" className="admin-content-reviews-workspace">
+        <div className="admin-content-reviews-nav">
+          <div className="classroom-tabs admin-content-reviews-tabs" role="tablist" aria-label="Moderation categories">
             <button
               type="button"
               role="tab"
@@ -1070,10 +1074,10 @@ export function AdminContentModerationPage() {
             role="tabpanel"
             id={`${baseId}-panel-courses`}
             aria-labelledby={`${baseId}-tab-courses`}
-            className="admin-card"
+            className="admin-card admin-content-reviews-panel"
           >
             <div className="admin-card-header">
-              <h2 className="admin-card-title">Public Courses Queue</h2>
+              <h2 className="admin-card-title">Public courses</h2>
               <span className="role-ledger-tag">{coursesCountTag}</span>
             </div>
 
@@ -1275,11 +1279,12 @@ export function AdminContentModerationPage() {
             role="tabpanel"
             id={`${baseId}-panel-problems`}
             aria-labelledby={`${baseId}-tab-problems`}
-            className="admin-card"
+            className="admin-card admin-content-reviews-panel"
           >
             <div className="admin-card-header">
-              <h2 className="admin-card-title">Public Problems Queue</h2>
+              <h2 className="admin-card-title">Public problems</h2>
               <span className="role-ledger-tag">{problemsCountTag}</span>
+              {!isDemoMode && <Link className="practice-btn-secondary" to="/admin/problems/new">Create problem</Link>}
             </div>
 
             <div className="admin-toolbar">
@@ -1482,10 +1487,10 @@ export function AdminContentModerationPage() {
             role="tabpanel"
             id={`${baseId}-panel-reports`}
             aria-labelledby={`${baseId}-tab-reports`}
-            className="admin-card"
+            className="admin-card admin-content-reviews-panel"
           >
             <div className="admin-card-header">
-              <h2 className="admin-card-title">Problem Reports Queue</h2>
+              <h2 className="admin-card-title">Problem reports</h2>
               <span className="role-ledger-tag">{reportsCountTag}</span>
             </div>
 
