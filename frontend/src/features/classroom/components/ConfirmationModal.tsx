@@ -13,6 +13,7 @@ interface ConfirmationModalProps {
   isConfirming?: boolean;
   errorMessage?: string | null;
   restoreClassroomName?: string;
+  brandConfirm?: boolean;
   onConfirm: () => Promise<void> | void;
   onCancel: () => void;
 }
@@ -28,6 +29,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   isConfirming = false,
   errorMessage = null,
   restoreClassroomName,
+  brandConfirm = false,
   onConfirm,
   onCancel,
 }) => {
@@ -77,7 +79,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
       aria-labelledby="confirm-modal-title"
       aria-describedby={restoreClassroomName ? 'confirm-modal-description' : undefined}
     >
-      <div ref={dialogRef} className={`classroom-modal-content max-w-md${restoreClassroomName ? ' admin-cls-restore-dialog' : ''}`}>
+      <div ref={dialogRef} className={`classroom-modal-content max-w-md${restoreClassroomName ? ' admin-cls-restore-dialog' : ''}${brandConfirm ? ' admin-cls-archive-dialog' : ''}`}>
         <div className="classroom-modal-header">
           {restoreClassroomName && <span className="admin-cls-restore-icon"><ArchiveRestore size={21} aria-hidden="true" /></span>}
           <div className="flex items-center gap-3">

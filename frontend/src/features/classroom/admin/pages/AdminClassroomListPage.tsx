@@ -92,6 +92,7 @@ export function AdminClassroomListPage() {
           confirmLabel={archiveTarget.status === 'ARCHIVED' ? 'Restore classroom' : `${archiveAction} Classroom`}
           restoreClassroomName={archiveTarget.status === 'ARCHIVED' ? archiveTarget.name : undefined}
           variant={archiveTarget.status === 'ACTIVE' ? 'warning' : 'default'}
+          brandConfirm={archiveTarget.status === 'ACTIVE'}
           onConfirm={confirmArchive}
           onCancel={() => setArchiveTarget(null)}
         />

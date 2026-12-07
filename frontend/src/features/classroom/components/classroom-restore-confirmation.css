@@ -1,3 +1,14 @@
+.classroom-modal-content.admin-cls-archive-dialog .classroom-modal-footer button:last-child {
+  border-color: #d64527;
+  background: #d64527;
+  color: #fff;
+  box-shadow: none;
+}
+.classroom-modal-content.admin-cls-archive-dialog .classroom-modal-footer button:last-child:hover:not(:disabled) {
+  border-color: #bc3b20;
+  background: #bc3b20;
+}
+
 .classroom-modal-backdrop.admin-cls-restore-backdrop {
   padding: 16px;
   background: rgb(17 18 19 / 42%);

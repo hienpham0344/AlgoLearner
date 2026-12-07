@@ -249,6 +249,7 @@ function BackendAdminClassroomList({
           confirmLabel={archiveTarget.status === 'ARCHIVED' ? 'Restore classroom' : `${archiveAction} Classroom`}
           restoreClassroomName={archiveTarget.status === 'ARCHIVED' ? archiveTarget.name : undefined}
           variant={archiveTarget.status === 'ACTIVE' ? 'warning' : 'default'}
+          brandConfirm={archiveTarget.status === 'ACTIVE'}
           isConfirming={actionPending}
           errorMessage={actionError}
           onCancel={closeDialog}
