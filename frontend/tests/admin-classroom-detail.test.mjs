@@ -173,6 +173,17 @@ function button(root, label) {
   return [...root.querySelectorAll('button')].find(item => item.textContent.trim() === label);
 }
 
+async function waitForElement(root, selector) {
+  const deadline = Date.now() + 2000;
+  let element = root.querySelector(selector);
+  while (!element && Date.now() < deadline) {
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+    element = root.querySelector(selector);
+  }
+  assert.ok(element, `Expected ${selector} to appear`);
+  return element;
+}
+
 const auditMembers = [
   { studentId: 's1', fullName: 'Ada Nguyen', username: 'ada+algo', email: 'ada@example.test', status: 'ACTIVE', joinedAt: '2026-10-19T19:00:00Z' },
   { studentId: 's2', fullName: 'Bao Tran', username: 'bao', email: 'bao@example.test', status: 'LEFT', joinedAt: '2026-10-19T11:00:00Z', endedAt: '2026-10-23T19:00:00Z' },
@@ -275,8 +286,7 @@ test('Live Admin Members Audit keeps page controls through a failed request and 
   const ui = await mount(route);
   const doc = ui.document;
   try {
-    await act(async () => {});
-    const table = doc.querySelector('.admin-members-table');
+    const table = (await waitForElement(doc, '.admin-members-table tbody a')).closest('table');
     assert.equal(table.querySelector('a').getAttribute('href'), '/u/ada');
     assert.equal(table.tBodies[0].rows[0].cells[4].textContent, '—');
     assert.match(doc.body.textContent, /Active Students21Currently enrolled/);
