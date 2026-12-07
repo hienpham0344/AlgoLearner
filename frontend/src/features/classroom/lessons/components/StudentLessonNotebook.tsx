@@ -7,6 +7,7 @@ import { canCompleteLesson, lessonDate, resolveLessonActivityPath } from '../les
 import type { Lesson, LessonCapabilities, LessonRole } from '../types';
 import { LessonAttachments } from './LessonAttachments';
 import { LessonContent } from './LessonContent';
+import { CourseLessonsChapterStrip } from './CourseLessonsChapterStrip';
 
 interface SegmentedProgressProps {
   percent: number;
@@ -112,7 +113,6 @@ export function StudentLessonNotebook({
   onRefreshCompletion,
   onAttachmentsChanged,
 }: StudentLessonNotebookProps) {
-  const [lessonsExpanded, setLessonsExpanded] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const canManuallyComplete =
@@ -243,59 +243,16 @@ export function StudentLessonNotebook({
                 </nav>
               </div>
             )}
-            {orderedLessons.length > 0 && (
-              <div>
-                <h2 className="nb-companion-heading">Course lessons ({orderedLessons.length})</h2>
-                <nav aria-label="Course lessons">
-                  <ul className="nb-course-lessons-list">
-                    {orderedLessons.map(item => {
-                      const isCurrent = item.id === lesson.id;
-                      const done = !preview && Boolean(item.progress?.completed);
-                      return (
-                        <li key={item.id}>
-                          <Link
-                            to={buildLessonHref(base, item.id)}
-                            className="nb-course-lesson-link"
-                            data-current={isCurrent}
-                            onClick={() => setMobileDrawerOpen(false)}
-                          >
-                            <span className="nb-course-lesson-title">{item.title}</span>
-                            {done && <CheckCircle2 size={14} className="nb-course-lesson-done" aria-label="Completed" />}
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </nav>
-              </div>
-            )}
-            {currentIdx >= 0 && (
-              <div className="nb-mobile-seq">
-                {prevLesson ? (
-                  <Link to={buildLessonHref(base, prevLesson.id)} className="nb-seq-btn" onClick={() => setMobileDrawerOpen(false)}>
-                    <ArrowLeft size={13} aria-hidden="true" />
-                    <span>Previous</span>
-                  </Link>
-                ) : (
-                  <span className="nb-seq-btn" aria-disabled="true">
-                    <ArrowLeft size={13} aria-hidden="true" />
-                    <span>Previous</span>
-                  </span>
-                )}
-                <span className="nb-seq-pos">Lesson {currentIdx + 1} of {orderedLessons.length}</span>
-                {nextLesson ? (
-                  <Link to={buildLessonHref(base, nextLesson.id)} className="nb-seq-btn" onClick={() => setMobileDrawerOpen(false)}>
-                    <span>Next</span>
-                    <ArrowRight size={13} aria-hidden="true" />
-                  </Link>
-                ) : (
-                  <span className="nb-seq-btn" aria-disabled="true">
-                    <span>Next</span>
-                    <ArrowRight size={13} aria-hidden="true" />
-                  </span>
-                )}
-              </div>
-            )}
+            <CourseLessonsChapterStrip
+              orderedLessons={orderedLessons}
+              currentLesson={lesson}
+              currentIdx={currentIdx}
+              prevLesson={prevLesson}
+              nextLesson={nextLesson}
+              base={base}
+              preview={preview}
+              onNavigate={() => setMobileDrawerOpen(false)}
+            />
           </div>
         )}
       </div>
@@ -497,51 +454,15 @@ export function StudentLessonNotebook({
             </section>
           )}
 
-          {orderedLessons.length > 0 && (
-            <section className="nb-companion-section" aria-label="Course lessons">
-              <button
-                type="button"
-                className="nb-lessons-toggle"
-                aria-expanded={lessonsExpanded}
-                aria-controls="nb-companion-lessons-list"
-                onClick={() => setLessonsExpanded(expanded => !expanded)}
-              >
-                <span>Course lessons</span>
-                <span className="nb-lessons-toggle-meta">
-                  <span>{orderedLessons.length}</span>
-                  <ChevronDown size={14} className="nb-lessons-chevron" aria-hidden="true" />
-                </span>
-              </button>
-              {lessonsExpanded && (
-                <nav id="nb-companion-lessons-list" aria-label="Course lessons navigation">
-                  <ul className="nb-course-lessons-list">
-                    {orderedLessons.map(item => {
-                      const isCurrent = item.id === lesson.id;
-                      const done = !preview && Boolean(item.progress?.completed);
-                      return (
-                        <li key={item.id}>
-                          <Link
-                            to={buildLessonHref(base, item.id)}
-                            className="nb-course-lesson-link"
-                            data-current={isCurrent}
-                          >
-                            <span className="nb-course-lesson-title">{item.title}</span>
-                            {done && (
-                              <CheckCircle2
-                                size={14}
-                                className="nb-course-lesson-done"
-                                aria-label="Completed"
-                              />
-                            )}
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </nav>
-              )}
-            </section>
-          )}
+          <CourseLessonsChapterStrip
+            orderedLessons={orderedLessons}
+            currentLesson={lesson}
+            currentIdx={currentIdx}
+            prevLesson={prevLesson}
+            nextLesson={nextLesson}
+            base={base}
+            preview={preview}
+          />
         </aside>
       </div>
     </div>
