@@ -29,7 +29,9 @@ export function renderLessonMarkdown(markdown: string): string {
     if (table.parentElement?.classList.contains('lesson-table-scroll')) return;
     const wrapper = document.createElement('div');
     wrapper.className = 'lesson-table-scroll';
-    wrapper.tabIndex = 0;
+    wrapper.setAttribute('tabindex', '0');
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-label', 'Data table');
     table.parentNode?.insertBefore(wrapper, table);
     wrapper.appendChild(table);
   });

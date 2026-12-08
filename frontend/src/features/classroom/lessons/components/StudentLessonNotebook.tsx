@@ -7,7 +7,9 @@ import { canCompleteLesson, lessonDate, resolveLessonActivityPath } from '../les
 import type { Lesson, LessonCapabilities, LessonRole } from '../types';
 import { LessonAttachments } from './LessonAttachments';
 import { LessonContent } from './LessonContent';
+import { LessonProgress } from './LessonProgress';
 import { CourseLessonsChapterStrip } from './CourseLessonsChapterStrip';
+import { TeacherLessonToolbar } from './TeacherLessonToolbar';
 
 interface SegmentedProgressProps {
   percent: number;
@@ -81,6 +83,15 @@ export interface StudentLessonNotebookProps {
   onComplete: () => Promise<void>;
   onRefreshCompletion: () => Promise<void>;
   onAttachmentsChanged: () => Promise<void>;
+  viewRole?: LessonRole;
+  editable?: boolean;
+  userId?: string;
+  mutationPending?: boolean;
+  serviceDependencyError?: boolean;
+  onRetryServices?: () => void;
+  onPreviewAsStudent?: () => void;
+  onEditLesson?: () => void;
+  onLifecycleAction?: (action: 'publish' | 'draft' | 'archive' | 'restore' | 'delete') => void;
 }
 
 export function StudentLessonNotebook({
@@ -112,15 +123,28 @@ export function StudentLessonNotebook({
   onComplete,
   onRefreshCompletion,
   onAttachmentsChanged,
+  viewRole = 'STUDENT',
+  editable = false,
+  userId = '',
+  mutationPending = false,
+  serviceDependencyError = false,
+  onRetryServices,
+  onPreviewAsStudent,
+  onEditLesson,
+  onLifecycleAction,
 }: StudentLessonNotebookProps) {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
+  const isTeacher = viewRole === 'TEACHER';
   const canManuallyComplete =
+    !isTeacher &&
     lesson.completionMode === 'MANUAL' &&
     !isCompleted &&
     (preview || (writable && canCompleteLesson(lesson)));
   const manualDisabled = !preview && (!writable || !canCompleteLesson(lesson) || completing);
-  const availableActivities = lesson.activities.filter(activity => activity.available);
+  const availableActivities = isTeacher
+    ? lesson.activities
+    : lesson.activities.filter(activity => activity.available);
   const courseIdentifier = classroomCode?.trim() || classroomName;
   const remainingText =
     displayPercent >= 100
@@ -259,6 +283,29 @@ export function StudentLessonNotebook({
 
       {mutationError && <p className="lesson-alert" role="alert">{mutationError}</p>}
       {notice && <p className="lesson-notice" role="status">{notice}</p>}
+      {isTeacher && serviceDependencyError && (
+        <div className="lesson-dependency" role="status">
+          <p>File uploads or activity linking are currently unavailable. You can continue editing lesson content.</p>
+          {onRetryServices && (
+            <button className="lesson-button text" type="button" onClick={onRetryServices}>
+              Retry available services
+            </button>
+          )}
+        </div>
+      )}
+
+      {isTeacher && (
+        <TeacherLessonToolbar
+          status={lesson.status}
+          writable={writable}
+          editable={editable}
+          canDelete={lesson.canDelete}
+          mutationPending={mutationPending}
+          onPreviewAsStudent={onPreviewAsStudent}
+          onEditLesson={onEditLesson}
+          onLifecycleAction={onLifecycleAction}
+        />
+      )}
 
       <div className="nb-layout">
         {/* Left: Continuous White Study Notebook Surface */}
@@ -274,8 +321,14 @@ export function StudentLessonNotebook({
               </div>
               <h1 className="nb-title lesson-title">{lesson.title}</h1>
               <div className="nb-header-meta">
-                {!preview && <span className="nb-status-text">Published</span>}
-                {!preview && <span className="nb-header-dot" aria-hidden="true">·</span>}
+                {isTeacher ? (
+                  <span className="nb-status-text">
+                    {lesson.status === 'DRAFT' ? 'Draft' : lesson.status === 'PUBLISHED' ? 'Published' : 'Archived'}
+                  </span>
+                ) : (
+                  !preview && <span className="nb-status-text">Published</span>
+                )}
+                {(isTeacher || !preview) && <span className="nb-header-dot" aria-hidden="true">·</span>}
                 <time
                   dateTime={lesson.updatedAt}
                   title={`Updated ${lessonDate(lesson.updatedAt)} · UTC+7 (Stored as ISO-8601 UTC)`}
@@ -293,7 +346,7 @@ export function StudentLessonNotebook({
             <div id="lesson-materials-completion" className="nb-end-resources">
               <LessonAttachments
                 lesson={lesson}
-                editable={false}
+                editable={isTeacher ? editable : false}
                 policy={policy}
                 onChanged={onAttachmentsChanged}
                 variant="notebook"
@@ -349,55 +402,60 @@ export function StudentLessonNotebook({
 
               <section className="nb-resource-block lesson-completion" aria-label="Lesson completion">
                 <div className="nb-resource-heading-row">
-                  <h2 className="nb-resource-heading">Lesson completion</h2>
+                  <h2 className="nb-resource-heading">{isTeacher ? 'Completion mode' : 'Lesson completion'}</h2>
                 </div>
                 <p className="nb-muted-line">
                   {lesson.completionMode === 'MANUAL'
-                    ? 'Mark this lesson as completed.'
+                    ? isTeacher
+                      ? 'Students mark this lesson as completed.'
+                      : 'Mark this lesson as completed.'
                     : 'Completion depends on the configured requirements of linked assignments or quizzes.'}
                 </p>
-                <div className="nb-completion-bar">
-                  <div className="nb-completion-actions">
-                    {isCompleted ? (
-                      <p className="lesson-completed">
-                        <CheckCircle2 size={17} aria-hidden="true" />
-                        {preview
-                          ? 'Completed in preview'
-                          : <>Completed · {lessonDate(lesson.progress?.completedAt || null)} · UTC+7</>}
-                      </p>
-                    ) : lesson.completionMode === 'MANUAL' ? (
-                      <button
-                        type="button"
-                        className="nb-complete-btn"
-                        disabled={manualDisabled}
-                        onClick={() => void onComplete()}
-                      >
-                        Complete lesson
-                      </button>
-                    ) : (
-                      <div className="nb-completion-actions">
-                        <span className="nb-muted-line">
-                          Not completed yet. Return here after completing the required activities.
-                        </span>
+                {!isTeacher && (
+                  <div className="nb-completion-bar">
+                    <div className="nb-completion-actions">
+                      {isCompleted ? (
+                        <p className="lesson-completed">
+                          <CheckCircle2 size={17} aria-hidden="true" />
+                          {preview
+                            ? 'Completed in preview'
+                            : <>Completed · {lessonDate(lesson.progress?.completedAt || null)} · UTC+7</>}
+                        </p>
+                      ) : lesson.completionMode === 'MANUAL' ? (
                         <button
                           type="button"
-                          className="nb-download-btn"
-                          disabled={refreshingCompletion}
-                          onClick={() => void onRefreshCompletion()}
+                          className="nb-complete-btn"
+                          disabled={manualDisabled}
+                          onClick={() => void onComplete()}
                         >
-                          Refresh completion
+                          Complete lesson
                         </button>
-                      </div>
+                      ) : (
+                        <div className="nb-completion-actions">
+                          <span className="nb-muted-line">
+                            Not completed yet. Return here after completing the required activities.
+                          </span>
+                          <button
+                            type="button"
+                            className="nb-download-btn"
+                            disabled={refreshingCompletion}
+                            onClick={() => void onRefreshCompletion()}
+                          >
+                            Refresh completion
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {nextLesson && (
+                      <Link to={buildLessonHref(base, nextLesson.id)} className="nb-next-lesson-btn">
+                        <span>Next: {nextLesson.title}</span>
+                        <ArrowRight size={14} aria-hidden="true" />
+                      </Link>
                     )}
                   </div>
-                  {nextLesson && (
-                    <Link to={buildLessonHref(base, nextLesson.id)} className="nb-next-lesson-btn">
-                      <span>Next: {nextLesson.title}</span>
-                      <ArrowRight size={14} aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
+                )}
               </section>
+              {isTeacher && <LessonProgress userId={userId} classId={classId} lessonId={lesson.id} />}
             </div>
           </article>
         </div>

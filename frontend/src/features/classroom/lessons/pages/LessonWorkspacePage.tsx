@@ -52,10 +52,10 @@ function LessonScope({ role, outletModel }: { role: LessonRole; outletModel: Cla
     return <LessonWorkspaceContent model={outletModel} authRole={role} lessonId={lessonId} />;
   }
 
-  const isStudentNotebook = role === 'STUDENT' && Boolean(lessonId) && lessonId !== 'new';
+  const isNotebookDetail = Boolean(lessonId) && lessonId !== 'new';
   return <ClassroomShell classId={id} role={role} level={lessonId ? 'detail' : 'primary'} section="lessons"
-    hideBackBar={isStudentNotebook}
-    className={isStudentNotebook ? 'lesson-shell lesson-shell--notebook' : 'lesson-shell'}
+    hideBackBar={isNotebookDetail}
+    className={isNotebookDetail ? 'lesson-shell lesson-shell--notebook' : 'lesson-shell'}
     breadcrumbChild={lessonId === 'new' ? 'New lesson' : 'Lesson detail'}>
     {model => <LessonWorkspaceContent model={model} authRole={role} lessonId={lessonId} />}
   </ClassroomShell>;
@@ -705,38 +705,64 @@ function LessonDetail({
     </div>
   );
 
-  if (viewRole === 'STUDENT' && !create && !editing && lesson) {
+  if (!create && !editing && lesson) {
     return (
-      <StudentLessonNotebook
-        lesson={lesson}
-        classroomName={classroomName}
-        classroomCode={classroomCode}
-        classId={classId}
-        authRole={authRole}
-        base={base}
-        preview={preview}
-        writable={writable}
-        displayPercent={displayPercent}
-        totalMinutes={totalMinutes}
-        remainingMinutes={remainingMinutes}
-        isCompleted={isCompleted}
-        outline={outline}
-        activeSectionId={activeSectionId}
-        onSelectSection={setActiveSectionId}
-        orderedLessons={orderedLessons}
-        currentIdx={currentIdx}
-        prevLesson={prevLesson}
-        nextLesson={nextLesson}
-        readingRef={readingRef}
-        policy={policy.data || null}
-        completing={mutation.isPending}
-        refreshingCompletion={detail.isFetching}
-        mutationError={mutation.isError ? lessonError(mutation.error) : null}
-        notice={notice}
-        onComplete={complete}
-        onRefreshCompletion={async () => { await detail.refetch(); }}
-        onAttachmentsChanged={refresh}
-      />
+      <>
+        <StudentLessonNotebook
+          lesson={lesson}
+          classroomName={classroomName}
+          classroomCode={classroomCode}
+          classId={classId}
+          authRole={authRole}
+          base={base}
+          preview={preview}
+          writable={writable}
+          displayPercent={displayPercent}
+          totalMinutes={totalMinutes}
+          remainingMinutes={remainingMinutes}
+          isCompleted={isCompleted}
+          outline={outline}
+          activeSectionId={activeSectionId}
+          onSelectSection={setActiveSectionId}
+          orderedLessons={orderedLessons}
+          currentIdx={currentIdx}
+          prevLesson={prevLesson}
+          nextLesson={nextLesson}
+          readingRef={readingRef}
+          policy={policy.data || null}
+          completing={mutation.isPending}
+          refreshingCompletion={detail.isFetching}
+          mutationError={mutation.isError ? lessonError(mutation.error) : null}
+          notice={notice}
+          onComplete={complete}
+          onRefreshCompletion={async () => { await detail.refetch(); }}
+          onAttachmentsChanged={refresh}
+          viewRole={viewRole}
+          editable={editable}
+          userId={userId}
+          mutationPending={mutation.isPending}
+          serviceDependencyError={viewRole === 'TEACHER' && (policy.isError || options.isError)}
+          onRetryServices={() => {
+            void policy.refetch();
+            if (policy.data?.activityLinkingAvailable) void options.refetch();
+          }}
+          onPreviewAsStudent={() => setPreview(true)}
+          onEditLesson={() => {
+            mutation.reset();
+            setNotice('');
+            setEditing(true);
+          }}
+          onLifecycleAction={nextAction => setAction(nextAction)}
+        />
+        {action && (
+          <LessonConfirm
+            {...lifecycle[action]}
+            pending={mutation.isPending}
+            onConfirm={() => void transition()}
+            onCancel={() => setAction(null)}
+          />
+        )}
+      </>
     );
   }
 
