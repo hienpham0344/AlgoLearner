@@ -95,3 +95,11 @@ test('admin taskbar exposes the exact 7 SRS-aligned items and active states', ()
     );
   }
 });
+
+test('teacher Problem proposals navigation marks only the proposals section current', () => {
+  for (const [path, active] of [['/teacher/problems', true], ['/teacher/problems/draft-1', true], ['/teacher/problems-extra', false], ['/dashboard', false]]) {
+    const item = getWorkspaceNavItems('TEACHER', path).find(entry => entry.label === 'Problem proposals');
+    assert.deepEqual(item, { label: 'Problem proposals', href: '/teacher/problems', iconKey: 'practice', isCurrent: active });
+  }
+  assert.equal(getWorkspaceNavItems('STUDENT', '/teacher/problems').some(item => item.label === 'Problem proposals'), false);
+});
