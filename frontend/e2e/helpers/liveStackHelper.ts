@@ -11,7 +11,7 @@ process.env.no_proxy = process.env.NO_PROXY;
 
 export const LIVE_QA_ENV_PATH =
   process.env.ALGOLEARN_LIVE_QA_ENV_PATH ||
-  fileURLToPath(new URL('../../../live-qa-env.json', import.meta.url));
+  fileURLToPath(new URL('../../.qa/live-qa-env.json', import.meta.url));
 
 export interface LiveQaEnv {
   runId: string;

@@ -206,30 +206,32 @@ test.describe('Admin System Config — Concept B Runtime Switchboard', () => {
     await expect(snapshot).toContainText('10 MB');
 
     const maxSizeInput = page.getByLabel('Maximum File Size (MB)');
-    await maxSizeInput.fill('25');
+    await maxSizeInput.fill('16');
     await page.getByRole('button', { name: 'DOCX', exact: true }).click();
     await expect(page.locator('.admin-system-pending-badge')).toHaveText('Unsaved changes');
     await expect(snapshot).toContainText('10 MB');
-    await expect(snapshot.getByText('DOCX')).toHaveCount(0);
+    await expect(snapshot.getByText('DOCX')).toBeVisible();
 
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
     await expect(page.getByText('Unsaved changes')).toHaveCount(0);
     await expect(maxSizeInput).toHaveValue('10');
 
     await maxSizeInput.fill('0');
-    for (const kind of ['PDF', 'ZIP', 'JAVA', 'PY']) {
+    for (const kind of ['PDF', 'DOCX', 'PPTX', 'ZIP', 'IMAGE']) {
       await page.getByRole('button', { name: kind, exact: true }).click();
     }
     await page.getByRole('button', { name: 'Save Policy Changes' }).click();
-    await expect(page.locator('#upload-max-size-error')).toContainText('between 1 and 100 MB');
+    await expect(page.locator('#upload-max-size-error')).toContainText('from 1 byte to 20 MB');
     await expect(page.getByText('Select at least one allowed file kind.')).toBeVisible();
-    await expect(page.locator('#upload-policy-reason-error')).toContainText('Change reason is required');
+    await expect(page.locator('#upload-policy-reason-error')).toContainText('at least 6 characters');
 
     await maxSizeInput.fill('16');
     await page.getByRole('button', { name: 'PDF', exact: true }).click();
     await page.getByRole('button', { name: 'DOCX', exact: true }).click();
-    await page.getByLabel(/Change Reason/i).fill('Allow DOCX coursework submissions up to 16 MB');
+    await page.getByLabel(/Audit Reason/i).fill('Allow DOCX coursework submissions up to 16 MB');
     await page.getByRole('button', { name: 'Save Policy Changes' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Confirm upload policy changes');
+    await page.getByRole('button', { name: 'Confirm Save', exact: true }).click();
 
     await expect(page.getByText('Unsaved changes')).toHaveCount(0);
     await expect(page.locator('.admin-system-feedback[role="status"]')).toContainText(
@@ -402,23 +404,26 @@ test.describe('Admin System Config — Concept B Runtime Switchboard', () => {
 
     const maxSizeInput = page.getByLabel('Maximum File Size (MB)');
     await maxSizeInput.fill('21');
-    await page.getByLabel(/Change Reason/i).fill('Attempt exceeding live ceiling');
+    await page.getByLabel(/Audit Reason/i).fill('Attempt exceeding live ceiling');
     await page.getByRole('button', { name: 'Save Policy Changes' }).click();
-    await expect(page.locator('#upload-max-size-error')).toContainText('between 1 and 20 MB');
+    await expect(page.locator('#upload-max-size-error')).toContainText('from 1 byte to 20 MB');
     expect(putPayloads).toHaveLength(0);
 
     await maxSizeInput.fill('18');
     await page.getByRole('button', { name: 'IMAGE', exact: true }).click();
-    await page.getByLabel(/Change Reason/i).fill('Enable larger dataset images up to 18 MB');
+    await page.getByLabel(/Audit Reason/i).fill('Enable larger dataset images up to 18 MB');
     await page.getByRole('button', { name: 'Save Policy Changes' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Confirm upload policy changes');
+    await page.getByRole('button', { name: 'Confirm Save', exact: true }).click();
 
-    await expect(page.locator('.admin-system-feedback[role="alert"]')).toContainText('Policy rejected by gateway validation.');
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Policy rejected by gateway validation.');
     await expect(page.locator('.admin-system-pending-badge')).toHaveText('Unsaved changes');
     await expect(maxSizeInput).toHaveValue('18');
     await expect(page.locator('.admin-system-policy-snapshot')).toContainText('10 MB');
 
     failPut = false;
-    await page.getByRole('button', { name: 'Save Policy Changes' }).click();
+    await page.getByRole('button', { name: 'Confirm Save', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(putPayloads).toHaveLength(2);
     expect(putPayloads[1]).toMatchObject({
       maxUploadBytes: 18 * 1024 * 1024,
