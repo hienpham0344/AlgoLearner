@@ -328,7 +328,8 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
     });
     await flush();
 
-    assert.equal(listCalls, 1);
+    assert.ok(listCalls >= 1, 'the live list and derived overview must use the backend');
+    const liveListCalls = listCalls;
     assert.match(container.textContent, /student1/);
     assert.doesNotMatch(container.textContent, /Backend connection is required/);
 
@@ -337,14 +338,14 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
     await flush();
     const prototypeBanner = container.querySelector('aside[aria-label="Frontend prototype"]');
     assert.ok(prototypeBanner);
-    assert.match(prototypeBanner.textContent, /Frontend Prototype Mode · Local Storage/);
-    assert.equal(container.querySelector('h1')?.textContent, 'Accounts');
+    assert.match(prototypeBanner.textContent, /Demo · Backend offline · Saved locally/);
+    assert.equal(container.querySelector('h1')?.textContent, 'Accounts.');
     const resetButton = [...prototypeBanner.querySelectorAll('button')]
       .find(button => button.textContent.trim() === 'Reset Demo Data');
     assert.ok(resetButton);
     assert.equal(resetButton.disabled, false);
     assert.match(container.textContent, /alex_chen/);
-    assert.equal(listCalls, 1);
+    assert.equal(listCalls, liveListCalls);
   } finally {
     await act(async () => { root.unmount(); });
     queryClient.clear();

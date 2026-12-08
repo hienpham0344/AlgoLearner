@@ -73,6 +73,7 @@ export interface WorkspaceLayoutProps {
   displayNameOverride?: string;
   sidebarFooterText?: string;
   mainClassName?: string;
+  compactMobileHeader?: boolean;
 }
 
 export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
@@ -84,6 +85,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
   displayNameOverride,
   sidebarFooterText = 'Small steps. Real progress.',
   mainClassName = 'dashboard-content',
+  compactMobileHeader = false,
 }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -117,9 +119,26 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
         : 'WORKSPACE';
 
   const breadcrumbLabel = getDefaultBreadcrumbLabel(activeRole, location.pathname);
+  const profileMenu = (mobile: boolean) => (
+    <details className={`dashboard-profile${mobile ? ' dashboard-profile--mobile' : ''}`}>
+      <summary aria-label="Account menu">
+        <span className="dashboard-avatar">{firstName.slice(0, 1).toUpperCase()}</span>
+        <span className="dashboard-profile-name">{displayName}</span>
+      </summary>
+      <div className="dashboard-profile-menu">
+        {activeRole !== 'ADMIN' ? (
+          <Link to="/profile" className="dashboard-profile-identity"><strong>{accountName}</strong></Link>
+        ) : <strong>{accountName}</strong>}
+        <span>{user?.email}</span>
+        {activeRole !== 'ADMIN' && <Link to="/profile?tab=profile" className="dashboard-profile-setting">Profile settings</Link>}
+        <Link to="/profile?tab=security" className="dashboard-profile-setting">Account security</Link>
+        <button type="button" onClick={signOut}><LogOut size={15} aria-hidden="true" /> Sign out</button>
+      </div>
+    </details>
+  );
 
   return (
-    <div className="student-dashboard">
+    <div className={`student-dashboard${compactMobileHeader ? ' student-dashboard--compact-account-header' : ''}`}>
       <aside className="dashboard-sidebar" data-open={navOpen}>
         <div className="dashboard-sidebar-top">
           <Link
@@ -131,6 +150,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
             <img src={logoMark} alt="" width="38" height="40" />
             <span>AlgoLearn</span>
           </Link>
+          {compactMobileHeader && <div className="dashboard-sidebar-mobile-profile">{profileMenu(true)}</div>}
           <button
             className="dashboard-menu-toggle"
             type="button"
@@ -199,33 +219,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
                   <NotificationDropdown unreadCount={unreadCount} />
                 )}
 
-                <details className="dashboard-profile">
-                  <summary aria-label="Account menu">
-                    <span className="dashboard-avatar">{firstName.slice(0, 1).toUpperCase()}</span>
-                    <span className="dashboard-profile-name">{displayName}</span>
-                  </summary>
-                  <div className="dashboard-profile-menu">
-                    {activeRole !== 'ADMIN' ? (
-                      <Link to="/profile" className="dashboard-profile-identity">
-                        <strong>{accountName}</strong>
-                      </Link>
-                    ) : (
-                      <strong>{accountName}</strong>
-                    )}
-                    <span>{user?.email}</span>
-                    {activeRole !== 'ADMIN' && (
-                      <Link to="/profile?tab=profile" className="dashboard-profile-setting">
-                        Profile settings
-                      </Link>
-                    )}
-                    <Link to="/profile?tab=security" className="dashboard-profile-setting">
-                      Account security
-                    </Link>
-                    <button type="button" onClick={signOut}>
-                      <LogOut size={15} aria-hidden="true" /> Sign out
-                    </button>
-                  </div>
-                </details>
+                {profileMenu(false)}
               </>
             )}
           </div>

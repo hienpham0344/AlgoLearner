@@ -11,6 +11,7 @@ interface SelectProps {
   disabled?: boolean;
   size?: 'md' | 'sm';
   className?: string;
+  menuClassName?: string;
   style?: CSSProperties;
   'aria-label'?: string;
   'aria-invalid'?: boolean;
@@ -46,6 +47,7 @@ export function Select({
   disabled,
   size = 'md',
   className,
+  menuClassName,
   style,
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
@@ -196,7 +198,7 @@ export function Select({
           role="listbox"
           aria-label={ariaLabel}
           aria-labelledby={ariaLabel ? undefined : id}
-          className="form-select-menu"
+          className={['form-select-menu', menuClassName].filter(Boolean).join(' ')}
           style={position}
           onMouseDown={event => event.preventDefault()}
         >

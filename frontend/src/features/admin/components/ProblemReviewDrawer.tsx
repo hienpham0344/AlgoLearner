@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -7,8 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Code2,
-  Cpu,
   Info,
   RefreshCw,
   ShieldAlert,
@@ -27,6 +25,8 @@ import {
   type BackendProblemReviewStatus,
 } from '../api/adminModerationApi';
 import { useAdminMockStore } from '../store/adminMockStore';
+import { StatementMarkdown } from '@/features/classroom/practice/components/StatementMarkdown';
+import 'katex/dist/katex.min.css';
 import type {
   AdminProblemDifficulty,
   AdminProblemItem,
@@ -35,6 +35,7 @@ import type {
   ReviewDecision,
 } from '../types/admin';
 import { formatUtcToVn } from '../utils/adminFormatters';
+import '../styles/admin-problem-inspector.css';
 
 export interface ProblemReviewDrawerProps {
   problem: AdminProblemItem | null;
@@ -46,6 +47,27 @@ export interface ProblemReviewDrawerProps {
 }
 
 type PillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
+type InspectorTab = 'problem' | 'judge' | 'review';
+type ProblemReviewChoice = 'approve-publish' | 'approve-draft' | 'request-changes' | 'reject';
+const inspectorTabs: readonly InspectorTab[] = ['problem', 'judge', 'review'];
+const reviewChoices: ReadonlyArray<{ id: ProblemReviewChoice; label: string; confirmLabel: string; decision: ReviewDecision; publish: boolean }> = [
+  { id: 'approve-publish', label: 'Approve & Publish', confirmLabel: 'Approve & publish', decision: 'APPROVED', publish: true },
+  { id: 'approve-draft', label: 'Approve (Keep Draft)', confirmLabel: 'Approve revision', decision: 'APPROVED', publish: false },
+  { id: 'request-changes', label: 'Request Changes', confirmLabel: 'Request changes', decision: 'CHANGES_REQUESTED', publish: false },
+  { id: 'reject', label: 'Reject', confirmLabel: 'Reject revision', decision: 'REJECTED', publish: false },
+];
+
+function SampleCodePanel({ label, value, copied, onCopy }: { label: string; value: string; copied: boolean; onCopy: () => void }) {
+  return (
+    <div className="admin-problem-sample-panel">
+      <div className="admin-problem-sample-header">
+        <span>{label}</span>
+        <button type="button" onClick={onCopy} aria-label={`Copy ${label.toLowerCase()}`}>{copied ? 'Copied' : 'Copy'}</button>
+      </div>
+      <pre>{value}</pre>
+    </div>
+  );
+}
 
 function getReviewTone(status: BackendProblemReviewStatus): PillTone {
   switch (status) {
@@ -156,6 +178,9 @@ export function ProblemReviewDrawer({
   const displaySampleOutput = liveContent
     ? (firstLiveSample?.expectedOutput ?? '(No sample output defined)')
     : (problem?.sampleOutput ?? '');
+  const samplePairs = liveContent
+    ? liveSampleCases.map((sample) => ({ input: sample.input, output: sample.expectedOutput }))
+    : [{ input: displaySampleInput, output: displaySampleOutput }];
 
   const effectiveTimeLimitMs = isDemoMode
     ? (problem?.timeLimitMs ?? 1500)
@@ -209,29 +234,38 @@ export function ProblemReviewDrawer({
   const [constraintFeedback, setConstraintFeedback] = useState<string | null>(null);
 
   const [reviewReason, setReviewReason] = useState('');
+  const [selectedReviewChoice, setSelectedReviewChoice] = useState<ProblemReviewChoice | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewFeedback, setReviewFeedback] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<InspectorTab>('problem');
+  const [copiedSample, setCopiedSample] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const [pubReason, setPubReason] = useState('');
   const [pubError, setPubError] = useState<string | null>(null);
   const [pubFeedback, setPubFeedback] = useState<string | null>(null);
   const [lifecycleExpandedOverride, setLifecycleExpandedOverride] = useState<boolean | null>(null);
 
-  const constraintReasonRef = useRef<HTMLInputElement>(null);
+  const constraintReasonRef = useRef<HTMLTextAreaElement>(null);
   const reviewReasonRef = useRef<HTMLTextAreaElement>(null);
   const pubReasonRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setConstraintReason('');
     setConstraintError(null);
     setConstraintFeedback(null);
     setReviewReason('');
+    setSelectedReviewChoice(null);
     setReviewError(null);
     setReviewFeedback(null);
     setPubReason('');
     setPubError(null);
     setPubFeedback(null);
     setLifecycleExpandedOverride(null);
+    setActiveTab('problem');
+    setCopiedSample(null);
+    setCopyError(null);
   }, [problem?.id, open]);
 
   const canShowPublish = displayPubStatus === 'DRAFT' || displayPubStatus === 'UNPUBLISHED';
@@ -286,6 +320,7 @@ export function ProblemReviewDrawer({
       void queryClient.invalidateQueries({ queryKey: adminModerationKeys.all });
       setReviewError(null);
       setReviewReason('');
+      setSelectedReviewChoice(null);
       const actionLabel =
         variables.decision === 'APPROVED'
           ? variables.publish
@@ -348,9 +383,76 @@ export function ProblemReviewDrawer({
     publicationMutation.isPending ||
     deleteMutation.isPending;
 
+  const selectedReviewOption = reviewChoices.find((choice) => choice.id === selectedReviewChoice) ?? null;
+  const trimmedReviewReason = reviewReason.trim();
+  const reviewReasonRequired = isDemoMode || (selectedReviewOption !== null && selectedReviewOption.decision !== 'APPROVED');
+  const canConfirmReview = Boolean(selectedReviewOption) && isPendingReview && !isLiveMutating &&
+    (!reviewReasonRequired || trimmedReviewReason.length > 0) &&
+    (isDemoMode || trimmedReviewReason.length <= 2000);
+  const hasConstraintChanges = isDemoMode
+    ? timeLimitInput !== String(effectiveTimeLimitMs) || memoryLimitInput !== String(effectiveMemoryLimitMb)
+    : timeLimitInput !== String(effectiveTimeLimitMs) ||
+      compileSecondsInput !== String(effectiveCompileSeconds) ||
+      outputBytesInput !== String(effectiveOutputBytes);
+  const canSaveConstraints = hasConstraintChanges && !isLiveMutating && (isDemoMode || isLiveEditable) &&
+    (isDemoMode
+      ? Number.isInteger(Number(timeLimitInput)) && Number(timeLimitInput) >= 100 && Number(timeLimitInput) <= 30000 &&
+        Number.isInteger(Number(memoryLimitInput)) && Number(memoryLimitInput) >= 16 && Number(memoryLimitInput) <= 2048 &&
+        Boolean(constraintReason.trim())
+      : Number.isInteger(Number(timeLimitInput)) && Number(timeLimitInput) >= 1 && Number(timeLimitInput) <= 5000 &&
+        Number.isInteger(Number(compileSecondsInput)) && Number(compileSecondsInput) >= 1 && Number(compileSecondsInput) <= 10 &&
+        Number.isInteger(Number(outputBytesInput)) && Number(outputBytesInput) >= 1 && Number(outputBytesInput) <= 65536);
+
+  function resetConstraintDraft() {
+    setTimeLimitInput(String(effectiveTimeLimitMs));
+    setMemoryLimitInput(String(effectiveMemoryLimitMb));
+    setCompileSecondsInput(String(effectiveCompileSeconds));
+    setOutputBytesInput(String(effectiveOutputBytes));
+    setConstraintReason('');
+    setConstraintError(null);
+  }
+
+  function confirmDiscard(): boolean {
+    if (!hasConstraintChanges && !constraintReason.trim() && !reviewReason.trim() && !pubReason.trim() && !selectedReviewChoice) return true;
+    return window.confirm('Discard unsaved judge changes and review notes?');
+  }
+
+  function requestClose() {
+    if (isLiveMutating) return;
+    if (confirmDiscard()) onClose();
+  }
+
+  function selectTab(tab: InspectorTab) {
+    setActiveTab(tab);
+    bodyRef.current?.scrollTo({ top: 0 });
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % inspectorTabs.length;
+    else if (event.key === 'ArrowLeft') next = (index - 1 + inspectorTabs.length) % inspectorTabs.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = inspectorTabs.length - 1;
+    else return;
+    event.preventDefault();
+    selectTab(inspectorTabs[next]);
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
+
+  async function copySample(text: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSample(key);
+      setCopyError(null);
+      window.setTimeout(() => setCopiedSample((current) => current === key ? null : current), 1800);
+    } catch {
+      setCopyError('Could not copy sample. Select the text and copy it manually.');
+    }
+  }
+
   function handleSaveJudgeConstraints(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!problem) return;
+    if (!problem || isLiveMutating) return;
     setConstraintFeedback(null);
 
     if (!isDemoMode) {
@@ -436,7 +538,7 @@ export function ProblemReviewDrawer({
   }
 
   function handleReviewDecision(decision: ReviewDecision, publish: boolean) {
-    if (!problem) return;
+    if (!problem || isLiveMutating) return;
     setReviewFeedback(null);
     const trimmed = reviewReason.trim();
 
@@ -482,6 +584,7 @@ export function ProblemReviewDrawer({
 
     setReviewError(null);
     setReviewReason('');
+    setSelectedReviewChoice(null);
     const actionLabel =
       decision === 'APPROVED'
         ? publish
@@ -571,46 +674,90 @@ export function ProblemReviewDrawer({
 
   return (
     <AdminSlideDrawer
-      panelClassName="admin-content-reviews-drawer"
+      panelClassName="admin-content-reviews-drawer admin-problem-inspector"
+      backdropClassName="admin-problem-inspector-backdrop"
       open={open && problem !== null}
-      onClose={onClose}
-      width="lg"
-      eyebrow="Problem Review"
+      onClose={requestClose}
+      closeDisabled={isLiveMutating}
+      bodyRef={bodyRef}
+      width="xl"
       title={displayTitle}
-      subtitle={
-        problem && (
-          <span className="admin-mod-drawer-meta">
-            {[
-              `@${problem.authorUsername}`,
-              displayDifficulty.charAt(0) + displayDifficulty.slice(1).toLowerCase(),
-              displayTags.join(', '),
-              problem.submissionCount > 0 && `${problem.submissionCount.toLocaleString('en-US')} submissions`,
-            ].filter(Boolean).join(' · ')}
-            {' · '}
-            <time dateTime={problem.updatedAt || undefined} title="UTC+7 (Asia/Ho_Chi_Minh)">
-              Updated {formatUtcToVn(problem.updatedAt)}
-            </time>
-          </span>
-        )
-      }
-      headerBadge={
-        problem && (
-          <span className="admin-mod-drawer-statuses">
-            <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>
-              {getReviewLabel(displayReviewStatus)}
-            </AdminStatusPill>
-            {(displayReviewStatus !== 'DRAFT' || displayPubStatus !== 'DRAFT') && (
-              <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>
-                {getPublicationLabel(displayPubStatus)}
-              </AdminStatusPill>
-            )}
-          </span>
-        )
-      }
+      headerContent={problem && (
+        <div className="admin-problem-identity">
+          <div className="admin-problem-topline">
+            <span className="admin-problem-kicker">Problem review</span>
+            <span className="admin-problem-statuses">
+              <span>Review <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>{getReviewLabel(displayReviewStatus)}</AdminStatusPill></span>
+              <span>Publication <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>{getPublicationLabel(displayPubStatus)}</AdminStatusPill></span>
+            </span>
+          </div>
+          <p className="admin-problem-title">{displayTitle}</p>
+          <div className="admin-problem-byline">
+            <span>@{problem.authorUsername}</span>
+            {displayTags.length > 0 && <span>{displayTags.join(' · ')}</span>}
+            <time dateTime={problem.updatedAt} title="UTC+7 (Asia/Ho_Chi_Minh)">Updated {formatUtcToVn(problem.updatedAt)}</time>
+          </div>
+          <dl className="admin-problem-metrics">
+            <div><dt>Difficulty</dt><dd>{displayDifficulty.charAt(0) + displayDifficulty.slice(1).toLowerCase()}</dd></div>
+            <div><dt>Time limit</dt><dd>{effectiveTimeLimitMs.toLocaleString('en-US')} ms</dd></div>
+            <div><dt>Memory</dt><dd>{effectiveMemoryLimitMb} MB</dd></div>
+            <div><dt>Test cases</dt><dd>{isReviewLoading ? '…' : displaySampleCount + displayHiddenCount}</dd></div>
+          </dl>
+        </div>
+      )}
+      navigation={problem && (
+        <div className="admin-problem-tabs" role="tablist" aria-label="Problem review sections" data-active-tab={activeTab}>
+          {inspectorTabs.map((tab, index) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              id={`${baseId}-tab-${tab}`}
+              aria-controls={`${baseId}-panel-${tab}`}
+              aria-selected={activeTab === tab}
+              tabIndex={activeTab === tab ? 0 : -1}
+              onClick={() => selectTab(tab)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+            >
+              {tab === 'problem' ? 'Problem' : tab === 'judge' ? 'Judge Constraints' : 'Review'}
+            </button>
+          ))}
+        </div>
+      )}
+      footer={problem && (
+        <>
+          {activeTab === 'problem' && <>
+            <span className="admin-problem-footer-context">{displaySampleCount} sample · {displayHiddenCount} hidden test cases</span>
+            <button type="button" className="admin-btn admin-problem-primary" onClick={() => selectTab('review')}>Go to review</button>
+          </>}
+          {activeTab === 'judge' && <>
+            <span className="admin-problem-footer-context">{hasConstraintChanges ? 'Unsaved changes' : 'Saved configuration active'}</span>
+            <button type="button" className="admin-btn admin-btn-secondary" onClick={resetConstraintDraft} disabled={!hasConstraintChanges && !constraintReason}>Reset</button>
+            <button type="submit" form={`${baseId}-constraint-form`} className="admin-btn admin-problem-primary" disabled={!canSaveConstraints}>
+              {updateLimitsMutation.isPending ? 'Saving…' : 'Save constraints'}
+            </button>
+          </>}
+          {activeTab === 'review' && <>
+            <span className="admin-problem-footer-context" aria-live="polite">{selectedReviewOption
+              ? selectedReviewOption.id === 'approve-draft' && displayPubStatus === 'PUBLISHED' ? 'Approve (Keep Published)' : selectedReviewOption.label
+              : 'No decision selected'}</span>
+            <button type="button" className="admin-btn admin-btn-secondary" onClick={requestClose} disabled={isLiveMutating}>Cancel</button>
+            <button
+              type="button"
+              className={`admin-btn admin-problem-primary${selectedReviewOption?.decision === 'REJECTED' ? ' admin-problem-primary--danger' : ''}`}
+              disabled={!canConfirmReview}
+              onClick={() => { if (selectedReviewOption) handleReviewDecision(selectedReviewOption.decision, selectedReviewOption.publish); }}
+            >
+              {reviewMutation.isPending ? 'Submitting…' : selectedReviewOption?.confirmLabel ?? 'Confirm decision'}
+            </button>
+          </>}
+        </>
+      )}
     >
       {problem && (
         <div className="admin-mod-drawer-body">
-          {!isDemoMode && <p><Link to={`/admin/problems/${encodeURIComponent(problem.id)}/edit`} onClick={onClose}>Edit problem content and test cases</Link></p>}
+          <div role="tabpanel" id={`${baseId}-panel-problem`} aria-labelledby={`${baseId}-tab-problem`} hidden={activeTab !== 'problem'} className="admin-problem-tab-panel">
+          {!isDemoMode && <p><Link to={`/admin/problems/${encodeURIComponent(problem.id)}/edit`} onClick={(event) => { if (isLiveMutating || !confirmDiscard()) event.preventDefault(); else onClose(); }}>Edit problem content and test cases</Link></p>}
           {!isDemoMode && detailQuery.isError && (
             <div
               role="alert"
@@ -648,25 +795,31 @@ export function ProblemReviewDrawer({
 
           <section aria-labelledby={`${baseId}-preview-heading`} className="admin-mod-drawer-inspection">
             <h3 id={`${baseId}-preview-heading`} className="admin-mod-drawer-title">
-              <Code2 size={16} aria-hidden="true" />
               Problem Statement
             </h3>
 
-            <pre className="admin-mod-drawer-copy admin-mod-drawer-statement">
-              {!isDemoMode && detailQuery.isLoading
-                ? 'Loading statement…'
-                : displayStatement || '(No problem statement)'}
-            </pre>
+            {!isDemoMode && detailQuery.isLoading
+              ? <p role="status" className="admin-problem-loading-line">Loading statement…</p>
+              : <StatementMarkdown content={displayStatement} emptyPlaceholder="No problem statement" />}
 
-            <div className="admin-json-diff">
-              <div className="admin-json-panel">
-                <p className="admin-json-panel-title">Sample Input</p>
-                <pre>{!isDemoMode && detailQuery.isLoading ? 'Loading...' : displaySampleInput}</pre>
-              </div>
-              <div className="admin-json-panel">
-                <p className="admin-json-panel-title">Sample Output</p>
-                <pre>{!isDemoMode && detailQuery.isLoading ? 'Loading...' : displaySampleOutput}</pre>
-              </div>
+            <div className="admin-problem-examples">
+              <h4>Samples</h4>
+              {!isDemoMode && detailQuery.isLoading ? <p role="status" className="admin-problem-loading-line">Loading samples…</p> : samplePairs.length === 0 ? <p>No sample cases defined.</p> : samplePairs.map((sample, index) => (
+                <div className="admin-problem-sample-pair" key={index}>
+                  {samplePairs.length > 1 && <p className="admin-problem-sample-number">Sample {index + 1}</p>}
+                  <div className="admin-problem-sample-grid">
+                    <SampleCodePanel label="Sample input" value={sample.input} copied={copiedSample === `${index}-input`} onCopy={() => void copySample(sample.input, `${index}-input`)} />
+                    <SampleCodePanel label="Sample output" value={sample.output} copied={copiedSample === `${index}-output`} onCopy={() => void copySample(sample.output, `${index}-output`)} />
+                  </div>
+                </div>
+              ))}
+              {copyError && <p role="alert" className="admin-field-error">{copyError}</p>}
+            </div>
+
+            <div className="admin-problem-coverage">
+              <strong>Test coverage</strong>
+              <span>{displaySampleCount} sample · {displayHiddenCount} hidden test cases</span>
+              {displayLanguages.length > 0 && <span>{displayLanguages.join(' · ')}</span>}
             </div>
 
             {!isDemoMode && liveContent?.editorial && (
@@ -682,32 +835,29 @@ export function ProblemReviewDrawer({
               </p>
             )}
           </section>
+          </div>
 
+          <div role="tabpanel" id={`${baseId}-panel-judge`} aria-labelledby={`${baseId}-tab-judge`} hidden={activeTab !== 'judge'} className="admin-problem-tab-panel">
           <section
             aria-labelledby={`${baseId}-judge-heading`}
             className="admin-card admin-review-section"
             style={{ display: 'grid', gap: 12 }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Cpu size={16} aria-hidden="true" style={{ color: 'var(--admin-sage)' }} />
-                <h3 id={`${baseId}-judge-heading`} className="admin-card-title" style={{ fontSize: 15 }}>
-                  Judge Constraints
-                </h3>
+            <h3 id={`${baseId}-judge-heading`} className="admin-card-title">Judge Constraints</h3>
+            <div className="admin-problem-active-limits">
+              <span className="admin-problem-active-label">Currently active</span>
+              <div className="admin-problem-active-values">
+                <div><strong>{effectiveTimeLimitMs.toLocaleString('en-US')} ms</strong><span>Time limit</span></div>
+                <div><strong>{effectiveMemoryLimitMb} MB</strong><span>Memory limit</span></div>
+                {!isDemoMode && <><div><strong>{effectiveCompileSeconds} s</strong><span>Compile timeout</span></div><div><strong>{effectiveOutputBytes.toLocaleString('en-US')} B</strong><span>Max output</span></div></>}
               </div>
-              <AdminStatusPill tone="neutral" mono>
-                {isDemoMode
-                  ? `Active: ${effectiveTimeLimitMs} ms · ${effectiveMemoryLimitMb} MB`
-                  : `Active: ${effectiveTimeLimitMs} ms · ${effectiveCompileSeconds}s compile · ${effectiveOutputBytes.toLocaleString('en-US')} B · 256 MB fixed`}
-              </AdminStatusPill>
             </div>
-
-            <p className="admin-mod-drawer-meta">
-              {!isDemoMode && detailQuery.isLoading
-                ? 'Loading testcases…'
-                : `${displaySampleCount} sample · ${displayHiddenCount} hidden testcases`}
-              {displayLanguages.length > 0 && ` · ${displayLanguages.join(', ')}`}
-            </p>
+            {hasConstraintChanges && <p className="admin-problem-unsaved" role="status">Unsaved changes
+              {timeLimitInput !== String(effectiveTimeLimitMs) && ` · Time: ${effectiveTimeLimitMs} → ${timeLimitInput} ms`}
+              {isDemoMode && memoryLimitInput !== String(effectiveMemoryLimitMb) && ` · Memory: ${effectiveMemoryLimitMb} → ${memoryLimitInput} MB`}
+              {!isDemoMode && compileSecondsInput !== String(effectiveCompileSeconds) && ` · Compile: ${effectiveCompileSeconds} → ${compileSecondsInput} s`}
+              {!isDemoMode && outputBytesInput !== String(effectiveOutputBytes) && ` · Output: ${effectiveOutputBytes} → ${outputBytesInput} B`}
+            </p>}
 
             {!isDemoMode && !detailQuery.isLoading && !isLiveEditable && (
               <div
@@ -734,7 +884,7 @@ export function ProblemReviewDrawer({
               </div>
             )}
 
-            <form onSubmit={handleSaveJudgeConstraints} style={{ display: 'grid', gap: 12 }}>
+            <form id={`${baseId}-constraint-form`} onSubmit={handleSaveJudgeConstraints} className="admin-problem-constraints-form">
               {isDemoMode ? (
                 <>
                   <div className="admin-detail-grid">
@@ -752,6 +902,7 @@ export function ProblemReviewDrawer({
                         value={timeLimitInput}
                         onChange={(event) => setTimeLimitInput(event.target.value)}
                       />
+                      <span className="admin-problem-bound">100–30,000 ms</span>
                     </div>
                     <div style={{ display: 'grid', gap: 6 }}>
                       <label htmlFor={`${baseId}-memory-limit`} className="admin-field-label">
@@ -767,6 +918,7 @@ export function ProblemReviewDrawer({
                         value={memoryLimitInput}
                         onChange={(event) => setMemoryLimitInput(event.target.value)}
                       />
+                      <span className="admin-problem-bound">16–2,048 MB</span>
                     </div>
                   </div>
 
@@ -774,11 +926,11 @@ export function ProblemReviewDrawer({
                     <label htmlFor={`${baseId}-constraint-reason`} className="admin-field-label">
                       Constraint Audit Reason <span aria-hidden="true">*</span>
                     </label>
-                    <input
+                    <textarea
                       ref={constraintReasonRef}
                       id={`${baseId}-constraint-reason`}
-                      type="text"
-                      className="admin-input"
+                      className="admin-input admin-problem-audit-reason"
+                      rows={2}
                       aria-required="true"
                       aria-invalid={constraintError ? true : undefined}
                       placeholder="e.g., Raise Java runtime ceiling to 2500 ms for O(N log N) worst-case"
@@ -790,14 +942,6 @@ export function ProblemReviewDrawer({
                     />
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                    <span style={{ fontSize: 11.5, color: 'var(--admin-secondary-ink)' }}>
-                      Sandbox bounds: 100–30,000 ms · 16–2,048 MB
-                    </span>
-                    <button type="submit" className="admin-btn admin-btn-primary">
-                      Save Judge Constraints
-                    </button>
-                  </div>
                 </>
               ) : (
                 <>
@@ -817,6 +961,7 @@ export function ProblemReviewDrawer({
                         value={timeLimitInput}
                         onChange={(event) => setTimeLimitInput(event.target.value)}
                       />
+                      <span className="admin-problem-bound">1–5,000 ms</span>
                     </div>
                     <div style={{ display: 'grid', gap: 6 }}>
                       <label htmlFor={`${baseId}-compile-seconds`} className="admin-field-label">
@@ -833,6 +978,7 @@ export function ProblemReviewDrawer({
                         value={compileSecondsInput}
                         onChange={(event) => setCompileSecondsInput(event.target.value)}
                       />
+                      <span className="admin-problem-bound">1–10 s</span>
                     </div>
                     <div style={{ display: 'grid', gap: 6 }}>
                       <label htmlFor={`${baseId}-output-bytes`} className="admin-field-label">
@@ -849,6 +995,7 @@ export function ProblemReviewDrawer({
                         value={outputBytesInput}
                         onChange={(event) => setOutputBytesInput(event.target.value)}
                       />
+                      <span className="admin-problem-bound">1–65,536 B</span>
                     </div>
                     <div style={{ display: 'grid', gap: 6 }}>
                       <span className="admin-field-label">Container Memory Cap</span>
@@ -868,19 +1015,6 @@ export function ProblemReviewDrawer({
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                    <span style={{ fontSize: 11.5, color: 'var(--admin-secondary-ink)' }}>
-                      Persists via <code>PUT /admin/problems/&#123;id&#125;/content</code> · Feedback:{' '}
-                      <code>{liveContent?.feedback ?? '—'}</code>
-                    </span>
-                    <button
-                      type="submit"
-                      className="admin-btn admin-btn-primary"
-                      disabled={!isLiveEditable || isLiveMutating}
-                    >
-                      {updateLimitsMutation.isPending ? 'Saving Limits...' : 'Save Runtime Limits'}
-                    </button>
-                  </div>
                 </>
               )}
             </form>
@@ -931,7 +1065,9 @@ export function ProblemReviewDrawer({
               </p>
             )}
           </section>
+          </div>
 
+          <div role="tabpanel" id={`${baseId}-panel-review`} aria-labelledby={`${baseId}-tab-review`} hidden={activeTab !== 'review'} className="admin-problem-tab-panel">
           <section
             aria-labelledby={`${baseId}-review-heading`}
             className="admin-card admin-review-section admin-review-section--decision"
@@ -982,9 +1118,24 @@ export function ProblemReviewDrawer({
               </div>
             ) : (
               <>
+                <fieldset className="admin-problem-review-options" disabled={!isDemoMode && isLiveMutating}>
+                  <legend>Choose a review outcome</legend>
+                  <div className="admin-problem-review-grid">
+                    {reviewChoices.map((choice) => (
+                      <label key={choice.id} className={`admin-problem-review-option${selectedReviewChoice === choice.id ? ' is-selected' : ''}`}>
+                        <input type="radio" name={`${baseId}-review-decision`} value={choice.id}
+                          checked={selectedReviewChoice === choice.id}
+                          onChange={() => { setSelectedReviewChoice(choice.id); setReviewError(null); }} />
+                        <span>{choice.id === 'approve-draft' && displayPubStatus === 'PUBLISHED' ? 'Approve (Keep Published)' : choice.label}</span>
+                        <span className="admin-problem-review-radio" aria-hidden="true" />
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
                 <div style={{ display: 'grid', gap: 6 }}>
                   <label htmlFor={`${baseId}-review-reason`} className="admin-field-label">
-                    Review Reason {isDemoMode && <span aria-hidden="true">*</span>}
+                    Review Reason {reviewReasonRequired && <span aria-hidden="true">*</span>}
                   </label>
                   {!isDemoMode && (
                     <p id={`${baseId}-review-help`} className="admin-mod-drawer-meta">
@@ -997,7 +1148,7 @@ export function ProblemReviewDrawer({
                     className="admin-input admin-reason-input"
                     rows={3}
                     disabled={!isDemoMode && isLiveMutating}
-                    aria-required={isDemoMode ? 'true' : undefined}
+                    aria-required={reviewReasonRequired ? 'true' : undefined}
                     aria-invalid={reviewError ? true : undefined}
                     aria-describedby={
                       [
@@ -1019,42 +1170,6 @@ export function ProblemReviewDrawer({
                   )}
                 </div>
 
-                <div className="admin-mod-drawer-actions">
-                  <button
-                    type="button"
-                    className="admin-btn admin-mod-drawer-danger"
-                    disabled={!isDemoMode && isLiveMutating}
-                    onClick={() => handleReviewDecision('REJECTED', false)}
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-secondary"
-                    disabled={!isDemoMode && isLiveMutating}
-                    onClick={() => handleReviewDecision('CHANGES_REQUESTED', false)}
-                  >
-                    Request Changes
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-secondary"
-                    disabled={!isDemoMode && isLiveMutating}
-                    onClick={() => handleReviewDecision('APPROVED', false)}
-                  >
-                    {displayPubStatus === 'PUBLISHED'
-                      ? 'Approve (Keep Published)'
-                      : 'Approve (Keep Draft)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sage"
-                    disabled={!isDemoMode && isLiveMutating}
-                    onClick={() => handleReviewDecision('APPROVED', true)}
-                  >
-                    Approve &amp; Publish
-                  </button>
-                </div>
               </>
             )}
 
@@ -1278,6 +1393,7 @@ export function ProblemReviewDrawer({
               </div>
             )}
           </section>
+          </div>
         </div>
       )}
     </AdminSlideDrawer>

@@ -3,21 +3,18 @@ import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import {
-  Activity,
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
-  Cpu,
   Filter,
   Info,
   Link2,
   RefreshCw,
   RotateCcw,
   Search,
-  Server,
   ShieldAlert,
   Terminal,
   X,
@@ -40,7 +37,6 @@ import type {
 import { useAdminMockStore } from '../store/adminMockStore';
 import { formatUtcToVn, vnDateToUtcRange } from '../utils/adminFormatters';
 import {
-  AdminKpiStrip,
   AdminPageHeader,
   AdminPrototypeBanner,
   AdminStatusPill,
@@ -51,6 +47,7 @@ import {
   type AuditDetailEntry,
 } from '../components/AuditDetailDrawer';
 import '../../classroom/styles/classroom.css';
+import '../styles/admin-trace-explorer.css';
 
 export type AuditWorkspaceTab = 'security' | 'technical';
 
@@ -533,40 +530,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
     techLevel !== 'ALL' || techModule !== 'ALL' || techQuery.trim(),
   );
 
-  const technicalHealthKpis = useMemo(() => {
-    const total = technicalLogs.length;
-    const errors = technicalLogs.filter((log) => log.level === 'ERROR').length;
-    const warns = technicalLogs.filter((log) => log.level === 'WARN').length;
-    const errorRatePct = total > 0 ? ((errors / total) * 100).toFixed(1) : '0.0';
-
-    return [
-      {
-        id: 'api-gateway',
-        label: 'API Gateway · Operational',
-        value: 'Operational',
-        detail: 'REST /api/v1 · 99.98% availability',
-        delta: 'Healthy',
-        icon: <Server size={15} />,
-      },
-      {
-        id: 'judge-workers',
-        label: 'Judge Sandbox Worker · 4/4 idle',
-        value: '4/4 idle',
-        detail: 'Isolated Docker runner (--network none)',
-        delta: '0 queued',
-        icon: <Cpu size={15} />,
-      },
-      {
-        id: 'error-rate',
-        label: 'Error Rate (24h)',
-        value: `${errorRatePct}%`,
-        detail: `${errors} errors · ${warns} warnings across ${total} events`,
-        delta: errors > 0 ? 'Investigate' : 'Nominal',
-        icon: <Activity size={15} />,
-      },
-    ];
-  }, [technicalLogs]);
-
   const securityTabLabel = isDemoMode
     ? `Security Audit Log (${auditLogs.length})`
     : liveAuditQuery.data
@@ -594,6 +557,39 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
     >
       <div className="admin-page admin-audit-page">
         {isDemoMode && <AdminPrototypeBanner />}
+
+        <AdminPageHeader
+          title={activeTab === 'security' ? 'Security Audit Log' : 'Technical Logs'}
+          subtitle={activeTab === 'security'
+            ? 'Immutable administrative and security trail · Displayed in UTC+7 (Asia/Ho_Chi_Minh)'
+            : 'Operational service diagnostics and runtime alerts · Displayed in UTC+7 (Asia/Ho_Chi_Minh)'}
+          actions={activeTab === 'security' ? (
+            <>
+              {!isDemoMode && (
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary"
+                  disabled={liveAuditQuery.isFetching || hasInvalidDateRange}
+                  onClick={() => { void liveAuditQuery.refetch(); }}
+                >
+                  <RefreshCw size={14} aria-hidden="true" className={liveAuditQuery.isFetching ? 'animate-spin' : undefined} />
+                  Refresh
+                </button>
+              )}
+              <button
+                type="button"
+                className={`admin-btn ${copiedLink ? 'admin-btn-sage' : 'admin-btn-secondary'}`}
+                onClick={handleCopyFilterLink}
+              >
+                {copiedLink ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
+                {copiedLink ? 'Copied Filter Link' : 'Copy Filter Link'}
+              </button>
+              <span className="sr-only" aria-live="polite">
+                {copiedLink ? 'Current audit filter link copied to clipboard.' : ''}
+              </span>
+            </>
+          ) : undefined}
+        />
 
         {/* Editorial Tab Switcher synced with ?tab=security|technical */}
         <div className="admin-audit-tabbar">
@@ -627,9 +623,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               {technicalTabLabel}
             </button>
           </div>
-          <span className="admin-audit-reference">
-            SRS 4.16 · FR-AUD-001 &amp; FR-AUD-002
-          </span>
         </div>
 
         {/* TAB 1: SECURITY AUDIT LOG (FR-AUD-001) */}
@@ -640,49 +633,13 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
             aria-labelledby="tab-security-audit"
             className="admin-audit-panel"
           >
-            <AdminPageHeader
-              eyebrow="FR-AUD-001 · IMMUTABLE GOVERNANCE LEDGER"
-              title="Security Audit Log"
-              subtitle="Immutable administrative & security trail · Displayed in UTC+7 (Asia/Ho_Chi_Minh)"
-              actions={
-                <>
-                  {!isDemoMode && (
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-secondary"
-                      disabled={liveAuditQuery.isFetching || hasInvalidDateRange}
-                      onClick={() => {
-                        void liveAuditQuery.refetch();
-                      }}
-                    >
-                      <RefreshCw
-                        size={14}
-                        aria-hidden="true"
-                        className={liveAuditQuery.isFetching ? 'animate-spin' : undefined}
-                      />
-                      Refresh
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={`admin-btn ${copiedLink ? 'admin-btn-sage' : 'admin-btn-secondary'}`}
-                    onClick={handleCopyFilterLink}
-                  >
-                    {copiedLink ? (
-                      <Check size={14} aria-hidden="true" />
-                    ) : (
-                      <Link2 size={14} aria-hidden="true" />
-                    )}
-                    {copiedLink ? 'Copied Filter Link' : 'Copy Filter Link'}
-                  </button>
-                  <span className="sr-only" aria-live="polite">
-                    {copiedLink ? 'Current audit filter link copied to clipboard.' : ''}
-                  </span>
-                </>
-              }
-            />
-
             <div className="admin-card admin-audit-toolbar">
+              <div className="admin-audit-console-heading">
+                <h2>Search events</h2>
+                <span aria-live="polite">{isLiveLoading
+                  ? 'Querying events…'
+                  : `${(isDemoMode ? displayedAuditLogs.length : livePagination.totalElements).toLocaleString('en-US')} matching records`}</span>
+              </div>
               <div className="admin-audit-toolbar-primary">
                 <div className="admin-audit-search">
                   <Search size={14} aria-hidden="true" />
@@ -877,8 +834,9 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
 
             <div className="admin-card admin-audit-ledger">
               <div className="admin-audit-ledger-header">
-                <h2 className="admin-card-title">Audit Event Ledger</h2>
-                <span>Select an event to inspect it or use a correlation trace to filter the ledger.</span>
+                <h2 className="admin-card-title">Event stream</h2>
+                <span>Times: UTC+7 · Select an event to inspect its details</span>
+                <span className="admin-audit-scroll-hint">Scroll the table sideways to see target, actor, outcome and trace.</span>
               </div>
 
               {isLiveLoading ? (
@@ -1158,32 +1116,26 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
             aria-labelledby="tab-technical-logs"
             className="admin-audit-panel"
           >
-            <AdminPageHeader
-              eyebrow="FR-AUD-002 · RUNTIME OBSERVABILITY"
-              title="Technical Logs"
-              subtitle="Operational service diagnostics & runtime alerts · Displayed in UTC+7 (Asia/Ho_Chi_Minh)"
-            />
-
             {/* Subtle SRS Separation Notice */}
             <aside
               role="note"
-              aria-label="SRS audit separation policy"
+              aria-label="Audit log separation policy"
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '10px',
                 padding: '10px 14px',
                 border: '1px solid var(--dash-line)',
-                borderLeft: '3px solid var(--admin-sage)',
+                borderLeft: '2px solid #8b8c89',
                 borderRadius: '8px',
                 background: 'var(--admin-surface)',
                 fontSize: '12.5px',
                 color: 'var(--admin-secondary-ink)',
               }}
             >
-              <Info size={15} aria-hidden="true" style={{ flex: 'none', color: 'var(--admin-sage)' }} />
+              <Info size={15} aria-hidden="true" style={{ flex: 'none', color: '#666' }} />
               <span>
-                Technical runtime logs are separated from immutable Security Audit trails (SRS FR-AUD-002).
+                Technical runtime logs are separated from immutable Security Audit trails.
               </span>
             </aside>
 
@@ -1225,7 +1177,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                         maxWidth: '72ch',
                       }}
                     >
-                      In live backend environments, Technical Runtime Logs (<code style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>FR-AUD-002</code>) — including Spring Boot application diagnostics, HTTP traces, and isolated Judge Sandbox worker logs — are streamed to server stdout and infrastructure observability storage rather than exposed through the <code style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>tbl_audit_log</code> MVP endpoint.
+                      In live backend environments, Technical Runtime Logs — including Spring Boot application diagnostics, HTTP traces, and isolated Judge Sandbox worker logs — are streamed to server stdout and infrastructure observability storage rather than exposed through the <code style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>tbl_audit_log</code> MVP endpoint.
                     </p>
                   </div>
                 </div>
@@ -1247,7 +1199,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                       background: 'var(--admin-paper)',
                     }}
                   >
-                    <div className="admin-eyebrow">SECURITY &amp; GOVERNANCE (FR-AUD-001)</div>
+                    <div className="admin-eyebrow">SECURITY &amp; GOVERNANCE</div>
                     <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: 'var(--dash-ink)', lineHeight: 1.5 }}>
                       Queryable live in the <strong>Security Audit Log</strong> tab across account moderation, grading, classroom, publication, and policy changes.
                     </p>
@@ -1260,7 +1212,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                       background: 'var(--admin-paper)',
                     }}
                   >
-                    <div className="admin-eyebrow">RUNTIME DIAGNOSTICS (FR-AUD-002)</div>
+                    <div className="admin-eyebrow">RUNTIME DIAGNOSTICS</div>
                     <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: 'var(--dash-ink)', lineHeight: 1.5 }}>
                       Inspect backend container logs or structured observability streams using a request <code style={{ fontFamily: 'var(--admin-mono)', fontSize: '11.5px' }}>correlationId</code> from the Security Audit Log.
                     </p>
@@ -1280,11 +1232,24 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               </div>
             ) : (
               <>
-                {/* 3 Compact Health Cards (Demo Mode) */}
-                <AdminKpiStrip items={technicalHealthKpis} columns={3} />
-
                 {/* Technical Log Filters */}
                 <div className="admin-card admin-audit-toolbar">
+                  <div className="admin-audit-console-heading">
+                    <h2>Search events</h2>
+                    <span aria-live="polite">{filteredTechnicalLogs.length} matching records</span>
+                  </div>
+                  <div className="admin-audit-search">
+                    <Search size={14} aria-hidden="true" />
+                    <label htmlFor="tech-log-search" className="sr-only">Search by request ID or message</label>
+                    <input
+                      id="tech-log-search"
+                      type="search"
+                      className="admin-input"
+                      placeholder="Search requestId or message..."
+                      value={techQuery}
+                      onChange={(event) => setTechQuery(event.target.value)}
+                    />
+                  </div>
                   <div className="admin-audit-technical-toolbar">
                     <div
                       role="group"
@@ -1334,21 +1299,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
                         ))}
                       </Select>
 
-                      <div className="admin-audit-search">
-                        <Search size={14} aria-hidden="true" />
-                        <label htmlFor="tech-log-search" className="sr-only">
-                          Search by request ID or message
-                        </label>
-                        <input
-                          id="tech-log-search"
-                          type="search"
-                          className="admin-input"
-                          placeholder="Search requestId or message..."
-                          value={techQuery}
-                          onChange={(event) => setTechQuery(event.target.value)}
-                        />
-                      </div>
-
                       {hasActiveTechFilters && (
                         <button
                           type="button"
@@ -1369,10 +1319,11 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
 
                 <div className="admin-card admin-audit-ledger">
                   <div className="admin-audit-ledger-header">
-                    <h2 className="admin-card-title">Runtime Stream</h2>
+                    <h2 className="admin-card-title">Event stream</h2>
                     <span aria-live="polite">
-                      {filteredTechnicalLogs.length} of {technicalLogs.length} entries
+                      {filteredTechnicalLogs.length} of {technicalLogs.length} entries · Times: UTC+7
                     </span>
+                    <span className="admin-audit-scroll-hint">Scroll the table sideways to see messages and request IDs.</span>
                   </div>
 
                   {filteredTechnicalLogs.length === 0 ? (

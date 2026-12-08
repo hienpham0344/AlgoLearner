@@ -175,7 +175,7 @@ export function AddAccountDrawer({ onClose, onCreate }: AddAccountDrawerProps) {
       open
       onClose={handleClose}
       width="md"
-      eyebrow="Account provisioning"
+      panelClassName="admin-add-account-drawer"
       title="Add account"
       subtitle="Create a new student or teacher account with immediate active access."
       footer={

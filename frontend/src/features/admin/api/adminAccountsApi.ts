@@ -90,6 +90,7 @@ function normalizeListParams(
 
 export const adminAccountKeys = {
   all: ['admin', 'accounts'] as const,
+  overview: () => [...adminAccountKeys.all, 'overview'] as const,
   list: (pageOrParams: number | AdminAccountListParams = 0, size = 20) =>
     [...adminAccountKeys.all, 'list', normalizeListParams(pageOrParams, size)] as const,
   violations: (accountId: string) =>
