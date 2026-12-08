@@ -33,6 +33,7 @@ interface ActivityCell {
   weekdayShort: string;
   solvedCount: number;
   level: 0 | 1 | 2 | 3;
+  isToday: boolean;
   colIndex: number;
   rowIndex: number;
   flatIndex: number;
@@ -74,7 +75,8 @@ const buildChronologicalGrid = (history: DailyPracticeActivity[], weekCount: num
     byDate.set(entry.date, Math.max(0, entry.solvedCount));
   }
 
-  const latestDateKey = sorted[sorted.length - 1]?.date ?? toVietnamDateKey(Date.now());
+  const todayKey = toVietnamDateKey(Date.now());
+  const latestDateKey = sorted[sorted.length - 1]?.date ?? todayKey;
   const latestAnchorMs = parseBangkokDateKey(latestDateKey).getTime();
 
   const columns: ActivityCell[][] = [];
@@ -97,6 +99,7 @@ const buildChronologicalGrid = (history: DailyPracticeActivity[], weekCount: num
         weekdayShort: weekdayShortFormatter.format(dateObj).slice(0, 1).toUpperCase(),
         solvedCount,
         level: getIntensityLevel(solvedCount),
+        isToday: dateKey === todayKey,
         colIndex: col,
         rowIndex: row,
         flatIndex,
@@ -308,6 +311,7 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                   <div className="dashboard-activity-week" role="row" key={colIdx}>
                     {column.map(cell => {
                       const isSelected = activeCellIndex === cell.flatIndex;
+                      const isTodayActive = !loading && cell.isToday && cell.solvedCount > 0;
                       const solvedText =
                         cell.solvedCount === 0
                           ? 'No problems solved'
@@ -325,8 +329,13 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                           role={loading ? undefined : 'gridcell'}
                           className="dashboard-activity-cell"
                           data-level={loading ? undefined : cell.level}
+                          data-today-active={isTodayActive ? 'true' : undefined}
                           data-active={isSelected}
-                          aria-label={loading ? undefined : `${cell.dateLabel}: ${solvedText}`}
+                          aria-label={
+                            loading
+                              ? undefined
+                              : `${cell.dateLabel}${cell.isToday ? ' (Today)' : ''}: ${solvedText}`
+                          }
                           onMouseEnter={() => setActiveCellIndex(cell.flatIndex)}
                           onFocus={() => setActiveCellIndex(cell.flatIndex)}
                           onBlur={() => setActiveCellIndex(current => (current === cell.flatIndex ? null : current))}
@@ -360,7 +369,7 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                         ? '0 solved'
                         : `${activeCell.solvedCount} solved`}
                     </strong>
-                    <span>{activeCell.dateLabel}</span>
+                    <span>{activeCell.isToday ? `${activeCell.dateLabel} (Today)` : activeCell.dateLabel}</span>
                   </div>
                 )}
               </div>
@@ -375,6 +384,12 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                 <i data-level="2" />
                 <i data-level="3" />
                 <span>More</span>
+                {!loading && gridData.flatCells.some(c => c.isToday && c.solvedCount > 0) && (
+                  <>
+                    <i data-today-active="true" title="Today's activity" />
+                    <span>Today</span>
+                  </>
+                )}
               </div>
             </div>
           </div>

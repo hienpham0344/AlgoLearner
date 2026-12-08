@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 export interface InteractiveCourseBackgroundProps {
   variant?: 'hero' | 'subtle';
   enableRipple?: boolean;
+  accentParticles?: boolean;
   className?: string;
 }
 
@@ -22,6 +23,7 @@ type Particle = {
   canConnect: boolean;
   highlight: number;
   isDash: boolean;
+  isAccent: boolean;
 };
 
 type ParticleConfig = {
@@ -33,6 +35,7 @@ type ParticleConfig = {
   driftAmp: number;
   canConnect: boolean;
   isDash?: boolean;
+  isAccent?: boolean;
 };
 
 type Ripple = {
@@ -74,6 +77,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 export function InteractiveCourseBackground({
   variant = 'hero',
   enableRipple,
+  accentParticles = false,
   className = '',
 }: InteractiveCourseBackgroundProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -162,6 +166,7 @@ export function InteractiveCourseBackground({
           canConnect: config.canConnect,
           highlight: old?.highlight ?? 0,
           isDash: Boolean(config.isDash),
+          isAccent: Boolean(config.isAccent),
         });
       };
 
@@ -228,6 +233,7 @@ export function InteractiveCourseBackground({
           driftAmp: (subtle ? 0.9 : 1.4) + nextRand() * (subtle ? 1.1 : 2.0),
           canConnect: false,
           isDash: !subtle && z > 0.68,
+          isAccent: accentParticles && i % 15 === 4,
         });
       }
     };
@@ -314,7 +320,9 @@ export function InteractiveCourseBackground({
         );
         const radius = p.radius * (1 + p.highlight * (subtle ? 0.2 : 0.34));
 
-        context.fillStyle = `rgba(230, 236, 246, ${alpha.toFixed(3)})`;
+        context.fillStyle = p.isAccent
+          ? `rgba(214, 69, 39, ${clamp(alpha * 0.72, 0.08, 0.52).toFixed(3)})`
+          : `rgba(230, 236, 246, ${alpha.toFixed(3)})`;
         if (p.isDash && (speed > 0.65 || p.highlight > 0.18)) {
           const angle =
             speed > 0.45 ? Math.atan2(p.vy, p.vx) : Math.atan2(p.y - pointer.y, p.x - pointer.x);
