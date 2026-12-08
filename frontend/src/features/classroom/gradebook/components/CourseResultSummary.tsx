@@ -1,7 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import { formatNumber, formatPercentage } from '../gradebookUtils';
 import type { OverallGrade, OverallStatus, StudentGradeItem } from '../types';
-import { AnimatedNumber } from './AnimatedNumber';
 
 interface CourseResultSummaryProps {
   overall: OverallGrade | null;
@@ -88,7 +87,7 @@ export function CourseResultSummary({
         ) : primaryTotals && primaryTotals.percentage !== null ? (
           <>
             <p className="gs-result-figure gs-tabular">
-              <AnimatedNumber value={primaryTotals.percentage} decimals={2} durationMs={200} />
+              <span>{formatNumber(primaryTotals.percentage, 2)}</span>
               <span className="gs-result-percent">%</span>
             </p>
             {pointsText && <p className="gs-result-points gs-tabular">{pointsText}</p>}

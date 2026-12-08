@@ -46,10 +46,10 @@ export function AssessmentBreakdownSection({
   onFilterChange,
 }: AssessmentBreakdownSectionProps) {
   return (
-    <section className="gs-ledger" aria-labelledby="gs-assessments-title">
+    <section className="gs-ledger" aria-label="Assessments">
       <header className="gs-ledger-head">
         <div className="gs-ledger-heading">
-          <h2 id="gs-assessments-title">Assessments</h2>
+          <h2 id="gs-assessments-title">Assessment record</h2>
           <span className="gs-ledger-total gs-tabular">({items.length})</span>
         </div>
 

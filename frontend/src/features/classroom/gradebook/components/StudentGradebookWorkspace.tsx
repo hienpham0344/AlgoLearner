@@ -130,7 +130,7 @@ export function StudentGradebookWorkspace() {
             <div className="gs-ledger">
               <div className="gs-ledger-head">
                 <div className="gs-ledger-heading">
-                  <h2>Assessments</h2>
+                  <h2>Assessment record</h2>
                 </div>
               </div>
               {[0, 1, 2].map(idx => (

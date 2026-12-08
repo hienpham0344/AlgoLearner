@@ -175,7 +175,7 @@ export function ClassroomPrimaryLayout({ role }: ClassroomPrimaryLayoutProps) {
       : transition.direction === 'left'
         ? 'classroom-pane-enter-left'
         : '',
-    isStudentPracticeSection ? 'flex-1 min-h-0 flex flex-col overflow-y-auto' : '',
+    isStudentPracticeSection ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto' : '',
   ]
     .filter(Boolean)
     .join(' ');
