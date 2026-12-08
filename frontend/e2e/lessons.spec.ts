@@ -241,8 +241,16 @@ test('LES-10-01/02/03: create, safe preview, link activities and save a draft', 
 test('LES-10-04/05/06/08: publish, draft, archive, restore preserve recorded progress', async ({ page }) => {
   const state = await fixture(page, { lessons: [seed({ progress: { completed: true, completedAt: time } })] });
   await page.goto(lessonPath('teacher', 'lesson-a'));
-  await expect(page.getByRole('button', { name: 'Delete lesson', exact: true })).toBeDisabled();
-  const transition = async (name: string) => { await page.getByRole('button', { name, exact: true }).click(); await expect(page.getByRole('dialog')).toBeVisible(); await page.getByRole('button', { name: 'Confirm', exact: true }).click(); await expect(page.getByRole('dialog')).not.toBeVisible(); };
+  await page.getByRole('button', { name: 'More actions', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Delete lesson', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  const transition = async (name: string) => {
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+  };
   await transition('Publish lesson'); await expect(page.locator('.lesson-status')).toHaveText('Published');
   await transition('Move to draft'); await expect(page.locator('.lesson-status')).toHaveText('Draft');
   await transition('Archive lesson'); await expect(page.locator('.lesson-status')).toHaveText('Archived');
@@ -256,7 +264,8 @@ test('LES-10-04/05/06/08: publish, draft, archive, restore preserve recorded pro
 test('LES-10-07: delete a lesson without protected data', async ({ page }) => {
   const state = await fixture(page, { lessons: [seed({ canDelete: true, attachments: [] })] });
   await page.goto(lessonPath('teacher', 'lesson-a'));
-  await page.getByRole('button', { name: 'Delete lesson', exact: true }).click();
+  await page.getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete lesson', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page).toHaveURL(/\/lessons$/); expect(state.lessons).toHaveLength(0);
 });
@@ -354,7 +363,9 @@ test('completion failure never records local success', async ({ page }) => {
 
 test('LES-10-08: stale delete eligibility never bypasses the server conflict', async ({ page }) => {
   const state = await fixture(page, { lessons: [seed({ canDelete: true })] }); state.deleteFails = true;
-  await page.goto(lessonPath('teacher', 'lesson-a')); await page.getByRole('button', { name: 'Delete lesson', exact: true }).click();
+  await page.goto(lessonPath('teacher', 'lesson-a'));
+  await page.getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete lesson', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Related data');
   await expect(page.getByRole('heading', { name: 'Understanding recursion' })).toBeVisible();

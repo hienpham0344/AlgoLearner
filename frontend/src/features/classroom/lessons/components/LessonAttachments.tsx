@@ -82,20 +82,51 @@ export function LessonAttachments({ lesson, editable, policy, onChanged, variant
                       {ext ? `${ext} · ` : ''}{formatBytes(file.size)}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="nb-download-btn"
-                    disabled={busy}
-                    aria-label={`Download ${file.name}`}
-                    onClick={() => void download(file.id, file.name)}
-                  >
-                    <Download size={14} aria-hidden="true" />
-                    <span>Download</span>
-                  </button>
+                  <div className="lesson-actions">
+                    <button
+                      type="button"
+                      className="nb-download-btn"
+                      disabled={busy}
+                      aria-label={`Download ${file.name}`}
+                      onClick={() => void download(file.id, file.name)}
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      <span>Download</span>
+                    </button>
+                    {editable && (
+                      <button
+                        type="button"
+                        className="lesson-icon-button danger"
+                        disabled={busy}
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() => void remove(file.id)}
+                      >
+                        <Trash2 size={17} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}
           </ul>
+        )}
+        {editable && (
+          <div className="lesson-upload">
+            <label htmlFor="lesson-file"><Upload size={18} aria-hidden="true" />Attach a document or image</label>
+            <input
+              id="lesson-file"
+              type="file"
+              accept={allowed}
+              disabled={busy || !policy?.uploadsAvailable || !allowed || policy.maxFileSizeBytes <= 0}
+              onChange={event => void upload(event)}
+              aria-describedby="lesson-upload-help"
+            />
+            <p id="lesson-upload-help" className="lesson-muted">
+              {policy?.uploadsAvailable && allowed
+                ? `${allowed} · Up to ${formatBytes(policy.maxFileSizeBytes)}`
+                : 'Uploads are currently unavailable. Your saved content is preserved.'}
+            </p>
+          </div>
         )}
       </section>
     );
