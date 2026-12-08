@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { FilterSelect } from '@/components/ui/FilterSelect';
 import type { PaginatedData } from '@/types/api';
 import { classifyPracticeError, practiceKeys, publicPracticeApi } from '../api/practiceApi';
+import { PublicPracticeOverview } from '../components/PublicPracticeOverview';
 import { ProblemFolio } from '../components/folio/ProblemFolio';
 import { PracticeMarkdown } from '../components/shared/PracticeMarkdown';
 import type {
@@ -136,12 +137,14 @@ async function fetchAllSavedProblems(): Promise<PaginatedData<PublicProblemSumma
 
 interface PublicProblemGalleryProps {
   userId: string;
+  canContribute?: boolean;
   recentDraft?: SavedDraftMetadata | null;
   onSwitchToClassroom?: () => void;
 }
 
 export function PublicProblemGallery({
   userId,
+  canContribute = false,
   recentDraft = null,
   onSwitchToClassroom,
 }: PublicProblemGalleryProps) {
@@ -421,6 +424,7 @@ export function PublicProblemGallery({
           <span aria-current="page">Public catalog</span>
         </nav>
 
+        {canContribute && <Link className="practice-inline-resume" to="/teacher/public-problems">My proposals</Link>}
         {recentDraft && recentDraft.scope === 'public' && (
           <Link
             className="practice-inline-resume"
@@ -459,28 +463,38 @@ export function PublicProblemGallery({
         )}
       </header>
 
+      <section className="public-practice-statistics" aria-label="My public practice statistics">
+        {statsQuery.isPending ? <p role="status" className="public-practice-state">Loading practice statistics…</p> : statsQuery.isError ? (
+          <div role="alert" className="public-practice-state">
+            <p>{classifyPracticeError(statsQuery.error).message}</p>
+            <button type="button" onClick={() => void statsQuery.refetch()}>Retry statistics</button>
+          </div>
+        ) : statsQuery.data ? (
+          <PublicPracticeOverview statistics={statsQuery.data} />
+        ) : null}
+      </section>
+
       <section className="practice-library-section" aria-label="Public problem library">
         {/* Unified Filter & Catalog Controls Toolbar */}
         <div className="practice-unified-controls">
+          <div className="problem-gallery-catalog-tabs problem-gallery-view" role="group" aria-label="Catalog collection">
+            <button
+              type="button"
+              aria-pressed={!savedOnly}
+              onClick={() => update({ tab: null, page: null, selected: null })}
+            >
+              All problems
+            </button>
+            <button
+              type="button"
+              aria-pressed={savedOnly}
+              onClick={() => update({ tab: 'saved', page: null, selected: null })}
+            >
+              Saved{savedIds.size > 0 ? ` (${savedIds.size})` : ''}
+            </button>
+          </div>
           <div className="practice-toolbar problem-gallery-toolbar">
             <div className="practice-toolbar-left problem-gallery-toolbar-left">
-              <div className="problem-gallery-view" role="group" aria-label="Catalog collection">
-                <button
-                  type="button"
-                  aria-pressed={!savedOnly}
-                  onClick={() => update({ tab: null, page: null, selected: null })}
-                >
-                  All problems
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={savedOnly}
-                  onClick={() => update({ tab: 'saved', page: null, selected: null })}
-                >
-                  Saved{savedIds.size > 0 ? ` (${savedIds.size})` : ''}
-                </button>
-              </div>
-
               <label className="practice-search-box">
                 <Search size={15} className="text-slate-500 shrink-0" aria-hidden="true" />
                 <span className="sr-only">Search public problems</span>

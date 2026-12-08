@@ -703,7 +703,7 @@ test('student practice studio, inspector, coding workspace, error states, ledger
   // A public problem returns to the public catalog rather than a classroom.
   await page.goto(`${base}/practice?scope=public`);
   await expect(page.getByRole('heading', { name: 'Public catalog.' })).toBeVisible();
-  await expect(page.getByText(/1 solved/)).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Practice progress' }).getByText('1', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your classrooms' })).toHaveCount(0);
   await page.screenshot({ path: '../docs/feature/practice-public-catalog-after.png' });
   await page.getByRole('link', { name: /Start solving/ }).first().click();

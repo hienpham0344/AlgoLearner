@@ -59,6 +59,8 @@ const PracticeStudioPage = lazy(loadPracticeStudioPage);
 const PracticeWorkspacePage = lazy(() => import('@/features/practice/pages/PracticeWorkspacePage').then(m => ({ default: m.PracticeWorkspacePage })));
 const TeacherProblemContributionsPage = lazy(() => import('@/features/practice/pages/TeacherProblemContributionsPage').then(module => ({ default: module.TeacherProblemContributionsPage })));
 const TeacherProblemEditorPage = lazy(() => import('@/features/practice/pages/TeacherProblemEditorPage').then(module => ({ default: module.TeacherProblemEditorPage })));
+const PublicProblemContributionListPage = lazy(() => import('@/features/practice/pages/PublicProblemContributionPage').then(m => ({ default: m.PublicProblemContributionListPage })));
+const PublicProblemContributionEditorPage = lazy(() => import('@/features/practice/pages/PublicProblemContributionPage').then(m => ({ default: m.PublicProblemContributionEditorPage })));
 const PatternLab = import.meta.env.DEV ? lazy(() => import('@/features/practice/components/generative-patterns/PatternLab').then(m => ({ default: m.PatternLab }))) : null;
 const TeacherQuizzesPage = lazy(loadTeacherQuizzesPage);
 const TeacherQuizCreatePage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizCreatePage').then(module => ({ default: module.TeacherQuizCreatePage })));
@@ -179,6 +181,11 @@ export const App: React.FC = () => {
       <Route path="/teacher/problems" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherProblemContributionsPage /></ProtectedRoute>} />
       <Route path="/teacher/problems/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherProblemEditorPage /></ProtectedRoute>} />
       <Route path="/teacher/problems/:problemId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherProblemEditorPage /></ProtectedRoute>} />
+      <Route path="/teacher/public-problems" element={<ProtectedRoute allowedRoles={['TEACHER']}><PublicProblemContributionListPage /></ProtectedRoute>} />
+      <Route path="/teacher/public-problems/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><PublicProblemContributionEditorPage /></ProtectedRoute>} />
+      <Route path="/teacher/public-problems/:problemId" element={<ProtectedRoute allowedRoles={['TEACHER']}><PublicProblemContributionEditorPage /></ProtectedRoute>} />
+      <Route path="/admin/problems/new" element={<ProtectedRoute allowedRoles={['ADMIN']}><PublicProblemContributionEditorPage admin /></ProtectedRoute>} />
+      <Route path="/admin/problems/:problemId/edit" element={<ProtectedRoute allowedRoles={['ADMIN']}><PublicProblemContributionEditorPage admin /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/practice/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
       <Route path="/teacher/assessments" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherAssignmentsHubPage /></ProtectedRoute>} />
       <Route path="/teacher/assignments" element={<Navigate to={`/teacher/assessments${location.search}`} replace />} />

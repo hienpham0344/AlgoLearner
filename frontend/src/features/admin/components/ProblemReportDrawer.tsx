@@ -379,6 +379,7 @@ export function ProblemReportDrawer({
   return (
     <>
       <AdminSlideDrawer
+        panelClassName="admin-content-reviews-drawer"
         open={open && report !== null}
         onClose={() => {
           if (!lightboxOpen) onClose();
@@ -511,8 +512,8 @@ export function ProblemReportDrawer({
 
             <section
               aria-labelledby={`${baseId}-workflow-heading`}
-              className="admin-card"
-              style={{ display: 'grid', gap: 14, padding: 16 }}
+              className="admin-card admin-review-section admin-review-section--decision"
+              style={{ display: 'grid', gap: 14 }}
             >
               <h3 id={`${baseId}-workflow-heading`} className="admin-mod-drawer-title">
                 Triage Status
