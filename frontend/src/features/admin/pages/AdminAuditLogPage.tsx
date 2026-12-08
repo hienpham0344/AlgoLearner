@@ -43,6 +43,7 @@ import {
 } from '../components/AuditDetailDrawer';
 import { TechnicalLogsPanel } from '../components/TechnicalLogsPanel';
 import '../../classroom/styles/classroom.css';
+import '../styles/admin-trace-explorer.css';
 
 export type AuditWorkspaceTab = 'security' | 'technical';
 
@@ -513,6 +514,39 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
       <div className="admin-page admin-audit-page">
         {isDemoMode && <AdminPrototypeBanner />}
 
+        <AdminPageHeader
+          title={activeTab === 'security' ? 'Security Audit Log' : 'Technical Logs'}
+          subtitle={activeTab === 'security'
+            ? 'Immutable administrative and security trail · Displayed in UTC+7 (Asia/Ho_Chi_Minh)'
+            : 'Operational service diagnostics and runtime alerts · Displayed in UTC+7 (Asia/Ho_Chi_Minh)'}
+          actions={activeTab === 'security' ? (
+            <>
+              {!isDemoMode && (
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary"
+                  disabled={liveAuditQuery.isFetching || hasInvalidDateRange}
+                  onClick={() => { void liveAuditQuery.refetch(); }}
+                >
+                  <RefreshCw size={14} aria-hidden="true" className={liveAuditQuery.isFetching ? 'animate-spin' : undefined} />
+                  Refresh
+                </button>
+              )}
+              <button
+                type="button"
+                className={`admin-btn ${copiedLink ? 'admin-btn-sage' : 'admin-btn-secondary'}`}
+                onClick={handleCopyFilterLink}
+              >
+                {copiedLink ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
+                {copiedLink ? 'Copied Filter Link' : 'Copy Filter Link'}
+              </button>
+              <span className="sr-only" aria-live="polite">
+                {copiedLink ? 'Current audit filter link copied to clipboard.' : ''}
+              </span>
+            </>
+          ) : undefined}
+        />
+
         {/* Editorial Tab Switcher synced with ?tab=security|technical */}
         <div className="admin-audit-tabbar">
           <div
@@ -545,9 +579,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
               {technicalTabLabel}
             </button>
           </div>
-          <span className="admin-audit-reference">
-            SRS 4.16 · FR-AUD-001 &amp; FR-AUD-002
-          </span>
         </div>
 
         {/* TAB 1: SECURITY AUDIT LOG (FR-AUD-001) */}
@@ -558,49 +589,13 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
             aria-labelledby="tab-security-audit"
             className="admin-audit-panel"
           >
-            <AdminPageHeader
-              eyebrow="FR-AUD-001 · IMMUTABLE GOVERNANCE LEDGER"
-              title="Security Audit Log"
-              subtitle="Immutable administrative & security trail · Displayed in UTC+7 (Asia/Ho_Chi_Minh)"
-              actions={
-                <>
-                  {!isDemoMode && (
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-secondary"
-                      disabled={liveAuditQuery.isFetching || hasInvalidDateRange}
-                      onClick={() => {
-                        void liveAuditQuery.refetch();
-                      }}
-                    >
-                      <RefreshCw
-                        size={14}
-                        aria-hidden="true"
-                        className={liveAuditQuery.isFetching ? 'animate-spin' : undefined}
-                      />
-                      Refresh
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={`admin-btn ${copiedLink ? 'admin-btn-sage' : 'admin-btn-secondary'}`}
-                    onClick={handleCopyFilterLink}
-                  >
-                    {copiedLink ? (
-                      <Check size={14} aria-hidden="true" />
-                    ) : (
-                      <Link2 size={14} aria-hidden="true" />
-                    )}
-                    {copiedLink ? 'Copied Filter Link' : 'Copy Filter Link'}
-                  </button>
-                  <span className="sr-only" aria-live="polite">
-                    {copiedLink ? 'Current audit filter link copied to clipboard.' : ''}
-                  </span>
-                </>
-              }
-            />
-
             <div className="admin-card admin-audit-toolbar">
+              <div className="admin-audit-console-heading">
+                <h2>Search events</h2>
+                <span aria-live="polite">{isLiveLoading
+                  ? 'Querying events…'
+                  : `${(isDemoMode ? displayedAuditLogs.length : livePagination.totalElements).toLocaleString('en-US')} matching records`}</span>
+              </div>
               <div className="admin-audit-toolbar-primary">
                 <div className="admin-audit-search">
                   <Search size={14} aria-hidden="true" />
@@ -795,8 +790,9 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
 
             <div className="admin-card admin-audit-ledger">
               <div className="admin-audit-ledger-header">
-                <h2 className="admin-card-title">Audit Event Ledger</h2>
-                <span>Select an event to inspect it or use a correlation trace to filter the ledger.</span>
+                <h2 className="admin-card-title">Event stream</h2>
+                <span>Times: UTC+7 · Select an event to inspect its details</span>
+                <span className="admin-audit-scroll-hint">Scroll the table sideways to see target, actor, outcome and trace.</span>
               </div>
 
               {isLiveLoading ? (

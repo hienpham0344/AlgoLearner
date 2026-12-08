@@ -1,0 +1,163 @@
+/* Trace Explorer: local presentation for the two audit workspaces. */
+.admin-page.admin-audit-page {
+  --trace-canvas: #f4f4f2;
+  --trace-ink: #191a1b;
+  --trace-console: #191a1b;
+  --trace-control: #303132;
+  --trace-line: #d8d8d5;
+  --trace-accent: #d64527;
+  --trace-muted: #666;
+  gap: 0;
+  padding: 28px 32px 40px;
+  background: var(--trace-canvas);
+  color: var(--trace-ink);
+  min-width: 0;
+}
+
+.admin-audit-page .admin-prototype-banner { margin-bottom: 20px; border-radius: 4px; }
+.admin-audit-page .admin-prototype-dot { color: #666; box-shadow: none; }
+.admin-audit-page .admin-page-header { margin-bottom: 22px; }
+.admin-audit-page .admin-page-title { margin-top: 0; color: var(--trace-ink); font-size: clamp(36px, 3.4vw, 44px); font-weight: 780; letter-spacing: -.055em; }
+.admin-audit-page .admin-page-subtitle { color: var(--trace-muted); font-size: 13px; }
+.admin-audit-page .admin-header-actions .admin-btn { min-height: 34px; border-radius: 4px; white-space: nowrap; }
+.admin-audit-page .admin-header-actions .admin-btn-sage { border-color: #315641; background: #315641; }
+
+.admin-audit-page .admin-audit-tabbar { display: block; margin-bottom: 18px; border-bottom: 1px solid var(--trace-line); }
+.admin-audit-page .classroom-tabs { display: flex; width: max-content; max-width: 100%; gap: 24px; padding: 0; border-radius: 0; background: transparent; }
+.admin-audit-page .classroom-tab-btn {
+  position: relative;
+  padding: 0 1px 12px;
+  border-radius: 0;
+  background: transparent;
+  color: #666;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: none;
+  transition: color 180ms ease;
+}
+.admin-audit-page .classroom-tab-btn::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--trace-accent);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 200ms ease;
+}
+.admin-audit-page .classroom-tab-btn:hover { color: var(--trace-ink); }
+.admin-audit-page .classroom-tab-btn[data-active='true'] { background: transparent; color: var(--trace-ink); box-shadow: none; }
+.admin-audit-page .classroom-tab-btn[data-active='true']::after { transform: scaleX(1); }
+.admin-audit-page .classroom-tab-btn:focus-visible { outline: 2px solid var(--trace-ink); outline-offset: 3px; }
+
+.admin-audit-page .admin-audit-panel { gap: 24px; }
+.admin-audit-page .admin-card.admin-audit-toolbar {
+  display: grid;
+  gap: 14px;
+  padding: 20px 22px;
+  border: 1px solid var(--trace-console);
+  border-radius: 5px;
+  background: var(--trace-console);
+  box-shadow: none;
+  color: #eee;
+}
+.admin-audit-console-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; }
+.admin-audit-console-heading h2 { margin: 0; color: #f5f5f3; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.admin-audit-console-heading span { color: #aaa; font: 500 11.5px/1.4 var(--admin-mono); }
+.admin-audit-page .admin-audit-toolbar-primary { display: contents; }
+.admin-audit-page .admin-audit-toolbar-primary > .admin-audit-search { order: 0; }
+.admin-audit-page .admin-audit-facets { order: 1; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.admin-audit-page .admin-audit-toolbar-primary > .admin-btn { order: 2; justify-self: end; }
+.admin-audit-page .admin-audit-toolbar-primary > .admin-audit-result { display: none; }
+.admin-audit-page .admin-audit-filter-chips { order: 3; }
+.admin-audit-page .admin-audit-toolbar > .admin-audit-technical-toolbar { order: 1; }
+.admin-audit-page .admin-audit-toolbar > .admin-audit-search { order: 0; }
+.admin-audit-page .admin-audit-search { width: 100%; flex: auto; }
+.admin-audit-page .admin-audit-search > svg { color: #f0785d; }
+.admin-audit-page .admin-audit-toolbar :is(.admin-input, .form-select-trigger) {
+  min-height: 38px;
+  border: 1px solid #505153;
+  border-radius: 4px;
+  background: var(--trace-control);
+  box-shadow: none;
+  color: #eee;
+  transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.admin-audit-page .admin-audit-search > .admin-input { height: 44px; padding-inline-start: 34px; }
+.admin-audit-page .admin-audit-toolbar .admin-input::placeholder { color: #aaa; opacity: 1; }
+.admin-audit-page .admin-audit-toolbar :is(.admin-input, .form-select-trigger):hover { background: #393a3b; }
+.admin-audit-page .admin-audit-toolbar :is(.admin-input, .form-select-trigger):focus-visible { outline: none; border-color: #bbb; box-shadow: 0 0 0 2px rgb(255 255 255 / 18%); }
+.admin-audit-page .admin-audit-toolbar .admin-input[aria-invalid='true'] { border-color: #f0785d; }
+.admin-audit-page .admin-audit-toolbar .form-select-chevron { color: #bbb; }
+.admin-audit-page .admin-audit-facet .admin-field-label { color: #bbb; font-size: 11px; font-weight: 600; }
+.admin-audit-page .admin-audit-toolbar input[type='date'] { color-scheme: dark; }
+.admin-audit-page .admin-audit-toolbar .admin-btn-secondary,
+.admin-audit-page .admin-audit-toolbar .admin-btn-ghost { border-color: #606163; background: transparent; color: #eee; border-radius: 4px; }
+.admin-audit-page .admin-audit-toolbar .admin-btn-secondary:hover:not(:disabled),
+.admin-audit-page .admin-audit-toolbar .admin-btn-ghost:hover:not(:disabled) { background: #393a3b; }
+.admin-audit-page .admin-audit-toolbar .admin-btn:disabled { opacity: .42; }
+.admin-audit-page .admin-audit-filter-chip .admin-pill { border-color: #727375; background: #303132; color: #eee; }
+.admin-audit-page .admin-audit-filter-chip:has(.admin-pill:has(svg)) .admin-pill { border-left: 2px solid #f0785d; }
+.admin-audit-page .admin-audit-severity .admin-btn { border-radius: 4px; }
+.admin-audit-page .admin-audit-severity .admin-btn[aria-pressed='true'] { border-color: #bbb; background: #e5e5e2; color: #191a1b; }
+.admin-audit-page .admin-audit-severity .admin-btn-danger[aria-pressed='true'] { color: #9d3030; }
+.admin-audit-page .admin-audit-severity .admin-btn-amber[aria-pressed='true'] { color: #805010; }
+.admin-audit-page .admin-audit-technical-toolbar { gap: 10px 16px; }
+.admin-audit-page .admin-audit-technical-filters { flex: 1 1 220px; }
+.admin-audit-page .admin-audit-technical-filters .form-select-trigger { min-width: 164px; }
+
+.admin-audit-page .admin-card.admin-audit-ledger { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.admin-audit-page .admin-audit-ledger-header { margin-bottom: 12px; }
+.admin-audit-page .admin-audit-ledger-header .admin-card-title { color: var(--trace-ink); font-size: 20px; font-weight: 750; letter-spacing: -.035em; }
+.admin-audit-page .admin-audit-ledger-header > span { color: var(--trace-muted); }
+.admin-audit-page .admin-audit-scroll-hint { display: none; }
+.admin-audit-page .admin-table-wrap { border: 1px solid var(--trace-line); border-radius: 0; background: #fff; }
+.admin-audit-page .admin-table thead th { padding-top: 11px; padding-bottom: 11px; border-color: var(--trace-line); background: #e5e5e2; color: #454647; font-size: 11px; }
+.admin-audit-page .admin-table tbody tr { background: #fff; transition: background 160ms ease; }
+.admin-audit-page .admin-table tbody tr:hover,
+.admin-audit-page .admin-audit-table tbody tr:focus-within { background: #f4f4f2; }
+.admin-audit-page .admin-audit-table tbody tr[data-failed='true'] { box-shadow: inset 2px 0 0 var(--admin-crimson); }
+.admin-audit-page .admin-audit-table tbody tr[data-selected='true'] { background: #f0f0ed; box-shadow: inset 2px 0 0 #191a1b; }
+.admin-audit-page .admin-audit-table :is(th, td),
+.admin-audit-page .admin-audit-technical-table :is(th, td) { padding: 11px 12px; border-color: var(--trace-line); }
+.admin-audit-page .admin-audit-action-btn { font-size: 14px; }
+.admin-audit-page .admin-audit-reason { display: block; overflow: visible; -webkit-line-clamp: unset; color: #666; font-size: 12.5px; }
+.admin-audit-page .admin-audit-cat { padding: 0; border: 0; border-radius: 0; background: transparent; color: #666; font-size: 10px; }
+.admin-audit-page .admin-audit-target-id { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.admin-audit-page .admin-audit-actor-heading .admin-pill { padding: 0; border: 0; background: transparent; color: #666; }
+.admin-audit-page .admin-audit-trace-btn { border: 0; border-radius: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.admin-audit-page .admin-audit-trace-btn[data-active='true'] { border: 0; background: transparent; color: #bb452d; }
+.admin-audit-page .admin-audit-runtime-message { min-width: 260px; white-space: normal; }
+
+@media (max-width: 1180px) {
+  .admin-audit-page .admin-audit-facets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .admin-page.admin-audit-page { padding: 20px 16px 32px; }
+  .admin-audit-page .admin-page-header { margin-bottom: 18px; }
+  .admin-audit-page .admin-page-title { font-size: clamp(32px, 8vw, 38px); }
+  .admin-audit-page .classroom-tabs { gap: 16px; }
+  .admin-audit-page .classroom-tab-btn { font-size: 12px; }
+  .admin-audit-page .admin-card.admin-audit-toolbar { padding: 16px; }
+  .admin-audit-page .admin-audit-facets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-audit-page .admin-audit-technical-filters { justify-content: flex-start; }
+  .admin-audit-page .admin-audit-ledger-header { align-items: start; }
+  .admin-audit-page .admin-audit-scroll-hint { display: block; flex-basis: 100%; font-size: 11px; }
+}
+@media (max-width: 420px) {
+  .admin-audit-page .admin-audit-facets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-audit-page .admin-audit-severity { width: 100%; }
+  .admin-audit-page .admin-audit-technical-filters .form-select-trigger { flex: 1; }
+}
+@media (max-width: 350px) {
+  .admin-audit-page .admin-audit-facets { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-audit-page .classroom-tab-btn,
+  .admin-audit-page .classroom-tab-btn::after,
+  .admin-audit-page .admin-audit-toolbar :is(.admin-input, .form-select-trigger),
+  .admin-audit-page .admin-table tbody tr { transition: none; }
+}

@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Code2,
-  Cpu,
   HardDriveUpload,
   Lock,
   RotateCcw,
@@ -33,15 +32,20 @@ import type { SupportedCodeLanguageConfig } from '../types/admin';
 import { useAdminMockStore } from '../store/adminMockStore';
 import { formatBytesToMb, formatUtcToVn } from '../utils/adminFormatters';
 import {
+  BYTES_PER_MB,
+  formatOutputBytes,
+  formatRuntimeVersionLabel,
+  normalizeAllowedKindsKey,
+} from '../utils/systemConfigModel';
+import {
   AdminPageHeader,
   AdminPrototypeBanner,
   AdminStatusPill,
   ReasonConfirmModal,
 } from '../components/AdminEditorialPrimitives';
+import '../styles/admin-runtime-switchboard.css';
 
-const BYTES_PER_MB = 1024 * 1024;
-const MIN_UPLOAD_MB = 1 / BYTES_PER_MB;
-const maxUploadMb = MAX_BACKEND_FILE_POLICY_BYTES / BYTES_PER_MB;
+const MAX_UPLOAD_MB = MAX_BACKEND_FILE_POLICY_BYTES / BYTES_PER_MB;
 
 interface FeedbackNotice {
   tone: 'sage' | 'crimson';
@@ -58,8 +62,7 @@ interface PendingLiveLanguageToggle {
   nextEnabled: boolean;
 }
 
-function bytesToInitialMbString(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '10';
+function formatPolicySizeInput(bytes: number): string {
   return String(bytes / BYTES_PER_MB);
 }
 
@@ -74,12 +77,95 @@ function extractApiError(error: unknown, fallback: string): string {
   return 'Unable to connect to the server.';
 }
 
-function formatOutputBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
-  if (bytes >= 1024) {
-    return `${Math.round(bytes / 1024)} KB`;
-  }
-  return `${bytes} B`;
+interface RuntimeModuleProps {
+  language: CodeLanguageView | SupportedCodeLanguageConfig;
+  warningId: string;
+  isUpdating: boolean;
+  onToggle?: () => void;
+}
+
+function RuntimeModule({ language, warningId, isUpdating, onToggle }: RuntimeModuleProps) {
+  const unavailable = !language.enabled && !language.judgeSupported;
+  const isLive = 'readOnly' in language;
+
+  return (
+    <article
+      className="admin-system-runtime-module"
+      data-enabled={language.enabled}
+      data-supported={language.judgeSupported}
+    >
+      <div className="admin-system-runtime-identity">
+        <span className="admin-system-runtime-version">{formatRuntimeVersionLabel(language)}</span>
+        {onToggle ? (
+          <button
+            type="button"
+            className="admin-system-runtime-switch"
+            aria-label={`${language.enabled ? 'Disable' : 'Enable'} ${language.name}`}
+            aria-pressed={language.enabled}
+            aria-describedby={!language.judgeSupported ? warningId : undefined}
+            disabled={unavailable || isUpdating}
+            onClick={onToggle}
+          >
+            <span aria-hidden="true" />
+          </button>
+        ) : (
+          <span
+            className="admin-system-runtime-switch"
+            data-readonly="true"
+            data-enabled={language.enabled}
+            aria-hidden="true"
+            title="Server-managed by JudgeGateway"
+          >
+            <span />
+          </span>
+        )}
+        <h3>{language.name}</h3>
+      </div>
+
+      <div className="admin-system-runtime-technical">
+        <div className="admin-system-runtime-state">
+          <span className={language.judgeSupported ? 'is-verified' : 'is-unsupported'}>
+            <span aria-hidden="true" />
+            {language.judgeSupported ? 'Judge verified' : 'Unsupported by Judge'}
+          </span>
+          <span>{language.enabled ? 'Enabled' : 'Disabled'}</span>
+        </div>
+        <div className="admin-system-runtime-metrics">
+          <div>
+            <span>Time limit</span>
+            <strong>{language.defaultTimeLimitMs} ms</strong>
+          </div>
+          <div>
+            <span>Memory limit</span>
+            <strong>{language.defaultMemoryLimitMb} MB</strong>
+          </div>
+        </div>
+        <p className="admin-system-runtime-note">{language.notes}</p>
+        <div className="admin-system-runtime-meta">
+          {'updatedAt' in language && language.updatedAt && (
+            <span title={`UTC: ${language.updatedAt}`}>
+              Updated {formatUtcToVn(language.updatedAt)}
+              {language.updatedBy ? ` · ${language.updatedBy}` : ''}
+            </span>
+          )}
+          {isLive && (
+            <>
+              {typeof language.defaultCompileTimeoutSeconds === 'number' && (
+                <span>Compile timeout: {language.defaultCompileTimeoutSeconds}s</span>
+              )}
+              <span>Max output: {formatOutputBytes(language.maxOutputBytes)}</span>
+              <span>Image: {language.runtimeImage ?? 'Not provisioned'}</span>
+              {language.readOnly && (
+                <span>
+                  <Lock size={11} aria-hidden="true" /> Server-managed capability
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </article>
+  );
 }
 
 export function AdminSettingsPage() {
@@ -93,7 +179,6 @@ export function AdminSettingsPage() {
     updateFileUploadPolicy,
   } = useAdminMockStore();
 
-  // Live queries (!isDemoMode)
   const liveCodeLanguagesQuery = useQuery({
     queryKey: adminSettingsKeys.codeLanguages(),
     queryFn: adminSettingsApi.listCodeLanguages,
@@ -109,8 +194,6 @@ export function AdminSettingsPage() {
   });
 
   const [feedback, setFeedback] = useState<FeedbackNotice | null>(null);
-
-  // Section 1: Language toggle confirmation modal state
   const [pendingToggle, setPendingToggle] = useState<PendingLanguageToggle | null>(null);
   const [pendingLiveToggle, setPendingLiveToggle] = useState<PendingLiveLanguageToggle | null>(null);
   const [toggleModalError, setToggleModalError] = useState<string | null>(null);
@@ -140,12 +223,11 @@ export function AdminSettingsPage() {
     },
   });
 
-  // Section 2: File Upload Policy draft form state
   const [maxSizeMbInput, setMaxSizeMbInput] = useState<string>(() =>
-    bytesToInitialMbString(demoFileUploadPolicy.maxBytes),
+    formatPolicySizeInput(demoFileUploadPolicy.maxBytes),
   );
   const [selectedKinds, setSelectedKinds] = useState<BackendFileKind[]>(() => [
-    ...demoFileUploadPolicy.allowedKinds,
+    ...demoFileUploadPolicy.allowedKinds.filter(isBackendFileKind),
   ]);
   const [policyReason, setPolicyReason] = useState<string>('');
   const [sizeError, setSizeError] = useState<string | null>(null);
@@ -176,6 +258,10 @@ export function AdminSettingsPage() {
     setPendingPolicy(null);
     setPolicySaveError(null);
     setPolicyReason('');
+    setPendingToggle(null);
+    setPendingLiveToggle(null);
+    setToggleModalError(null);
+    setFeedback(null);
   }, [isDemoMode]);
 
   // Sync draft state when active source or policy values change (immune to unchanged refetches)
@@ -187,8 +273,8 @@ export function AdminSettingsPage() {
 
   useEffect(() => {
     if (isDemoMode) {
-      setMaxSizeMbInput(bytesToInitialMbString(demoFileUploadPolicy.maxBytes));
-      setSelectedKinds([...demoFileUploadPolicy.allowedKinds]);
+      setMaxSizeMbInput(formatPolicySizeInput(demoFileUploadPolicy.maxBytes));
+      setSelectedKinds(demoFileUploadPolicy.allowedKinds.filter(isBackendFileKind));
       setSizeError(null);
       setKindsError(null);
       setReasonError(null);
@@ -196,7 +282,7 @@ export function AdminSettingsPage() {
     }
 
     if (typeof livePolicyMaxBytes === 'number') {
-      setMaxSizeMbInput(bytesToInitialMbString(livePolicyMaxBytes));
+      setMaxSizeMbInput(formatPolicySizeInput(livePolicyMaxBytes));
       setSelectedKinds(
         livePolicyAllowedKindsKey
           ? livePolicyAllowedKindsKey.split(',').filter(isBackendFileKind)
@@ -216,19 +302,8 @@ export function AdminSettingsPage() {
     livePolicyUpdatedAt,
   ]);
 
-  const parsedMaxMb = Number(maxSizeMbInput);
-  const rawComputedBytes =
-    maxSizeMbInput.trim() !== '' && Number.isFinite(parsedMaxMb)
-      ? Math.round(parsedMaxMb * BYTES_PER_MB)
-      : null;
-
-  const isMaxMbValid =
-    rawComputedBytes !== null &&
-    parsedMaxMb >= MIN_UPLOAD_MB &&
-    parsedMaxMb <= maxUploadMb &&
-    isUploadSizeValid(rawComputedBytes);
-
-  const computedMaxBytes = isMaxMbValid ? rawComputedBytes : null;
+  const draftMaxBytes = Math.round(Number(maxSizeMbInput) * BYTES_PER_MB);
+  const computedMaxBytes = isUploadSizeValid(draftMaxBytes) ? draftMaxBytes : null;
 
   const handleConfirmLanguageToggle = (reason: string) => {
     if (!pendingToggle) return;
@@ -263,13 +338,11 @@ export function AdminSettingsPage() {
 
   const handleResetPolicyForm = () => {
     if (isDemoMode) {
-      setMaxSizeMbInput(bytesToInitialMbString(demoFileUploadPolicy.maxBytes));
-      setSelectedKinds([...demoFileUploadPolicy.allowedKinds]);
+      setMaxSizeMbInput(formatPolicySizeInput(demoFileUploadPolicy.maxBytes));
+      setSelectedKinds(demoFileUploadPolicy.allowedKinds.filter(isBackendFileKind));
     } else if (liveFilePolicyQuery.data) {
-      setMaxSizeMbInput(bytesToInitialMbString(liveFilePolicyQuery.data.maxBytes));
-      setSelectedKinds(
-        liveFilePolicyQuery.data.allowedKinds.filter((kind) => isBackendFileKind(kind)),
-      );
+      setMaxSizeMbInput(formatPolicySizeInput(liveFilePolicyQuery.data.maxBytes));
+      setSelectedKinds([...liveFilePolicyQuery.data.allowedKinds]);
     }
     setPolicyReason('');
     setSizeError(null);
@@ -321,9 +394,16 @@ export function AdminSettingsPage() {
 
   const activePolicySnapshot = isDemoMode ? demoFileUploadPolicy : liveFilePolicyQuery.data;
 
+  const hasUnsavedPolicyChanges = activePolicySnapshot !== undefined &&
+    (computedMaxBytes !== activePolicySnapshot.maxBytes ||
+      normalizeAllowedKindsKey(selectedKinds) !== normalizeAllowedKindsKey(activePolicySnapshot.allowedKinds));
+
   const isLivePolicyFormDisabled =
     !isDemoMode &&
     (liveFilePolicyQuery.isPending || liveFilePolicyQuery.isError || updateLivePolicyMutation.isPending);
+
+  const displayedLanguages = isDemoMode ? demoCodeLanguages : liveLanguages;
+  const unsupportedLanguages = displayedLanguages.filter((language) => !language.judgeSupported);
 
   return (
     <WorkspaceLayout
@@ -336,45 +416,25 @@ export function AdminSettingsPage() {
         </>
       }
     >
-      <div className="admin-page">
+      <div className="admin-page admin-system-config-page">
         {isDemoMode && <AdminPrototypeBanner />}
 
         <AdminPageHeader
-          eyebrow="FR-ADM-007 · PLATFORM GOVERNANCE"
-          title="System Config"
-          subtitle="MVP system configuration · All changes are recorded in Security Audit Log"
-          meta="Displayed in UTC+7 (Asia/Ho_Chi_Minh) · Stored as ISO-8601 UTC"
+          title={
+            <>
+              System Config<span className="admin-system-title-dot">.</span>
+            </>
+          }
+          subtitle="Manage execution runtimes and platform policies."
         />
 
         {feedback && (
           <div
             role={feedback.tone === 'crimson' ? 'alert' : 'status'}
             aria-live="polite"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '10px',
-              padding: '11px 14px',
-              borderRadius: '9px',
-              border:
-                feedback.tone === 'sage'
-                  ? '1px solid #c5d7bd'
-                  : '1px solid #e6bcc3',
-              background:
-                feedback.tone === 'sage'
-                  ? 'var(--admin-sage-surface)'
-                  : 'var(--admin-crimson-surface)',
-              color:
-                feedback.tone === 'sage'
-                  ? 'var(--admin-sage)'
-                  : 'var(--admin-crimson)',
-              fontSize: '12.5px',
-              fontWeight: 600,
-            }}
+            className={`admin-system-feedback is-${feedback.tone}`}
           >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <span className="admin-system-feedback-text">
               {feedback.tone === 'sage' ? (
                 <CheckCircle2 size={15} aria-hidden="true" />
               ) : (
@@ -383,33 +443,20 @@ export function AdminSettingsPage() {
               {feedback.message}
             </span>
             {feedback.tone === 'sage' && (
-              <Link
-                to="/admin/security-audit?category=CONFIG"
-                style={{
-                  color: 'inherit',
-                  fontFamily: 'var(--admin-mono)',
-                  fontSize: '11px',
-                  textDecoration: 'underline',
-                  textUnderlineOffset: '3px',
-                }}
-              >
+              <Link to="/admin/security-audit?category=CONFIG" className="admin-system-feedback-link">
                 Inspect Audit Entry →
               </Link>
             )}
           </div>
         )}
 
-        {/* SECTION 1: SUPPORTED CODE LANGUAGES (FR-ADM-007) */}
-        <section className="admin-card" aria-labelledby="supported-languages-heading">
+        <section className="admin-card admin-system-switchboard" aria-labelledby="supported-languages-heading">
           <div className="admin-card-header">
             <div>
-              <p className="admin-eyebrow" style={{ marginBottom: '4px' }}>
-                FR-ADM-007 · CODE JUDGE RUNTIMES
-              </p>
               <h2 id="supported-languages-heading" className="admin-card-title">
                 Supported Code Languages
               </h2>
-              <p className="admin-page-subtitle" style={{ marginTop: '4px' }}>
+              <p className="admin-page-subtitle">
                 {isDemoMode
                   ? 'Toggle execution runtimes available for classroom assignments and public coding practice.'
                   : 'Execution runtimes reported by the active JudgeGateway sandbox service.'}
@@ -423,376 +470,95 @@ export function AdminSettingsPage() {
             </AdminStatusPill>
           </div>
 
-          {!isDemoMode ? (
-            liveCodeLanguagesQuery.isPending ? (
-              <div className="admin-empty-state" role="status">
-                <h3>Loading Judge runtimes…</h3>
-                <p>Querying configured execution languages from the backend service.</p>
-              </div>
-            ) : liveCodeLanguagesQuery.isError ? (
-              <div className="admin-empty-state" role="alert">
-                <h3>Unable to load supported code languages</h3>
-                <p>
-                  {extractApiError(
-                    liveCodeLanguagesQuery.error,
-                    'Could not fetch code language capabilities from the backend.',
-                  )}
-                </p>
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-secondary"
-                  onClick={() => void liveCodeLanguagesQuery.refetch()}
-                >
-                  Retry
-                </button>
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gap: '12px' }}>
-                {liveLanguages.map((language) => {
-                  const ruleNoteId = `live-judge-rule-${language.id}`;
-
-                  return (
-                    <article
-                      key={language.id}
-                      style={{
-                        border: '1px solid var(--dash-line)',
-                        borderRadius: '9px',
-                        padding: '15px 16px',
-                        background: language.judgeSupported
-                          ? 'var(--admin-surface)'
-                          : 'var(--admin-paper)',
-                        display: 'grid',
-                        gap: '10px',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          justifyContent: 'space-between',
-                          flexWrap: 'wrap',
-                          gap: '12px',
-                        }}
-                      >
-                        <div style={{ display: 'grid', gap: '6px', minWidth: 0, flex: '1 1 320px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                            <h3
-                              style={{
-                                margin: 0,
-                                fontSize: '15px',
-                                fontWeight: 720,
-                                letterSpacing: '-0.02em',
-                                color: 'var(--dash-ink)',
-                              }}
-                            >
-                              {language.name}
-                            </h3>
-                            <span
-                              style={{
-                                fontFamily: 'var(--admin-mono)',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                color: 'var(--admin-secondary-ink)',
-                                padding: '1px 7px',
-                                borderRadius: '6px',
-                                border: '1px solid var(--dash-line)',
-                                background: 'var(--admin-paper)',
-                              }}
-                            >
-                              {language.id} · {language.version}
-                            </span>
-                            {language.judgeSupported ? (
-                              <AdminStatusPill tone="sage" dot>
-                                Judge Verified
-                              </AdminStatusPill>
-                            ) : (
-                              <AdminStatusPill tone="amber" dot>
-                                Unsupported by Judge
-                              </AdminStatusPill>
-                            )}
-                            <AdminStatusPill
-                              tone={language.enabled ? 'sage' : 'neutral'}
-                              mono
-                            >
-                              {language.enabled ? 'ENABLED' : 'DISABLED'}
-                            </AdminStatusPill>
-                          </div>
-
-                          <p
-                            style={{
-                              margin: 0,
-                              fontSize: '12.5px',
-                              color: 'var(--admin-secondary-ink)',
-                              lineHeight: 1.5,
-                            }}
-                          >
-                            {language.notes}
-                          </p>
-
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: '8px 18px',
-                              fontFamily: 'var(--admin-mono)',
-                              fontSize: '11px',
-                              color: 'var(--admin-secondary-ink)',
-                            }}
-                          >
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                              <Cpu size={12} aria-hidden="true" />
-                              Time limit: {language.defaultTimeLimitMs} ms
-                            </span>
-                            <span>Memory limit: {language.defaultMemoryLimitMb} MB</span>
-                            <span>Compile timeout: {language.defaultCompileTimeoutSeconds}s</span>
-                            <span>Max output: {formatOutputBytes(language.maxOutputBytes)}</span>
-                            <span>
-                              Image: {language.runtimeImage ?? 'Not provisioned'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                          {language.readOnly ? (
-                            <AdminStatusPill tone="ink" mono>
-                              <Lock size={11} aria-hidden="true" />
-                              Server-managed capability
-                            </AdminStatusPill>
-                          ) : language.judgeSupported ? (
-                            <button
-                              type="button"
-                              aria-label={`${language.enabled ? 'Disable' : 'Enable'} ${language.name}`}
-                              className={`admin-btn ${
-                                language.enabled ? 'admin-btn-secondary' : 'admin-btn-sage'
-                              }`}
-                              disabled={updateLiveLanguageMutation.isPending}
-                              onClick={() => {
-                                setToggleModalError(null);
-                                setFeedback(null);
-                                setPendingLiveToggle({
-                                  language,
-                                  nextEnabled: !language.enabled,
-                                });
-                              }}
-                            >
-                              {language.enabled ? 'Disable' : 'Enable'}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      {!language.judgeSupported && (
-                        <p
-                          id={ruleNoteId}
-                          style={{
-                            margin: 0,
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            padding: '8px 11px',
-                            borderRadius: '7px',
-                            border: '1px solid #ead4a3',
-                            background: 'var(--admin-amber-surface)',
-                            color: 'var(--admin-amber)',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          <AlertCircle size={14} aria-hidden="true" style={{ flex: 'none' }} />
-                          Cannot enable a language that Code Judge Service cannot currently execute.
-                        </p>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            )
+          {!isDemoMode && liveCodeLanguagesQuery.isPending ? (
+            <div className="admin-empty-state" role="status">
+              <h3>Loading Judge runtimes…</h3>
+              <p>Querying configured execution languages from the backend service.</p>
+            </div>
+          ) : !isDemoMode && liveCodeLanguagesQuery.isError ? (
+            <div className="admin-empty-state" role="alert">
+              <h3>Unable to load supported code languages</h3>
+              <p>
+                {extractApiError(
+                  liveCodeLanguagesQuery.error,
+                  'Could not fetch code language capabilities from the backend.',
+                )}
+              </p>
+              <button
+                type="button"
+                className="admin-btn admin-btn-secondary"
+                onClick={() => void liveCodeLanguagesQuery.refetch()}
+              >
+                Retry
+              </button>
+            </div>
           ) : (
-            <div style={{ display: 'grid', gap: '12px' }}>
-              {demoCodeLanguages.map((language) => {
-                const cannotEnable = !language.enabled && !language.judgeSupported;
-                const ruleNoteId = `judge-rule-${language.id}`;
-
-                return (
-                  <article
+            <>
+              <div className="admin-system-runtime-list">
+                {displayedLanguages.map((language) => (
+                  <RuntimeModule
                     key={language.id}
-                    style={{
-                      border: '1px solid var(--dash-line)',
-                      borderRadius: '9px',
-                      padding: '15px 16px',
-                      background: language.judgeSupported
-                        ? 'var(--admin-surface)'
-                        : 'var(--admin-paper)',
-                      display: 'grid',
-                      gap: '10px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        justifyContent: 'space-between',
-                        flexWrap: 'wrap',
-                        gap: '12px',
-                      }}
-                    >
-                      <div style={{ display: 'grid', gap: '6px', minWidth: 0, flex: '1 1 320px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                          <h3
-                            style={{
-                              margin: 0,
-                              fontSize: '15px',
-                              fontWeight: 720,
-                              letterSpacing: '-0.02em',
-                              color: 'var(--dash-ink)',
-                            }}
-                          >
-                            {language.name}
-                          </h3>
-                          <span
-                            style={{
-                              fontFamily: 'var(--admin-mono)',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              color: 'var(--admin-secondary-ink)',
-                              padding: '1px 7px',
-                              borderRadius: '6px',
-                              border: '1px solid var(--dash-line)',
-                              background: 'var(--admin-paper)',
-                            }}
-                          >
-                            Runtime {language.version}
-                          </span>
-                          {language.judgeSupported ? (
-                            <AdminStatusPill tone="sage" dot>
-                              Judge Verified
-                            </AdminStatusPill>
-                          ) : (
-                            <AdminStatusPill tone="amber" dot>
-                              Unsupported by Judge
-                            </AdminStatusPill>
-                          )}
-                          <AdminStatusPill
-                            tone={language.enabled ? 'sage' : 'neutral'}
-                            mono
-                          >
-                            {language.enabled ? 'ENABLED' : 'DISABLED'}
-                          </AdminStatusPill>
-                        </div>
-
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: '12.5px',
-                            color: 'var(--admin-secondary-ink)',
-                            lineHeight: 1.5,
-                          }}
-                        >
-                          {language.notes}
-                        </p>
-
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: '8px 18px',
-                            fontFamily: 'var(--admin-mono)',
-                            fontSize: '11px',
-                            color: 'var(--admin-secondary-ink)',
-                          }}
-                        >
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                            <Cpu size={12} aria-hidden="true" />
-                            Time limit: {language.defaultTimeLimitMs} ms
-                          </span>
-                          <span>Memory limit: {language.defaultMemoryLimitMb} MB</span>
-                          <span title={`UTC: ${language.updatedAt}`}>
-                            Updated {formatUtcToVn(language.updatedAt)} · {language.updatedBy}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                        <button
-                          type="button"
-                          className={`admin-btn ${
-                            language.enabled ? 'admin-btn-secondary' : 'admin-btn-sage'
-                          }`}
-                          disabled={cannotEnable}
-                          aria-describedby={cannotEnable ? ruleNoteId : undefined}
-                          onClick={() => {
-                            if (cannotEnable) return;
+                    language={language}
+                    warningId={`${isDemoMode ? 'judge-rule' : 'live-judge-rule'}-${language.id}`}
+                    isUpdating={updateLiveLanguageMutation.isPending}
+                    onToggle={
+                      'readOnly' in language && (language.readOnly || !language.judgeSupported)
+                        ? undefined
+                        : () => {
                             setToggleModalError(null);
                             setFeedback(null);
-                            setPendingToggle({
-                              language,
-                              nextEnabled: !language.enabled,
-                            });
-                          }}
-                        >
-                          {language.enabled ? 'Disable' : 'Enable'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {!language.judgeSupported && (
-                      <p
-                        id={ruleNoteId}
-                        style={{
-                          margin: 0,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '8px 11px',
-                          borderRadius: '7px',
-                          border: '1px solid #ead4a3',
-                          background: 'var(--admin-amber-surface)',
-                          color: 'var(--admin-amber)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <AlertCircle size={14} aria-hidden="true" style={{ flex: 'none' }} />
-                        Cannot enable a language that Code Judge Service cannot currently execute.
-                      </p>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+                            if ('readOnly' in language) {
+                              setPendingLiveToggle({ language, nextEnabled: !language.enabled });
+                            } else {
+                              setPendingToggle({ language, nextEnabled: !language.enabled });
+                            }
+                          }
+                    }
+                  />
+                ))}
+              </div>
+              {unsupportedLanguages.length > 0 && (
+                <div className="admin-system-runtime-warnings">
+                  {unsupportedLanguages.map((language) => (
+                    <p
+                      key={language.id}
+                      id={`${isDemoMode ? 'judge-rule' : 'live-judge-rule'}-${language.id}`}
+                      className="admin-system-runtime-warning"
+                    >
+                      <AlertCircle size={13} aria-hidden="true" />
+                      {language.name} cannot be enabled because Code Judge Service cannot currently execute it.
+                    </p>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </section>
 
-        {/* SECTION 2: FILE UPLOAD POLICY (FR-ADM-007) */}
-        <section
-          aria-labelledby="file-upload-policy-heading"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '16px',
-            alignItems: 'start',
-          }}
-        >
-          {/* Left Column: Policy Editor Card */}
-          <div className="admin-card" style={{ flex: '1.35 1 420px', minWidth: 0 }}>
+        <section aria-labelledby="file-upload-policy-heading" className="admin-system-policy-grid">
+          <div className="admin-card admin-system-policy-editor">
             <div className="admin-card-header">
               <div>
-                <p className="admin-eyebrow" style={{ marginBottom: '4px' }}>
-                  FR-ADM-007 · ATTACHMENT LIMITS
-                </p>
                 <h2 id="file-upload-policy-heading" className="admin-card-title">
                   File Upload Policy
                 </h2>
-                <p className="admin-page-subtitle" style={{ marginTop: '4px' }}>
+                <p className="admin-page-subtitle">
                   Applies to lesson materials, assignment submissions, and editorial assets.
                   Maximum 20 MB (20,971,520 bytes).
                 </p>
               </div>
-              <HardDriveUpload
-                size={18}
-                aria-hidden="true"
-                style={{ color: 'var(--admin-sage)', flex: 'none' }}
-              />
+              <div className="admin-system-policy-header-right">
+                {hasUnsavedPolicyChanges && (
+                  <span className="admin-system-pending-badge" role="status">
+                    Unsaved changes
+                  </span>
+                )}
+                <HardDriveUpload
+                  size={18}
+                  aria-hidden="true"
+                  className="admin-system-policy-header-icon"
+                />
+              </div>
             </div>
 
             {!isDemoMode && liveFilePolicyQuery.isPending ? (
@@ -819,22 +585,20 @@ export function AdminSettingsPage() {
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleSavePolicy} noValidate style={{ display: 'grid', gap: '18px' }}>
-                {/* Maximum File Size (MB) */}
-                <div style={{ display: 'grid', gap: '6px' }}>
+              <form onSubmit={handleSavePolicy} noValidate className="admin-system-policy-form">
+                <div className="admin-system-policy-field">
                   <label htmlFor="upload-max-size-mb" className="admin-field-label">
                     Maximum File Size (MB)
                   </label>
-                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                  <div className="admin-system-policy-size-row">
                     <input
                       id="upload-max-size-mb"
                       type="number"
-                      min={MIN_UPLOAD_MB}
-                      max={maxUploadMb}
+                      min={1 / BYTES_PER_MB}
+                      max={MAX_UPLOAD_MB}
                       step="any"
                       disabled={isLivePolicyFormDisabled}
-                      className="admin-input"
-                      style={{ width: '140px', fontFamily: 'var(--admin-mono)' }}
+                      className="admin-input admin-system-size-input"
                       value={maxSizeMbInput}
                       onChange={(event) => {
                         setMaxSizeMbInput(event.target.value);
@@ -847,14 +611,7 @@ export function AdminSettingsPage() {
                           : 'upload-max-size-bytes'
                       }
                     />
-                    <span
-                      id="upload-max-size-bytes"
-                      style={{
-                        fontFamily: 'var(--admin-mono)',
-                        fontSize: '11.5px',
-                        color: 'var(--admin-secondary-ink)',
-                      }}
-                    >
+                    <span id="upload-max-size-bytes" className="admin-system-policy-bytes">
                       {computedMaxBytes !== null
                         ? `API value: ${computedMaxBytes.toLocaleString('en-US')} bytes`
                         : 'Allowed range: 1 byte to 20 MB'}
@@ -867,15 +624,14 @@ export function AdminSettingsPage() {
                   )}
                 </div>
 
-                {/* Allowed File Kinds multi-select toggle chips */}
-                <fieldset style={{ border: 'none', margin: 0, padding: 0, display: 'grid', gap: '8px' }}>
-                  <legend className="admin-field-label" style={{ padding: 0 }}>
+                <fieldset className="admin-system-policy-fieldset">
+                  <legend className="admin-field-label">
                     Allowed File Kinds ({selectedKinds.length} selected)
                   </legend>
                   <div
                     role="group"
                     aria-label="Allowed file kinds"
-                    style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}
+                    className="admin-system-policy-kinds"
                   >
                     {BACKEND_FILE_KINDS.map((kind) => {
                       const selected = selectedKinds.includes(kind);
@@ -887,29 +643,7 @@ export function AdminSettingsPage() {
                           aria-label={kind}
                           aria-pressed={selected}
                           onClick={() => handleToggleFileKind(kind)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            minHeight: '32px',
-                            padding: '5px 11px',
-                            borderRadius: '999px',
-                            border: selected
-                              ? '1px solid var(--admin-sage)'
-                              : '1px solid var(--dash-line)',
-                            background: selected
-                              ? 'var(--admin-sage-surface)'
-                              : 'var(--admin-surface)',
-                            color: selected
-                              ? 'var(--admin-sage)'
-                              : 'var(--admin-secondary-ink)',
-                            fontFamily: 'var(--admin-mono)',
-                            fontSize: '11.5px',
-                            fontWeight: 650,
-                            cursor: isLivePolicyFormDisabled ? 'not-allowed' : 'pointer',
-                            opacity: isLivePolicyFormDisabled ? 0.6 : 1,
-                            transition: 'all 140ms ease',
-                          }}
+                          className="admin-system-file-kind"
                         >
                           {selected && <Check size={12} aria-hidden="true" />}
                           {kind}
@@ -928,18 +662,17 @@ export function AdminSettingsPage() {
                   <strong>Allowed MIME types</strong>
                   <p className="break-all text-sm text-slate-700">{uploadPolicyMimeTypes(selectedKinds).join(', ') || 'Select a file kind to preview its MIME types.'}</p>
                 </div>
-                {/* Mandatory Change Reason */}
-                <div style={{ display: 'grid', gap: '6px' }}>
+                <div className="admin-system-policy-field">
                   <label htmlFor="upload-policy-reason" className="admin-field-label">
                     Audit Reason (at least 6 characters){' '}
-                    <span style={{ color: 'var(--admin-crimson)' }} aria-hidden="true">
+                    <span className="admin-system-required-mark" aria-hidden="true">
                       *
                     </span>
                   </label>
                   <textarea
                     id="upload-policy-reason"
                     className="admin-input admin-reason-input"
-                    rows={3}
+                    rows={4}
                     maxLength={MAX_POLICY_REASON_LENGTH}
                     disabled={isLivePolicyFormDisabled}
                     placeholder="Describe why this upload limit or file type allowlist is being updated..."
@@ -959,83 +692,70 @@ export function AdminSettingsPage() {
                   )}
                 </div>
 
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                    paddingTop: '12px',
-                    borderTop: '1px solid var(--dash-line)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-secondary"
-                    disabled={isLivePolicyFormDisabled}
-                    onClick={handleResetPolicyForm}
-                    aria-label="Reset upload policy form"
-                  >
-                    <RotateCcw size={14} aria-hidden="true" />
-                    Reset
-                  </button>
-                  <button
-                    type="submit"
-                    className="admin-btn admin-btn-sage"
-                    aria-label="Save policy changes"
-                    disabled={isLivePolicyFormDisabled}
-                  >
-                    <ShieldCheck size={14} aria-hidden="true" />
-                    {!isDemoMode && updateLivePolicyMutation.isPending
-                      ? 'Saving Policy…'
-                      : 'Save Policy Changes'}
-                  </button>
+                <div className="admin-system-policy-actions">
+                  <p className="admin-system-audit-note">
+                    All changes are recorded in Security Audit Log.
+                  </p>
+                  <div className="admin-system-policy-buttons">
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-secondary"
+                      disabled={isLivePolicyFormDisabled}
+                      onClick={handleResetPolicyForm}
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      Reset
+                    </button>
+                    <button
+                      type="submit"
+                      className="admin-btn admin-btn-primary"
+                      disabled={isLivePolicyFormDisabled}
+                    >
+                      <ShieldCheck size={14} aria-hidden="true" />
+                      {!isDemoMode && updateLivePolicyMutation.isPending
+                        ? 'Saving Policy…'
+                        : 'Save Policy Changes'}
+                    </button>
+                  </div>
                 </div>
               </form>
             )}
           </div>
 
-          {/* Right Column: Active Policy Snapshot */}
           <aside
-            className="admin-card"
+            className="admin-card admin-system-policy-snapshot"
             aria-labelledby="active-policy-snapshot-heading"
-            style={{ flex: '0.95 1 280px', minWidth: 0, display: 'grid', gap: '14px' }}
           >
-            <div className="admin-card-header" style={{ marginBottom: 0, alignItems: 'center' }}>
-              <h3 id="active-policy-snapshot-heading" className="admin-card-title" style={{ fontSize: '15.5px' }}>
+            <div className="admin-card-header">
+              <h3 id="active-policy-snapshot-heading" className="admin-card-title">
                 Active Policy Snapshot
               </h3>
-              <AdminStatusPill tone="sage" dot mono>
+              <AdminStatusPill tone="neutral" mono>
                 {isDemoMode ? 'DEMO' : 'LIVE'}
               </AdminStatusPill>
             </div>
 
             {activePolicySnapshot ? (
-              <dl style={{ margin: 0, display: 'grid', gap: '2px' }}>
+              <dl
+                key={`${activePolicySnapshot.maxBytes}-${activePolicySnapshot.allowedKinds.join(',')}-${activePolicySnapshot.updatedAt ?? ''}`}
+                className="admin-system-snapshot-list"
+              >
                 <div className="admin-detail-item">
-                  <dt>Maximum File Size</dt>
+                  <dt className="sr-only">Maximum File Size</dt>
                   <dd>
-                    <span>{formatBytesToMb(activePolicySnapshot.maxBytes)}</span>
-                    <div
-                      style={{
-                        marginTop: '2px',
-                        fontFamily: 'var(--admin-mono)',
-                        fontSize: '11px',
-                        fontWeight: 500,
-                        color: 'var(--admin-secondary-ink)',
-                      }}
-                    >
+                    <strong>{formatBytesToMb(activePolicySnapshot.maxBytes)}</strong>
+                    <span className="admin-system-snapshot-metric-label">Maximum file size</span>
+                    <span className="admin-system-snapshot-bytes">
                       {activePolicySnapshot.maxBytes.toLocaleString('en-US')} bytes
-                    </div>
+                    </span>
                   </dd>
                 </div>
 
                 <div className="admin-detail-item">
                   <dt>Allowed Kinds</dt>
-                  <dd style={{ display: 'grid', gap: '8px' }}>
+                  <dd className="admin-system-snapshot-kinds-cell">
                     <span>{activePolicySnapshot.allowedKinds.length} active file kinds</span>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                    <div className="admin-system-snapshot-kinds">
                       {activePolicySnapshot.allowedKinds.map((kind) => (
                         <AdminStatusPill key={kind} tone="neutral" mono>
                           {kind}
@@ -1061,10 +781,10 @@ export function AdminSettingsPage() {
                   </dd>
                 </div>
 
-                <div className="admin-detail-item" style={{ borderBottom: 'none' }}>
+                <div className="admin-detail-item admin-system-snapshot-last-item">
                   <dt>Updated By</dt>
-                  <dd style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>
-                    {activePolicySnapshot.updatedBy || 'System default'}
+                  <dd className="admin-system-snapshot-source">
+                    {activePolicySnapshot.updatedBy ?? 'System default'}
                   </dd>
                 </div>
                 {activePolicySnapshot.reason && <div className="admin-detail-item">
@@ -1072,25 +792,17 @@ export function AdminSettingsPage() {
                 </div>}
               </dl>
             ) : (
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-secondary-ink)' }}>
+              <p className="admin-system-snapshot-fallback">
                 {liveFilePolicyQuery.isPending
                   ? 'Loading active policy snapshot…'
                   : 'Policy snapshot unavailable while backend request failed.'}
               </p>
             )}
 
-            <div style={{ paddingTop: '12px', borderTop: '1px solid var(--dash-line)' }}>
+            <div className="admin-system-snapshot-footer">
               <Link
                 to="/admin/security-audit?category=CONFIG"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontSize: '12.5px',
-                  fontWeight: 650,
-                  color: 'var(--admin-sage)',
-                  textDecoration: 'none',
-                }}
+                className="admin-system-snapshot-link"
               >
                 View policy history in Audit Log →
               </Link>
@@ -1133,7 +845,7 @@ export function AdminSettingsPage() {
             description={
               pendingToggle
                 ? pendingToggle.nextEnabled
-                  ? `Allow students and teachers to submit ${pendingToggle.language.name} code to the Judge Service. This change is logged immutably.`
+                  ? `Allow students and teachers to submit ${pendingToggle.language.name} code to the Judge Service.`
                   : `Prevent new ${pendingToggle.language.name} submissions across classrooms and practice. Existing historical submissions remain readable.`
                 : undefined
             }
@@ -1144,7 +856,9 @@ export function AdminSettingsPage() {
                 : 'Confirm'
             }
             errorMessage={toggleModalError}
-          />
+          >
+            <p className="admin-system-modal-audit-note">All changes are recorded in Security Audit Log.</p>
+          </ReasonConfirmModal>
         ) : (
           <ReasonConfirmModal
             open={Boolean(pendingLiveToggle)}

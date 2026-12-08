@@ -43,6 +43,13 @@ export interface CourseReviewDrawerProps {
 }
 
 type PillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
+type CourseReviewChoice = 'approve-publish' | 'approve-draft' | 'request-changes' | 'reject';
+const reviewChoices: ReadonlyArray<{ id: CourseReviewChoice; label: string; confirmLabel: string; decision: ReviewDecision; publish: boolean }> = [
+  { id: 'approve-publish', label: 'Approve & Publish', confirmLabel: 'Approve & publish', decision: 'APPROVED', publish: true },
+  { id: 'approve-draft', label: 'Approve (Keep Draft)', confirmLabel: 'Approve revision', decision: 'APPROVED', publish: false },
+  { id: 'request-changes', label: 'Request Changes', confirmLabel: 'Request changes', decision: 'CHANGES_REQUESTED', publish: false },
+  { id: 'reject', label: 'Reject', confirmLabel: 'Reject revision', decision: 'REJECTED', publish: false },
+];
 
 function getReviewTone(status: BackendCourseReviewStatus): PillTone {
   switch (status) {
@@ -119,6 +126,7 @@ export function CourseReviewDrawer({
   const baseId = useId();
 
   const [reviewReason, setReviewReason] = useState('');
+  const [selectedReviewChoice, setSelectedReviewChoice] = useState<CourseReviewChoice | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewFeedback, setReviewFeedback] = useState<string | null>(null);
 
@@ -191,6 +199,7 @@ export function CourseReviewDrawer({
 
   useEffect(() => {
     setReviewReason('');
+    setSelectedReviewChoice(null);
     setReviewError(null);
     setReviewFeedback(null);
     setPubReason('');
@@ -212,6 +221,7 @@ export function CourseReviewDrawer({
       void queryClient.invalidateQueries({ queryKey: adminModerationKeys.all });
       setReviewError(null);
       setReviewReason('');
+      setSelectedReviewChoice(null);
       const actionLabel =
         variables.decision === 'APPROVED'
           ? variables.publish
@@ -282,9 +292,15 @@ export function CourseReviewDrawer({
 
   const isLiveMutating =
     reviewMutation.isPending || publicationMutation.isPending || deleteMutation.isPending;
+  const selectedReviewOption = reviewChoices.find(option => option.id === selectedReviewChoice) ?? null;
+  const trimmedReviewReason = reviewReason.trim();
+  const reviewReasonRequired = isDemoMode || selectedReviewOption?.decision !== 'APPROVED';
+  const canConfirmReview = Boolean(selectedReviewOption) && !isLiveMutating &&
+    (!reviewReasonRequired || trimmedReviewReason.length > 0) &&
+    (isDemoMode || trimmedReviewReason.length <= 1000);
 
   function handleReviewDecision(decision: ReviewDecision, publish: boolean) {
-    if (!course) return;
+    if (!course || isLiveMutating) return;
     setReviewFeedback(null);
     const trimmed = reviewReason.trim();
 
@@ -330,6 +346,7 @@ export function CourseReviewDrawer({
 
     setReviewError(null);
     setReviewReason('');
+    setSelectedReviewChoice(null);
     const actionLabel =
       decision === 'APPROVED'
         ? publish
@@ -446,44 +463,55 @@ export function CourseReviewDrawer({
 
   return (
     <AdminSlideDrawer
-      panelClassName="admin-content-reviews-drawer"
+      panelClassName="admin-content-reviews-drawer admin-course-review-drawer"
+      backdropClassName="admin-course-review-backdrop"
       open={open && course !== null}
       onClose={onClose}
-      width="lg"
-      eyebrow="Course Review"
+      width="xl"
       title={displayTitle}
-      subtitle={
-        course && (
-          <span className="admin-mod-drawer-meta">
-            {[
-              displayAuthor && (isDemoMode ? `@${displayAuthor}` : displayAuthor),
-              (isDemoMode || openContribution) && `Rev #${displayRevisionNumber}`,
-              `${displayLessonCount} lessons`,
-              !isDemoMode && `${displayQuizCount} quizzes`,
-              `${displayLinkedProblemCount} linked problems`,
-              isReviewLoading ? 'Loading enrollment…' : `${displayEnrollmentCount.toLocaleString('en-US')} enrolled`,
-            ].filter(Boolean).join(' · ')}
-            {' · '}
-            <time dateTime={displayUpdatedAt || undefined} title="UTC+7 (Asia/Ho_Chi_Minh)">
-              Updated {formatUtcToVn(displayUpdatedAt)}
-            </time>
+      headerContent={course && (
+        <div className="admin-course-review-identity">
+          <div className="admin-course-review-topline">
+            <span className="admin-course-review-label">Course review</span>
+            <span className="admin-course-review-statuses">
+              <span>Review <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>{getReviewLabel(displayReviewStatus)}</AdminStatusPill></span>
+              <span>Publication <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>{getPublicationLabel(displayPubStatus)}</AdminStatusPill></span>
+            </span>
+          </div>
+          <p className="admin-course-review-title">{displayTitle}</p>
+          <div className="admin-course-review-byline">
+            <span>{displayAuthor && (isDemoMode ? `@${displayAuthor}` : displayAuthor)}</span>
+            <time dateTime={displayUpdatedAt || undefined} title="UTC+7 (Asia/Ho_Chi_Minh)">Updated {formatUtcToVn(displayUpdatedAt)}</time>
+          </div>
+          <dl className="admin-course-review-metrics">
+            <div><dt>Revision</dt><dd>#{displayRevisionNumber}</dd></div>
+            <div><dt>Lessons</dt><dd>{displayLessonCount}</dd></div>
+            <div><dt>Linked problems</dt><dd>{displayLinkedProblemCount}</dd></div>
+            <div><dt>Enrolled</dt><dd>{isReviewLoading ? '…' : displayEnrollmentCount.toLocaleString('en-US')}</dd></div>
+            {!isDemoMode && <div><dt>Quizzes</dt><dd>{displayQuizCount}</dd></div>}
+          </dl>
+        </div>
+      )}
+      footer={isPendingReview && !isReviewLoading ? (
+        <>
+          <span className="admin-course-review-footer-summary" aria-live="polite">
+            {selectedReviewOption
+              ? selectedReviewOption.id === 'approve-draft' && displayPubStatus === 'PUBLISHED'
+                ? 'Approve (Keep Published)'
+                : selectedReviewOption.label
+              : 'Select a review outcome'}
           </span>
-        )
-      }
-      headerBadge={
-        course && (
-          <span className="admin-mod-drawer-statuses">
-            <AdminStatusPill tone={getReviewTone(displayReviewStatus)} dot>
-              {getReviewLabel(displayReviewStatus)}
-            </AdminStatusPill>
-            {(displayReviewStatus !== 'DRAFT' || displayPubStatus !== 'DRAFT') && (
-              <AdminStatusPill tone={getPublicationTone(displayPubStatus)} dot>
-                {getPublicationLabel(displayPubStatus)}
-              </AdminStatusPill>
-            )}
-          </span>
-        )
-      }
+          <button type="button" className="admin-btn admin-btn-secondary" onClick={onClose} disabled={isLiveMutating}>Cancel</button>
+          <button
+            type="button"
+            className={`admin-btn admin-course-review-confirm${selectedReviewOption?.decision === 'REJECTED' ? ' admin-course-review-confirm--danger' : ''}`}
+            disabled={!canConfirmReview}
+            onClick={() => { if (selectedReviewOption) handleReviewDecision(selectedReviewOption.decision, selectedReviewOption.publish); }}
+          >
+            {reviewMutation.isPending ? 'Submitting…' : selectedReviewOption?.confirmLabel ?? 'Confirm decision'}
+          </button>
+        </>
+      ) : undefined}
     >
       {course && (
         <div className="admin-mod-drawer-body">
@@ -533,14 +561,14 @@ export function CourseReviewDrawer({
             </p>
 
             {isDemoMode ? (
-              <div className="admin-mod-drawer-subsection">
+              <div className="admin-mod-drawer-subsection admin-course-review-revision">
                 <h4 className="admin-mod-drawer-title">Revision Changes</h4>
                 <p className="admin-mod-drawer-copy">{course.changeSummary}</p>
               </div>
             ) : (
               <>
                 {openContribution && (
-                  <div className="admin-mod-drawer-subsection">
+                  <div className="admin-mod-drawer-subsection admin-course-review-revision">
                     <h4 className="admin-mod-drawer-title">Revision Changes</h4>
                     {(openContribution.authorName !== displayAuthor || openContribution.submittedAt) && (
                       <p className="admin-mod-drawer-meta">
@@ -650,6 +678,24 @@ export function CourseReviewDrawer({
               </div>
             ) : (
               <>
+                <fieldset className="admin-course-review-options" disabled={!isDemoMode && isLiveMutating}>
+                  <legend>Choose an outcome</legend>
+                  <div className="admin-course-review-options-grid">
+                    {reviewChoices.map((option) => (
+                      <label key={option.id} className={`admin-course-review-option${selectedReviewChoice === option.id ? ' is-selected' : ''}`}>
+                        <input
+                          type="radio"
+                          name={`${baseId}-decision`}
+                          value={option.id}
+                          checked={selectedReviewChoice === option.id}
+                          onChange={() => { setSelectedReviewChoice(option.id); setReviewError(null); }}
+                        />
+                        <span>{option.id === 'approve-draft' && displayPubStatus === 'PUBLISHED' ? 'Approve (Keep Published)' : option.label}</span>
+                        <span className="admin-course-review-radio" aria-hidden="true" />
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
                 <div style={{ display: 'grid', gap: 6 }}>
                   <label htmlFor={`${baseId}-review-reason`} className="admin-field-label">
                     Review Reason {isDemoMode && <span aria-hidden="true">*</span>}
@@ -665,7 +711,7 @@ export function CourseReviewDrawer({
                     className="admin-input admin-reason-input"
                     rows={3}
                     disabled={!isDemoMode && isLiveMutating}
-                    aria-required={isDemoMode ? 'true' : undefined}
+                    aria-required={reviewReasonRequired ? 'true' : undefined}
                     aria-invalid={reviewError ? true : undefined}
                     aria-describedby={
                       [
@@ -687,42 +733,6 @@ export function CourseReviewDrawer({
                   )}
                 </div>
 
-                <div className="admin-mod-drawer-actions">
-                  <button
-                    type="button"
-                    className="admin-btn admin-mod-drawer-danger"
-                    disabled={!isDemoMode && isLiveMutating}
-                    onClick={() => handleReviewDecision('REJECTED', false)}
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-secondary"
-                    disabled={!isDemoMode && isLiveMutating}
-                    onClick={() => handleReviewDecision('CHANGES_REQUESTED', false)}
-                  >
-                    Request Changes
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-secondary"
-                    disabled={!isDemoMode && isLiveMutating}
-                    onClick={() => handleReviewDecision('APPROVED', false)}
-                  >
-                    {displayPubStatus === 'PUBLISHED'
-                      ? 'Approve (Keep Published)'
-                      : 'Approve (Keep Draft)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sage"
-                    disabled={!isDemoMode && isLiveMutating}
-                    onClick={() => handleReviewDecision('APPROVED', true)}
-                  >
-                    Approve &amp; Publish
-                  </button>
-                </div>
               </>
             )}
 

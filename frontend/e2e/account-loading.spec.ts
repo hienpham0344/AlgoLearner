@@ -55,7 +55,7 @@ test('admin rows keep identity slots while account actions wait for real status'
     await route.fulfill({ json: { data: { items: [{ id: 'student-one', username: 'learner', email: 'learner@example.test', role: 'STUDENT', status: 'ACTIVE', createdAt: timestamp }], pagination: { page: 0, size: 20, totalElements: 1, totalPages: 1, isFirst: true, isLast: true } } } });
   });
   await page.goto(`${base}/admin/accounts`);
-  await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Accounts.', exact: true })).toBeVisible();
   await expect(page.locator('ul[aria-busy="true"] .loading-value')).not.toHaveCount(0);
   const selectors = ['main h1', '.admin-acct-ledger .admin-acct-row', '.admin-acct-row .admin-acct-name', '.admin-acct-row .admin-acct-email'];
   const identityPosition = await pendingTextPosition(page.locator('.admin-acct-row .admin-acct-name').first());

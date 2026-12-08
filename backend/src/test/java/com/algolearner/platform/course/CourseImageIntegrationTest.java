@@ -43,6 +43,9 @@ import javax.imageio.ImageIO;
 @AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = "jdbc:postgresql:.*")
 class CourseImageIntegrationTest extends PostgresIntegrationTest {
+    private static final UUID UPLOAD_POLICY_ID =
+            UUID.fromString("00000000-0000-0000-0000-000000000001");
+
     @Autowired CourseImageService images;
     @Autowired CourseAdministrationService admin;
     @Autowired CourseContributionService contributions;
@@ -132,12 +135,13 @@ class CourseImageIntegrationTest extends PostgresIntegrationTest {
         assertThatThrownBy(() -> admin.updateContent(actor, another, withImage(image.id())))
                 .isInstanceOf(CourseException.class);
         assertThat(admin.detail(actor, another).content().lessons()).isEmpty();
-        jdbc.update("UPDATE tbl_file_policy SET allowed_kinds='PDF'");
+        String originalAllowedKinds = uploadPolicyAllowedKinds();
         try {
+            setUploadPolicyAllowedKinds("PDF");
             assertThatThrownBy(() -> images.upload(owner, course, png()))
                     .isInstanceOf(StorageException.class);
         } finally {
-            jdbc.update("UPDATE tbl_file_policy SET allowed_kinds='PDF,DOCX,PPTX,ZIP,IMAGE'");
+            setUploadPolicyAllowedKinds(originalAllowedKinds);
         }
     }
 
@@ -432,9 +436,10 @@ class CourseImageIntegrationTest extends PostgresIntegrationTest {
     @Test
     void uploadPolicyIsCheckedAgainBeforeBecomingReady() throws Exception {
         UUID actor = account(AccountRole.ADMIN), course = course(actor);
+        String originalAllowedKinds = uploadPolicyAllowedKinds();
         doAnswer(
                         invocation -> {
-                            jdbc.update("update tbl_file_policy set allowed_kinds='PDF'");
+                            setUploadPolicyAllowedKinds("PDF");
                             return null;
                         })
                 .when(objects)
@@ -450,7 +455,7 @@ class CourseImageIntegrationTest extends PostgresIntegrationTest {
                                     course))
                     .isZero();
         } finally {
-            jdbc.update("update tbl_file_policy set allowed_kinds='PDF,DOCX,PPTX,ZIP,IMAGE'");
+            setUploadPolicyAllowedKinds(originalAllowedKinds);
         }
     }
 
@@ -518,6 +523,20 @@ class CourseImageIntegrationTest extends PostgresIntegrationTest {
                                                         new SimpleGrantedAuthority(
                                                                 "ROLE_STUDENT"))))
                 .andExpect(status().isForbidden());
+    }
+
+    private String uploadPolicyAllowedKinds() {
+        return jdbc.queryForObject(
+                "SELECT allowed_kinds FROM tbl_system_upload_policy WHERE id=?",
+                String.class,
+                UPLOAD_POLICY_ID);
+    }
+
+    private void setUploadPolicyAllowedKinds(String allowedKinds) {
+        jdbc.update(
+                "UPDATE tbl_system_upload_policy SET allowed_kinds=? WHERE id=?",
+                allowedKinds,
+                UPLOAD_POLICY_ID);
     }
 
     private UUID course(UUID actor) {

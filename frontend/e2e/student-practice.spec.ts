@@ -627,7 +627,7 @@ test('student practice studio, inspector, coding workspace, error states, ledger
   await expect(page.locator('.practice-ws-statusbar')).toContainText('Ln 3,');
 
   await page.getByRole('button', { name: /Run Code/i }).click();
-  await expect(page.getByText('Trial run · no official submission created')).toBeVisible();
+  await expect(consoleRegion.getByText('Sample testcase trial run', { exact: true })).toBeVisible();
   await expect(page.getByText('2/2 cases matched')).toBeVisible();
   expect(runs).toBe(2);
   expect(submits).toBe(0);

@@ -1857,3 +1857,82 @@ a.dashboard-notification-row:hover {
     transform: scaleX(1);
   }
 }
+
+/* Student Dashboard — Scoped #D64527 Brand Accent Refinements */
+
+.dashboard-heading-dot {
+  color: #d64527;
+}
+
+.dashboard-learning-card--student .dashboard-learning-action {
+  background: #d64527;
+  border-color: #d64527;
+  color: #ffffff;
+}
+
+.dashboard-learning-card--student .dashboard-learning-action:hover {
+  background: #bc3b20;
+  border-color: #bc3b20;
+  color: #ffffff;
+}
+
+.dashboard-learning-card--student .dashboard-learning-action:active {
+  background: #a5331b;
+  border-color: #a5331b;
+}
+
+.dashboard-learning-card--student .dashboard-learning-action:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+.dashboard-learning-card--student .dashboard-progress-track span {
+  background: #d64527;
+}
+
+.dashboard-streak-label {
+  color: #b23a23;
+}
+
+.dashboard-activity-cell[data-today-active='true'],
+.dashboard-activity-scale i[data-today-active='true'] {
+  background: #d64527;
+  border-color: #bc3b20;
+}
+
+.dashboard-activity-cell[data-today-active='true']:hover,
+.dashboard-activity-cell[data-today-active='true']:focus-visible,
+.dashboard-activity-cell[data-today-active='true'][data-active='true'] {
+  outline: 1.5px solid #b23a23;
+  outline-offset: 1px;
+}
+
+.dashboard-grid--student .dashboard-timeline-item[data-urgency='Due today'] .dashboard-timeline-date strong {
+  color: #b23a23;
+}
+
+.dashboard-grid--student .dashboard-timeline-item[data-urgency='Due today']:hover .dashboard-timeline-date strong {
+  color: #b23a23;
+}
+
+.dashboard-grid--student .dashboard-timeline-item[data-urgency='Due today'] .dashboard-timeline-node {
+  background: #d64527;
+  border-color: #d64527;
+}
+
+.dashboard-grid--student .dashboard-timeline-item[data-urgency='Due today']:hover .dashboard-timeline-node {
+  border-color: #bc3b20;
+}
+
+.dashboard-grid--student .dashboard-timeline-item[data-urgency='Due today'] .dashboard-timeline-urgency {
+  color: #b23a23;
+  font-weight: 700;
+}
+
+.dashboard-grid--student .dashboard-class-segments-track span[data-state='completed'] {
+  background: #d64527;
+}
+
+.dashboard-grid--student .dashboard-notification-indicator[data-unread='true'] {
+  background: #d64527;
+}

@@ -33,7 +33,7 @@ test('ADMIN backend empty list shows the governance empty state and create actio
     notificationsPending: false, notificationsIsError: false, onClearFeedback() {},
   })));
   const document = new JSDOM(html).window.document;
-  assert.equal(document.querySelector('h1')?.textContent, 'Classrooms');
+  assert.equal(document.querySelector('h1')?.textContent, 'Classrooms.');
   assert.equal(document.querySelector('.admin-empty-state h2')?.textContent, 'No classrooms yet');
   assert.equal(document.querySelectorAll('tbody tr').length, 0);
   const createButton = [...document.querySelectorAll('button')]

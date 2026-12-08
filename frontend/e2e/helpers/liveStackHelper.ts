@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { get as httpGet } from 'node:http';
 import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, type APIRequestContext, type Page, type Response } from '@playwright/test';
 
 process.env.NO_PROXY = process.env.NO_PROXY
@@ -9,7 +10,8 @@ process.env.NO_PROXY = process.env.NO_PROXY
 process.env.no_proxy = process.env.NO_PROXY;
 
 export const LIVE_QA_ENV_PATH =
-  '/home/hien/.gemini/antigravity/brain/c9cf5729-0fe2-469e-bf7f-abba520429c4/scratch/live-qa-env.json';
+  process.env.ALGOLEARN_LIVE_QA_ENV_PATH ||
+  fileURLToPath(new URL('../../../live-qa-env.json', import.meta.url));
 
 export interface LiveQaEnv {
   runId: string;

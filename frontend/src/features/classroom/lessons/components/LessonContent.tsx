@@ -25,6 +25,14 @@ export function renderLessonMarkdown(markdown: string): string {
     }
   });
   template.content.querySelectorAll('pre').forEach(block => { block.tabIndex = 0; });
+  template.content.querySelectorAll('table').forEach(table => {
+    if (table.parentElement?.classList.contains('lesson-table-scroll')) return;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'lesson-table-scroll';
+    wrapper.tabIndex = 0;
+    table.parentNode?.insertBefore(wrapper, table);
+    wrapper.appendChild(table);
+  });
   template.content.querySelectorAll('a').forEach(link => {
     const href = safeExternalUrl(link.getAttribute('href') || '');
     if (!href) link.removeAttribute('href');

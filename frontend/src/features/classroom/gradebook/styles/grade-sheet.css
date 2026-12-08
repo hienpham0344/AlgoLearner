@@ -1,17 +1,18 @@
-/* Editorial Academic Transcript — My Grades (Module 4.10)
+/* Academic Grade Report — Concept D (Student My Grades)
    Scoped strictly to `.gs-workspace` / `.gs-page` so Teacher views remain isolated. */
 
 .classroom-workspace.gs-workspace {
-  --gs-primary: #18191b;
-  --gs-canvas: #f5f5f2;
+  --gs-primary: #191a1b;
+  --gs-canvas: #f4f4f2;
   --gs-surface: #ffffff;
-  --gs-surface-hover: #f8f8f6;
+  --gs-surface-hover: #f9f9f7;
   --gs-surface-subtle: #fafaf8;
-  --gs-border: #dededb;
+  --gs-border: #d8d8d5;
   --gs-border-subtle: #eaeae6;
-  --gs-text: #18191b;
-  --gs-secondary: #686868;
-  --gs-dark-muted: #c8c8c4;
+  --gs-text: #191a1b;
+  --gs-secondary: #666666;
+  --gs-accent: #d64527;
+  --gs-accent-text: #b23a23;
   --gs-radius: 4px;
   --gs-ease: cubic-bezier(0.2, 0, 0, 1);
   background: var(--gs-canvas);
@@ -59,9 +60,9 @@
 }
 
 .gs-course-name {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   color: var(--gs-secondary);
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 500;
   line-height: 1.4;
 }
@@ -69,10 +70,15 @@
 .gs-header h1 {
   margin: 0;
   color: var(--gs-text);
-  font-size: clamp(28px, 2.8vw, 32px);
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  font-size: clamp(38px, 3.6vw, 46px);
+  font-weight: 750;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+
+.gs-header h1::after {
+  content: '.';
+  color: var(--gs-accent);
 }
 
 .classroom-workspace.gs-workspace .gs-refresh-btn {
@@ -165,7 +171,7 @@
 
 .gs-result-primary {
   padding: 32px clamp(22px, 3vw, 36px) 34px;
-  border-right: 1px solid var(--gs-border);
+  border-right: 1px solid var(--gs-border-subtle);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -185,7 +191,7 @@
   align-items: baseline;
   margin: 0;
   color: var(--gs-text);
-  font-size: clamp(64px, 6vw, 86px);
+  font-size: clamp(60px, 5.4vw, 76px);
   font-weight: 750;
   line-height: 0.94;
   letter-spacing: -0.04em;
@@ -201,9 +207,9 @@
 
 .gs-result-percent {
   margin-left: 3px;
-  color: var(--gs-secondary);
-  font-size: 0.42em;
-  font-weight: 600;
+  color: var(--gs-accent);
+  font-size: 0.44em;
+  font-weight: 650;
   letter-spacing: -0.01em;
 }
 
@@ -255,7 +261,7 @@
 
 .gs-result-meta {
   padding: 30px clamp(20px, 2.6vw, 32px);
-  background: var(--gs-surface-subtle);
+  background: var(--gs-surface);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -312,7 +318,7 @@
 /* Section 2: Assessment Breakdown */
 
 .gs-ledger {
-  border-top: 1px solid var(--gs-primary);
+  border-top: 1px dashed var(--gs-border);
   background: var(--gs-surface);
 }
 
@@ -322,9 +328,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px 20px;
-  padding: 16px clamp(20px, 3vw, 36px);
-  background: var(--gs-primary);
-  color: #ffffff;
+  padding: 22px clamp(20px, 3vw, 36px) 18px;
+  background: var(--gs-surface);
+  color: var(--gs-text);
+  border-bottom: 1px solid var(--gs-border-subtle);
 }
 
 .gs-ledger-heading {
@@ -335,56 +342,58 @@
 
 .gs-ledger-heading h2 {
   margin: 0;
-  color: #ffffff;
-  font-size: clamp(18px, 1.8vw, 20px);
+  color: var(--gs-text);
+  font-size: clamp(22px, 2.2vw, 26px);
   font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .gs-ledger-total {
-  color: var(--gs-dark-muted);
-  font-size: 13px;
+  color: var(--gs-secondary);
+  font-size: 13.5px;
   font-weight: 500;
 }
 
-/* Minimal Segmented Filter Tabs */
+/* Quiet Light Segmented Filter Tabs */
 
 .gs-filter-tabs {
   display: inline-flex;
   align-items: center;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid var(--gs-border);
   border-radius: var(--gs-radius);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--gs-canvas);
 }
 
 .classroom-workspace.gs-workspace .gs-filter-tab {
   min-height: 32px;
-  padding: 0 12px;
+  padding: 0 13px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 3px;
   background: transparent;
-  color: #d4d4d0;
-  font-size: 12.5px;
+  color: var(--gs-secondary);
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 180ms var(--gs-ease), color 180ms var(--gs-ease);
+  transition: background-color 180ms var(--gs-ease), color 180ms var(--gs-ease),
+    box-shadow 180ms var(--gs-ease);
 }
 
 .classroom-workspace.gs-workspace .gs-filter-tab:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
+  color: var(--gs-text);
+  background: rgba(25, 26, 27, 0.04);
 }
 
 .classroom-workspace.gs-workspace .gs-filter-tab[aria-pressed='true'] {
-  background: #ffffff;
-  color: var(--gs-primary);
+  background: var(--gs-surface);
+  color: var(--gs-text);
+  box-shadow: inset 0 -2px 0 var(--gs-accent), 0 1px 2px rgba(25, 26, 27, 0.06);
 }
 
 .classroom-workspace.gs-workspace .gs-filter-tab:focus-visible {
-  outline: 2px solid #ffffff;
+  outline: 2px solid var(--gs-primary);
   outline-offset: 1px;
 }
 
@@ -427,9 +436,9 @@
 
 .gs-row-title {
   color: var(--gs-text);
-  font-size: 15px;
+  font-size: clamp(16.5px, 1.45vw, 18.5px);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.38;
   overflow-wrap: anywhere;
 }
 
@@ -443,7 +452,7 @@
 
 .gs-row-score-primary {
   color: var(--gs-text);
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 700;
   line-height: 1.3;
 }
@@ -461,12 +470,12 @@
   justify-content: flex-end;
   min-height: 36px;
   padding: 4px 2px;
-  color: var(--gs-text);
+  color: var(--gs-accent-text);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   border-bottom: 1px solid transparent;
-  transition: border-color 190ms var(--gs-ease), transform 190ms var(--gs-ease);
+  transition: color 190ms var(--gs-ease), border-color 190ms var(--gs-ease);
 }
 
 /* Stretched hit area makes the entire row comfortably clickable with a single focus stop */
@@ -478,7 +487,8 @@
 }
 
 .gs-row:hover .gs-row-review {
-  border-bottom-color: var(--gs-text);
+  color: var(--gs-accent-text);
+  border-bottom-color: var(--gs-accent);
 }
 
 .gs-row-review:focus-visible {
@@ -628,6 +638,10 @@
     padding-bottom: 16px;
   }
 
+  .gs-header h1 {
+    font-size: clamp(32px, 8.5vw, 38px);
+  }
+
   .gs-back {
     min-height: 44px;
     margin-bottom: 6px;
@@ -690,7 +704,7 @@
   .gs-row-title {
     grid-column: 1;
     grid-row: 2;
-    font-size: 14.5px;
+    font-size: 16px;
   }
 
   .gs-row-score {
@@ -707,8 +721,9 @@
     justify-self: start;
     min-height: 44px;
     margin-top: 2px;
-    font-size: 12.5px;
-    color: var(--gs-secondary);
+    font-size: 13px;
+    color: var(--gs-accent-text);
+    border-bottom-color: transparent;
   }
 }
 

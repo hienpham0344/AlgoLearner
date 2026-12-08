@@ -32,7 +32,7 @@ export function getWorkspaceNavItems(
   const pathname = isAdminCourseRoute ? '/admin/content' : currentPath;
   const rolePrefix = role.toLowerCase();
   const isOnDashboard = pathname === '/dashboard';
-  const isClassroomsRoute = pathname.startsWith(`/${rolePrefix}/classrooms`) && !pathname.includes('/practice');
+  const isClassroomsRoute = pathname.startsWith(`/${rolePrefix}/classrooms`);
 
   if (role === 'TEACHER') {
     return [
@@ -64,6 +64,6 @@ export function getWorkspaceNavItems(
     { label: 'Dashboard', href: '/dashboard', iconKey: 'dashboard', isCurrent: isOnDashboard },
     { label: 'My classes', href: '/student/classrooms', iconKey: 'classes', isCurrent: isClassroomsRoute },
     { label: 'Public courses', href: '/student/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/student/courses') },
-    { label: 'Coding practice', href: '/practice', iconKey: 'practice', isCurrent: pathname === '/practice' || pathname.includes('/practice') },
+    { label: 'Coding practice', href: '/practice', iconKey: 'practice', isCurrent: pathname === '/practice' || pathname.startsWith('/practice/') },
   ];
 }

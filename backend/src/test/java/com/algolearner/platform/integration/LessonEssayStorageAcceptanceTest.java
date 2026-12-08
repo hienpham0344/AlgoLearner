@@ -209,6 +209,8 @@ class LessonEssayStorageAcceptanceTest extends PostgresIntegrationTest {
         return UUID.fromString(json.readTree(response).at("/data/id").asText());
     }
     private void failUpload(AccountEntity actor,UUID classroom,String purpose,boolean storageFailure) throws Exception {
+        storage.server.verify();
+        storage.server.reset();
         storage.upload(pdf,storageFailure);
         if(!storageFailure)doThrow(new StorageException("FILE_SCANNER_UNAVAILABLE",HttpStatus.SERVICE_UNAVAILABLE,"Scanner unavailable"))
                 .when(scanner).requireClean(any());

@@ -50,6 +50,21 @@ async function installAssessments(page: Page, failures: { classrooms?: boolean; 
       pagination: { page: pageNumber, size: 20, totalElements: 3, totalPages: 2, isFirst: pageNumber === 0, isLast: pageNumber === 1 },
     } } });
   });
+  await page.route(
+    url => /^\/api\/v1\/classrooms\/[^/]+\/quizzes\/[^/]+\/authoring$/.test(url.pathname),
+    route => {
+      expect(route.request().method()).toBe('GET');
+      const [, , , , classId, , quizId] = new URL(route.request().url()).pathname.split('/');
+      const item = quizzes[classId]?.find(value => value.id === quizId);
+      if (!item) return route.fulfill({ status: 404, json: { message: 'Quiz not found.' } });
+      return route.fulfill({ json: { success: true, data: {
+        ...item,
+        shuffleQuestions: false, shuffleAnswers: false, timeoutMode: 'AUTO_SUBMIT',
+        showCorrectAnswers: false, showExplanations: false, passingScore: null,
+        questions: [],
+      } } });
+    },
+  );
   await page.route(url => /^\/api\/v1\/classrooms\/[^/]+(?:\/(assignments|quizzes)(?:\/[^/]+\/(publish|close))?)?$/.test(url.pathname), async route => {
     const [, , , , classId, kind, resourceId, action] = new URL(route.request().url()).pathname.split('/');
     if (!kind) {
@@ -264,16 +279,25 @@ for (const kind of ['assignments', 'quizzes'] as const) {
 test('hub quiz actions publish and close the selected quiz in its classroom', async ({ page }) => {
   await installAssessments(page);
   await page.goto(`${base}/teacher/assessments?type=quizzes`);
+  const dialog = page.getByRole('dialog');
+  const quizLink = page.getByRole('link', { name: 'Python Quiz 1', exact: true });
+  const row = page.getByRole('row').filter({ has: quizLink });
   await page.getByRole('button', { name: 'Publish quiz Python Quiz 1', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row.getByText('Published', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^Published \d+$/ }).click();
-  await expect(page.getByRole('link', { name: 'Python Quiz 1', exact: true })).toBeVisible();
+  await expect(quizLink).toBeVisible();
   await expect(page.getByRole('link', { name: 'Algorithms Check', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close quiz Python Quiz 1', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Python Quiz 1', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: /^Closed \d+$/ }).click();
-  await expect(page.getByRole('link', { name: 'Python Quiz 1', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(quizLink).toHaveCount(0);
+  const closedFilter = page.getByRole('button', { name: 'Closed 1', exact: true });
+  await expect(closedFilter).toBeVisible();
+  await closedFilter.click();
+  await expect(row.getByText('Closed', { exact: true })).toBeVisible();
+  await expect(quizLink).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close quiz Python Quiz 1', exact: true })).toHaveCount(0);
   await expect(page).toHaveURL(/\/teacher\/assessments\?type=quizzes/);
 });

@@ -30,7 +30,7 @@
 }
 
 /* Action Button Layout Consistency & Wrap Prevention (FE 4.3 UI Refinement) */
-.classroom-workspace button:not(.role-chart-bar-btn, .grade-band-col, .admin-inspect-assignment-card),
+.classroom-workspace button:not(.role-chart-bar-btn, .grade-band-col, .admin-inspect-assignment-card, .open-textbook-index-item),
 .classroom-workspace a[role='button'] {
   display: inline-flex !important;
   flex-direction: row !important;
@@ -39,7 +39,7 @@
   white-space: nowrap !important;
 }
 
-.classroom-workspace button:not(.role-chart-bar-btn, .grade-band-col, .admin-inspect-assignment-card) > span,
+.classroom-workspace button:not(.role-chart-bar-btn, .grade-band-col, .admin-inspect-assignment-card, .open-textbook-index-item) > span,
 .classroom-workspace a[role='button'] > span {
   display: inline-flex;
   flex-direction: row;

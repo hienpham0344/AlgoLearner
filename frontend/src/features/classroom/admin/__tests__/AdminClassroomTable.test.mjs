@@ -207,7 +207,7 @@ test('demo page renders roster metrics and completes create, transfer, archive a
     assert.equal(metricValues(container).Archived, '2');
     assert.match(container.querySelector('.admin-cls-feedback').textContent, /Classroom archived/);
     await click(button(container, 'Unarchive Algorithms Lab'));
-    await click(button(dialog(container), 'Unarchive Classroom'));
+    await click(button(dialog(container), 'Restore classroom'));
     assert.equal(metricValues(container).Active, '1');
     assert.match(container.querySelector('.admin-cls-feedback').textContent, /Classroom unarchived/);
     await click(button(container, 'Create for Teacher'));
@@ -280,7 +280,7 @@ test('live ADMIN keeps server pagination and awaits transfer and both archive ac
     for (const [label, row] of [['Archive', rows[0]], ['Unarchive', rows[1]]]) {
       await click(button(container, `${label} ${row.name}`));
       assert.deepEqual(calls.splice(0), [['dismiss']]);
-      await click(button(dialog(container), `${label} Classroom`));
+       await click(button(dialog(container), label === 'Unarchive' ? 'Restore classroom' : `${label} Classroom`));
       assert.deepEqual(calls.splice(0), [[label.toLowerCase(), row.id], ['refresh']]);
       assert.equal(container.querySelector('[role="dialog"]'), null);
     }
