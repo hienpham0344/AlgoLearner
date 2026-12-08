@@ -5,8 +5,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
-  Flag,
-  Image as ImageIcon,
   Info,
   Maximize2,
   RefreshCw,
@@ -27,6 +25,7 @@ import {
 import { useAdminMockStore } from '../store/adminMockStore';
 import type { ProblemReportItem, ProblemReportStatus } from '../types/admin';
 import { formatUtcToVn } from '../utils/adminFormatters';
+import '../styles/admin-report-inspector.css';
 
 export interface ProblemReportDrawerProps {
   report: ProblemReportItem | null;
@@ -231,6 +230,7 @@ export function ProblemReportDrawer({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
 
   const [liveImageUrl, setLiveImageUrl] = useState<string | null>(null);
   const [liveImageLoading, setLiveImageLoading] = useState(false);
@@ -241,6 +241,7 @@ export function ProblemReportDrawer({
 
   const shouldFetchLiveImage = !isDemoMode && open && report !== null && hasImage;
   const resolvedImageUrl = isDemoMode ? (report?.imageUrl ?? null) : liveImageUrl;
+  const hasPendingChange = Boolean(report) && (status !== report?.status || (isDemoMode && resolutionNote !== (report?.resolutionNote ?? '')));
   const isTerminalLive =
     !isDemoMode &&
     report !== null &&
@@ -250,7 +251,10 @@ export function ProblemReportDrawer({
     setErrorMessage(null);
     setStatusFeedback(null);
     setLightboxOpen(false);
+    setImageLoadFailed(false);
   }, [report?.id, open]);
+
+  useEffect(() => { setImageLoadFailed(false); }, [resolvedImageUrl]);
 
   useEffect(() => {
     setStatus(report?.status ?? 'OPEN');
@@ -328,9 +332,15 @@ export function ProblemReportDrawer({
     });
   }
 
+  function requestClose() {
+    if (lightboxOpen || statusMutation.isPending) return;
+    if (hasPendingChange && !window.confirm('Discard the unsaved report update?')) return;
+    onClose();
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!report) return;
+    if (!report || statusMutation.isPending) return;
     setErrorMessage(null);
     setStatusFeedback(null);
 
@@ -379,135 +389,107 @@ export function ProblemReportDrawer({
   return (
     <>
       <AdminSlideDrawer
-        panelClassName="admin-content-reviews-drawer"
+        panelClassName="admin-content-reviews-drawer admin-report-inspector"
+        backdropClassName="admin-report-inspector-backdrop"
         open={open && report !== null}
-        onClose={() => {
-          if (!lightboxOpen) onClose();
-        }}
-        width="lg"
-        eyebrow="Problem Report"
+        onClose={requestClose}
+        closeDisabled={statusMutation.isPending}
+        width="xl"
         title={report ? `${report.code} · ${report.problemTitle}` : 'Problem Report'}
-        subtitle={
-          report && (
-            <span className="admin-mod-drawer-meta">
-              @{report.reporterUsername}
-              {isDemoMode && ` (${report.reporterRole})`}
-              {' · '}
-              {displayReason}
-              {' · '}
-              <time dateTime={report.createdAt} title="UTC+7 (Asia/Ho_Chi_Minh)">
-                Reported {formatUtcToVn(report.createdAt)}
-              </time>
+        headerContent={report && (
+          <div className="admin-report-identity">
+            <div className="admin-report-topline">
+              <span className="admin-report-kicker">Problem report</span>
+              <AdminStatusPill tone={getReportTone(report.status)} dot>{getReportLabel(report.status)}</AdminStatusPill>
+            </div>
+            <div className="admin-report-main-identity">
+              <span className="admin-report-code">{report.code}</span>
+              <p className="admin-report-title">{report.problemTitle}</p>
+            </div>
+            <div className="admin-report-byline">
+              <span>@{report.reporterUsername}{isDemoMode && ` (${report.reporterRole})`}</span>
+              <span>{displayReason}</span>
+              <time dateTime={report.createdAt} title="UTC+7 (Asia/Ho_Chi_Minh)">Reported {formatUtcToVn(report.createdAt)}</time>
+            </div>
+          </div>
+        )}
+        footer={report && (
+          <>
+            <span className="admin-report-footer-summary" aria-live="polite">
+              {status !== report.status
+                ? `Pending update: ${getReportLabel(report.status)} → ${getReportLabel(status)}`
+                : resolutionNote !== (report.resolutionNote ?? '') && isDemoMode
+                  ? `Current status: ${getReportLabel(report.status)} · Unsaved note`
+                  : `Current status: ${getReportLabel(report.status)}`}
             </span>
-          )
-        }
-        headerBadge={
-          report ? (
-            <AdminStatusPill tone={getReportTone(report.status)} dot>
-              {getReportLabel(report.status)}
-            </AdminStatusPill>
-          ) : undefined
-        }
+            <button type="button" className="admin-btn admin-btn-secondary" onClick={requestClose} disabled={statusMutation.isPending}>Cancel</button>
+            <button
+              type="submit"
+              form={`${baseId}-triage-form`}
+              className="admin-btn admin-report-save"
+              disabled={!hasPendingChange || isTerminalLive || statusMutation.isPending || (!isDemoMode && status === 'OPEN')}
+            >{statusMutation.isPending ? 'Saving…' : 'Save status'}</button>
+          </>
+        )}
       >
         {report && (
           <div className="admin-mod-drawer-body">
             <section aria-labelledby={`${baseId}-desc-heading`} className="admin-mod-drawer-inspection">
               <h3 id={`${baseId}-desc-heading`} className="admin-mod-drawer-title">
-                <Flag size={15} aria-hidden="true" />
                 Report Description
               </h3>
+              <p className="admin-report-reason">{displayReason}</p>
               <p className="admin-mod-drawer-copy">{report.description}</p>
             </section>
 
             <section aria-labelledby={`${baseId}-evidence-heading`} className="admin-mod-drawer-inspection">
               <h3 id={`${baseId}-evidence-heading`} className="admin-mod-drawer-title">
-                <ImageIcon size={15} aria-hidden="true" />
                 Screenshot Evidence
               </h3>
 
-              {!isDemoMode && liveImageLoading ? (
-                <div
-                  role="status"
-                  style={{
-                    padding: '16px 14px',
-                    borderRadius: 10,
-                    border: '1px solid var(--dash-line)',
-                    background: 'var(--admin-paper)',
-                    color: 'var(--admin-secondary-ink)',
-                    fontSize: 12.5,
-                  }}
-                >
-                  Fetching authenticated screenshot evidence...
-                </div>
-              ) : !isDemoMode && liveImageError ? (
-                <div
-                  role="alert"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 10,
-                    padding: '12px 14px',
-                    borderRadius: 9,
-                    border: '1px solid #eed2d8',
-                    background: 'var(--admin-crimson-surface)',
-                    color: 'var(--admin-crimson)',
-                    fontSize: 12.5,
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <AlertTriangle size={15} aria-hidden="true" />
-                    {liveImageError}
-                  </span>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-secondary"
-                    onClick={() => setImageReloadTick((tick) => tick + 1)}
-                  >
-                    <RefreshCw size={13} aria-hidden="true" />
-                    Retry Image
-                  </button>
-                </div>
-              ) : resolvedImageUrl ? (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 14,
-                    padding: 12,
-                    borderRadius: 10,
-                    border: '1px solid var(--dash-line)',
-                    background: 'var(--admin-paper)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="admin-image-thumbnail"
-                    onClick={() => setLightboxOpen(true)}
-                    aria-label={`Open full-size screenshot for ${report.code}`}
-                  >
-                    <img
-                      src={resolvedImageUrl}
-                      alt={`Screenshot evidence attached to report ${report.code} for ${report.problemTitle}`}
-                    />
-                  </button>
-
-                  <button
-                    ref={expandButtonRef}
-                    type="button"
-                    className="admin-btn admin-btn-secondary"
-                    onClick={() => setLightboxOpen(true)}
-                  >
-                    <Maximize2 size={14} aria-hidden="true" />
-                    Expand Image
-                  </button>
-                </div>
-              ) : (
-                <p className="admin-mod-drawer-meta">No screenshot attached.</p>
-              )}
+              <div className="admin-report-evidence-stage">
+                {!isDemoMode && liveImageLoading ? (
+                  <div className="admin-report-evidence-message" role="status">
+                    <span className="admin-report-evidence-skeleton" aria-hidden="true" />
+                    Fetching authenticated screenshot evidence…
+                  </div>
+                ) : !isDemoMode && liveImageError ? (
+                  <div className="admin-report-evidence-message" role="alert">
+                    <AlertTriangle size={18} aria-hidden="true" />
+                    <span>{liveImageError}</span>
+                    <button type="button" onClick={() => setImageReloadTick((tick) => tick + 1)}><RefreshCw size={13} aria-hidden="true" /> Retry image</button>
+                  </div>
+                ) : imageLoadFailed ? (
+                  <div className="admin-report-evidence-message" role="alert">
+                    <AlertTriangle size={18} aria-hidden="true" />
+                    <span>Screenshot evidence could not be displayed.</span>
+                    <button type="button" onClick={() => setImageLoadFailed(false)}><RefreshCw size={13} aria-hidden="true" /> Retry image</button>
+                  </div>
+                ) : resolvedImageUrl ? (
+                  <>
+                    <button
+                      type="button"
+                      className="admin-report-evidence-preview"
+                      onClick={() => setLightboxOpen(true)}
+                      aria-label={`Open full-size screenshot for ${report.code}`}
+                    >
+                      <img
+                        src={resolvedImageUrl}
+                        onError={() => setImageLoadFailed(true)}
+                        alt={`Screenshot evidence attached to report ${report.code} for ${report.problemTitle}`}
+                      />
+                    </button>
+                    <div className="admin-report-evidence-toolbar">
+                      <span>Attached screenshot</span>
+                      <button ref={expandButtonRef} type="button" onClick={() => setLightboxOpen(true)}>
+                        <Maximize2 size={13} aria-hidden="true" /> Expand Image
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="admin-report-evidence-message">No screenshot evidence available.</div>
+                )}
+              </div>
             </section>
 
             <section
@@ -518,6 +500,10 @@ export function ProblemReportDrawer({
               <h3 id={`${baseId}-workflow-heading`} className="admin-mod-drawer-title">
                 Triage Status
               </h3>
+              <div className="admin-report-status-context">
+                <span>Current saved status: <strong>{getReportLabel(report.status)}</strong></span>
+                {status !== report.status && <span className="admin-report-pending-status">Pending selection: <strong>{getReportLabel(status)}</strong></span>}
+              </div>
 
               {isTerminalLive && (
                 <div
@@ -542,7 +528,7 @@ export function ProblemReportDrawer({
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
+              <form id={`${baseId}-triage-form`} onSubmit={handleSubmit} className="admin-report-triage-form">
                 <div style={{ display: 'grid', gap: 6 }}>
                   <label htmlFor={`${baseId}-status`} className="admin-field-label">
                     Report Status
@@ -589,19 +575,6 @@ export function ProblemReportDrawer({
                   <p className="admin-mod-drawer-meta">Status changes are recorded in the Security Audit Log.</p>
                 )}
 
-                <div className="admin-mod-drawer-actions admin-mod-drawer-actions--end">
-                  <button
-                    type="submit"
-                    className="admin-btn admin-btn-sage"
-                    disabled={
-                      isTerminalLive ||
-                      statusMutation.isPending ||
-                      (!isDemoMode && (status === 'OPEN' || status === report.status))
-                    }
-                  >
-                    {statusMutation.isPending ? 'Saving...' : 'Save Status'}
-                  </button>
-                </div>
               </form>
 
               {errorMessage && (

@@ -4,6 +4,7 @@ export interface InteractiveCourseBackgroundProps {
   variant?: 'hero' | 'subtle';
   enableRipple?: boolean;
   accentParticles?: boolean;
+  ember?: boolean;
   className?: string;
 }
 
@@ -24,6 +25,7 @@ type Particle = {
   highlight: number;
   isDash: boolean;
   isAccent: boolean;
+  isEmber: boolean;
 };
 
 type ParticleConfig = {
@@ -78,6 +80,7 @@ export function InteractiveCourseBackground({
   variant = 'hero',
   enableRipple,
   accentParticles = false,
+  ember = false,
   className = '',
 }: InteractiveCourseBackgroundProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -167,6 +170,7 @@ export function InteractiveCourseBackground({
           highlight: old?.highlight ?? 0,
           isDash: Boolean(config.isDash),
           isAccent: Boolean(config.isAccent),
+          isEmber: ember && !subtle && config.anchorX > width * 0.48 && index % 7 === 0,
         });
       };
 
@@ -300,7 +304,10 @@ export function InteractiveCourseBackground({
 
           if (alpha <= 0.005) continue;
 
-          context.strokeStyle = `rgba(216, 224, 236, ${clamp(alpha, 0, 0.68).toFixed(3)})`;
+          const emberLine = ember && (a.isEmber || b.isEmber) && (i + j) % 4 === 0;
+          context.strokeStyle = emberLine
+            ? `rgba(214, 69, 39, ${clamp(alpha * 0.7, 0, 0.34).toFixed(3)})`
+            : `rgba(216, 224, 236, ${clamp(alpha, 0, 0.68).toFixed(3)})`;
           context.beginPath();
           context.moveTo(a.x, a.y);
           context.lineTo(b.x, b.y);
@@ -320,9 +327,12 @@ export function InteractiveCourseBackground({
         );
         const radius = p.radius * (1 + p.highlight * (subtle ? 0.2 : 0.34));
 
-        context.fillStyle = p.isAccent
-          ? `rgba(214, 69, 39, ${clamp(alpha * 0.72, 0.08, 0.52).toFixed(3)})`
-          : `rgba(230, 236, 246, ${alpha.toFixed(3)})`;
+        const emberPulse = p.isEmber ? 0.84 + 0.16 * Math.sin(elapsed * 0.7 + p.phaseY) : 1;
+        context.fillStyle = p.isEmber
+          ? `rgba(${i % 3 === 0 ? '240, 120, 93' : '214, 69, 39'}, ${(alpha * emberPulse).toFixed(3)})`
+          : p.isAccent
+            ? `rgba(214, 69, 39, ${clamp(alpha * 0.72, 0.08, 0.52).toFixed(3)})`
+            : `rgba(230, 236, 246, ${alpha.toFixed(3)})`;
         if (p.isDash && (speed > 0.65 || p.highlight > 0.18)) {
           const angle =
             speed > 0.45 ? Math.atan2(p.vy, p.vx) : Math.atan2(p.y - pointer.y, p.x - pointer.x);
@@ -588,7 +598,7 @@ export function InteractiveCourseBackground({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       motionPreference.removeEventListener('change', onMotionChange);
     };
-  }, [subtle, rippleEnabled]);
+  }, [subtle, rippleEnabled, accentParticles, ember]);
 
   return (
     <canvas

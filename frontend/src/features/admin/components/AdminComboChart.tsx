@@ -110,7 +110,7 @@ export function AdminComboChart({
 
   const coords = points.map((pt, index) => {
     const cx = PAD_L + slotW * (index + 0.5);
-    const barH = pt.barValue <= 0 ? 3 : Math.max(6, (pt.barValue / maxBar) * PLOT_H);
+    const barH = pt.barValue <= 0 ? 0 : Math.max(6, (pt.barValue / maxBar) * PLOT_H);
     const barY = BASELINE_Y - barH;
     const lineY =
       pt.lineValue !== null && Number.isFinite(pt.lineValue)
@@ -156,11 +156,11 @@ export function AdminComboChart({
           {hasLineData && (
             <span className="inline-flex items-center gap-1.5">
               <span className="relative inline-flex w-4 items-center justify-center" aria-hidden="true">
-                <span className="h-[2.5px] w-full rounded-full bg-[#315641]" />
-                <span className="absolute h-2 w-2 rounded-full border-[1.5px] border-white bg-[#315641]" />
+                <span className="h-[2.5px] w-full rounded-full bg-[#d64527]" />
+                <span className="absolute h-2 w-2 rounded-full border-[1.5px] border-white bg-[#d64527]" />
               </span>
               <span>
-                Line: <strong className="font-semibold text-[#315641]">{lineLabel}</strong>
+                Line: <strong className="font-semibold text-[#191a1b]">{lineLabel}</strong>
               </span>
             </span>
           )}
@@ -185,7 +185,7 @@ export function AdminComboChart({
             {barLabel}: <strong>{formatMetric(highlighted.barValue, barSuffix)}</strong>
           </span>
           {highlighted.lineValue !== null && (
-            <span className="text-[#315641]">
+            <span className="text-[#191a1b]">
               {lineLabel}: <strong>{formatMetric(highlighted.lineValue, lineSuffix)}</strong>
             </span>
           )}
@@ -234,7 +234,7 @@ export function AdminComboChart({
                   x={SVG_W - PAD_R + 8}
                   y={y + 3.5}
                   textAnchor="start"
-                  fill="#315641"
+                fill="#a4422d"
                   fontSize="10"
                   fontFamily="JetBrains Mono, monospace"
                 >
@@ -300,7 +300,7 @@ export function AdminComboChart({
                 width={barW}
                 height={pt.barH}
                 rx={3}
-                fill={isActive ? '#222427' : '#494d53'}
+                fill={isActive ? '#565956' : '#b8b8b4'}
                 opacity={isDimmed ? 0.42 : 1}
               />
               {/* Period label on X-axis */}
@@ -322,9 +322,7 @@ export function AdminComboChart({
         {/* Column Value Label Layer (shows value for active or latest column) */}
         <g style={{ pointerEvents: 'none' }}>
           {coords.map((pt, index) => {
-            const showBarLabel = isPinnedOrHovered
-              ? displayIndex === index
-              : index === coords.length - 1;
+            const showBarLabel = isPinnedOrHovered && displayIndex === index;
             if (!showBarLabel) return null;
 
             const compactBarLabel =
@@ -405,7 +403,7 @@ export function AdminComboChart({
             />
             <polyline
               fill="none"
-              stroke="#315641"
+              stroke="#d64527"
               strokeWidth={2.5}
               strokeLinejoin="round"
               strokeLinecap="round"
@@ -413,14 +411,14 @@ export function AdminComboChart({
             />
             {coords.map((pt, index) => {
               if (pt.lineY === null) return null;
-              const isActive = isPinnedOrHovered ? displayIndex === index : index === coords.length - 1;
+              const isActive = isPinnedOrHovered && displayIndex === index;
               return (
                 <g key={`dot-${pt.date ?? pt.label}-${index}`}>
                   <circle
                     cx={pt.cx}
                     cy={pt.lineY}
                     r={isActive ? 5.2 : 4}
-                    fill={isActive ? '#244231' : '#315641'}
+                    fill="#d64527"
                     stroke="#ffffff"
                     strokeWidth={2.2}
                   />
@@ -445,14 +443,14 @@ export function AdminComboChart({
                           height={18}
                           rx={5}
                           fill="#ffffff"
-                          stroke="#315641"
+                          stroke="#d64527"
                           strokeWidth={1.35}
                         />
                         <text
                           x={badgeX + badgeW / 2}
                           y={badgeY + 12.5}
                           textAnchor="middle"
-                          fill="#244231"
+                          fill="#a4422d"
                           fontSize="10"
                           fontWeight={700}
                           fontFamily="JetBrains Mono, monospace"
