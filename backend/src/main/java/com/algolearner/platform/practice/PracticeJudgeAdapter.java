@@ -65,7 +65,7 @@ public class PracticeJudgeAdapter implements PracticeJudgePort {
                 request.timeLimitMs(),
                 request.memoryLimitMb(),
                 false,
-                judgeCases
+                judgeCases, request.functionSpec()
         ));
 
         PracticeVerdict topVerdict = mapVerdictOrFail(execution.status());
@@ -129,7 +129,7 @@ public class PracticeJudgeAdapter implements PracticeJudgePort {
                 request.timeLimitMs(),
                 request.memoryLimitMb(),
                 true,
-                judgeCases
+                judgeCases, request.functionSpec()
         ));
 
         PracticeVerdict topVerdict = mapVerdictOrFail(execution.status());

@@ -11,10 +11,12 @@ public interface AuthSessionRepository extends JpaRepository<AuthSessionEntity, 
         AccountRole getRole();
         AccountStatus getStatus();
         Instant getSuspensionEndsAt();
+        Instant getMfaVerifiedAt();
     }
 
     @Query("""
-        select a.role as role, a.status as status, a.suspensionEndsAt as suspensionEndsAt
+        select a.role as role, a.status as status, a.suspensionEndsAt as suspensionEndsAt,
+               s.mfaVerifiedAt as mfaVerifiedAt
         from AuthSessionEntity s join s.account a
         where s.id = :sessionId and a.id = :accountId
           and s.revokedAt is null and s.expiresAt > :now

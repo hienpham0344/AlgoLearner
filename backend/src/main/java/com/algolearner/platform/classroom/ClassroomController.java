@@ -60,6 +60,13 @@ public class ClassroomController {
             @PageableDefault(size = 20, sort = "joinedAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return service.activeMembers(actor(auth), classroomId, pageable);
     }
+    @GetMapping("/{classroomId}/classmates")
+    @Operation(summary = "List active classmates with profile privacy applied")
+    public PageResponse<ClassmateItem> classmates(Authentication auth, @PathVariable UUID classroomId,
+            @RequestParam(required = false) String q, @PageableDefault(size = 20) Pageable pageable) {
+        return service.classmates(actor(auth), classroomId, q, pageable);
+    }
+
     @GetMapping("/{classroomId}/join-requests")
     public PageResponse<JoinRequest> requests(Authentication auth, @PathVariable UUID classroomId,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.ASC) Pageable pageable) {

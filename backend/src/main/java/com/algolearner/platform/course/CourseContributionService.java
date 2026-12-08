@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CourseContributionService {
     private final PublicCourseRepository courses;
     private final CourseAccessPolicy policy;
+    private final CourseImageService images;
     private final AuditService audit;
     private final Clock clock;
 
@@ -61,7 +62,8 @@ public class CourseContributionService {
     public Contribution saveContent(UUID actor, UUID courseId, CourseContent content) {
         CourseRow course = authored(actor, courseId, true);
         RevisionRow revision = editable(course, actor);
-        CourseContent normalized = CourseContentRules.normalize(content, false, courses::publishedProblem);
+        CourseContent normalized = images.normalize(courseId,
+                CourseContentRules.normalize(content, false, courses::publishedProblem));
         courses.updateRevisionSnapshot(revision.id(), normalized, revision.status(), clock.instant());
         RevisionRow saved = courses.revision(revision.id()).orElseThrow();
         return new Contribution(summary(saved, course), saved.snapshot());
@@ -79,9 +81,9 @@ public class CourseContributionService {
         var lessons = new ArrayList<>(revision.snapshot().lessons());
         lessons.add(lesson);
         CourseContent current = revision.snapshot();
-        CourseContent normalized = CourseContentRules.normalize(new CourseContent(current.title(), current.description(),
+        CourseContent normalized = images.normalize(courseId, CourseContentRules.normalize(new CourseContent(current.title(), current.description(),
                 current.level(), current.topic(), current.estimatedMinutes(), lessons, current.quizzes()), false,
-                courses::publishedProblem);
+                courses::publishedProblem));
         courses.updateRevisionSnapshot(revision.id(), normalized, revision.status(), clock.instant());
         int order = lessons.size() - 1;
         LessonContent saved = normalized.lessons().get(order);
@@ -97,7 +99,7 @@ public class CourseContributionService {
         if (revision.status() == ReviewStatus.PENDING_REVIEW) {
             throw CourseException.conflict("COURSE_STATE_CONFLICT", "Revision is already pending review");
         }
-        CourseContentRules.normalize(revision.snapshot(), true, courses::publishedProblem);
+        images.normalize(courseId, CourseContentRules.normalize(revision.snapshot(), true, courses::publishedProblem));
         Instant now = clock.instant();
         courses.submitRevision(revision.id(), now);
         audit.record(actor, "TEACHER", "PUBLIC_COURSE", courseId.toString(), "PUBLIC_COURSE_SUBMITTED",

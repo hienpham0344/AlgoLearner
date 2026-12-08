@@ -9,6 +9,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Durable compensation for private avatar objects. */
 @Component
@@ -42,6 +44,19 @@ public class StorageCleanupQueue {
                         last_error_code=null, updated_at=current_timestamp
                     where tbl_storage_cleanup_job.status='CANCELLED'
                 """, UUID.randomUUID(), key));
+    }
+
+    /** Course object compensation commits with the owning ledger update or course deletion. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void enqueueInCurrentTransaction(String key) {
+        validateKey(key);
+        jdbc.update("""
+                insert into tbl_storage_cleanup_job(id, object_key) values (?, ?)
+                on conflict (object_key) do update
+                    set status='PENDING', attempts=0, available_at=current_timestamp,
+                        last_error_code=null, updated_at=current_timestamp
+                    where tbl_storage_cleanup_job.status in ('CANCELLED','COMPLETED','FAILED')
+                """, UUID.randomUUID(), key);
     }
 
     public boolean isCurrentAvatar(String key) {

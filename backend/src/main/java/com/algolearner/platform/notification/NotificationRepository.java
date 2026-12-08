@@ -99,4 +99,17 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
                                @Param("title") String title, @Param("message") String message, @Param("linkUrl") String linkUrl,
                                @Param("assignmentId") String assignmentId, @Param("dedupKey") String dedupKey,
                                @Param("now") Instant now);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO tbl_notification(id, recipient_id, type, title, message, link_url, classroom_id, target_type, target_id,
+                dedup_key, created_at, updated_at)
+            SELECT :id, a.id, 'QUIZ_DEADLINE', :title, :message, :link, :classroom, 'QUIZ', :quiz, :dedup, :now, :now
+            FROM tbl_account a WHERE a.id = :recipient AND a.status = 'ACTIVE'
+            ON CONFLICT (recipient_id, dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
+            """, nativeQuery = true)
+    int insertQuizReminderIfAbsent(@Param("id") UUID id, @Param("recipient") UUID recipient,
+            @Param("title") String title, @Param("message") String message, @Param("link") String link,
+            @Param("classroom") UUID classroom, @Param("quiz") UUID quiz, @Param("dedup") String dedup,
+            @Param("now") Instant now);
 }

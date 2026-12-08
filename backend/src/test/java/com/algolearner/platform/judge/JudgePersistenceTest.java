@@ -32,6 +32,16 @@ class JudgePersistenceTest {
                     List.of(new TestCaseSnapshot("a","a",true,false),new TestCaseSnapshot("secret","secret",false,false)),
                     "request",0,Feedback.PASS_FAIL,SubmissionScope.PUBLIC_PROBLEM,UUID.randomUUID(),UUID.randomUUID(),new Limits(10,2000,65536));
             UUID job=gateway.submit(request); assertThat(gateway.submit(request)).isEqualTo(job);
+            var policy=org.mockito.Mockito.mock(com.algolearner.platform.admin.CodeLanguagePolicyService.class);
+            gateway.languagePolicy(policy);
+            org.mockito.Mockito.doThrow(new IllegalStateException("disabled")).when(policy).requireEnabled("PYTHON");
+            assertThat(gateway.submit(request)).isEqualTo(job);
+            var disabledRequest=new CodeEvaluationRequest(owner,null,null,"pass",Language.PYTHON,request.testCases(),"disabled",0,
+                    request.feedback(),request.scope(),request.resourceId(),request.revisionId(),request.limits());
+            assertThatThrownBy(()->gateway.submit(disabledRequest)).isInstanceOf(IllegalStateException.class).hasMessage("disabled");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_judge_job",Map.of(),Long.class)).isEqualTo(1L);
+            gateway.languagePolicy(null);
+
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tbl_submission",Map.of(),Long.class)).isEqualTo(1);
             gateway.run(request);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tbl_submission",Map.of(),Long.class)).isEqualTo(1);

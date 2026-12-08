@@ -112,7 +112,7 @@ public class LessonService {
                 .id(UUID.randomUUID())
                 .classroom(classroom)
                 .title(request.title().trim())
-                .content(request.content())
+                .content(sanitizeContent(request.content()))
                 .codeExample(request.codeExample())
                 .externalLinks(request.externalLinks() != null ? request.externalLinks() : "[]")
                 .status(LessonStatus.DRAFT)
@@ -134,7 +134,7 @@ public class LessonService {
         if (lesson.getStatus() == LessonStatus.ARCHIVED) throw new ApiException(ErrorCode.FORBIDDEN_OPERATION);
         CompletionMode previousMode = lesson.getCompletionMode();
         lesson.setTitle(request.title().trim());
-        if (request.content() != null) lesson.setContent(request.content());
+        if (request.content() != null) lesson.setContent(sanitizeContent(request.content()));
         if (request.codeExample() != null) lesson.setCodeExample(request.codeExample());
         if (request.externalLinks() != null) lesson.setExternalLinks(request.externalLinks());
         if (request.completionMode() == CompletionMode.AUTO_ITEMS) {
@@ -147,6 +147,7 @@ public class LessonService {
         }
         if (request.completionMode() != null) lesson.setCompletionMode(request.completionMode());
 
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
         var saved = lessons.save(lesson);
         if (previousMode != CompletionMode.AUTO_ITEMS
                 && saved.getCompletionMode() == CompletionMode.AUTO_ITEMS
@@ -155,6 +156,77 @@ public class LessonService {
             progressService.recomputeAllActiveStudents(classroomId, saved);
         }
         return toDetailView(saved, accountId);
+    }
+
+    @Transactional
+    public LessonDtos.LessonDetailView updateAggregate(UUID actorId, UUID classroomId, UUID lessonId,
+            LessonDtos.UpdateAggregateLessonRequest request) {
+        var classroom = classroomService.lockWritable(classroomId);
+        requireOwner(classroom, actorId);
+        var lesson = lessons.findByIdAndClassroomId(lessonId, classroomId)
+                .orElseThrow(() -> new ApiException(ErrorCode.LESSON_NOT_FOUND));
+        if (lesson.getStatus() == LessonStatus.ARCHIVED) throw new ApiException(ErrorCode.FORBIDDEN_OPERATION);
+        if (request == null || request.expectedVersion() == null || request.lesson() == null
+                || request.items() == null || request.items().size() > 100
+                || request.lesson().title() == null || request.lesson().title().isBlank()
+                || request.lesson().title().length() > 255 || request.lesson().completionMode() == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED);
+        }
+        if (request.expectedVersion() != lesson.getMutationRevision()) {
+            throw new com.algolearner.platform.common.exception.AppException(
+                    "Lesson changed. Reload it before saving again.", org.springframework.http.HttpStatus.CONFLICT,
+                    "LESSON_VERSION_CONFLICT") { };
+        }
+        var input = request.lesson();
+        if ((input.completionMode() == CompletionMode.AUTO_ITEMS) != (request.completionRule() != null)) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Automatic completion requires a rule; manual completion does not accept one");
+        }
+        var desired = new java.util.LinkedHashMap<String, LessonDtos.LinkItemRequest>();
+        for (var item : request.items()) {
+            if (item == null || item.itemType() == null || item.itemId() == null
+                    || desired.putIfAbsent(item.itemType() + ":" + item.itemId(), item) != null) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, "Activity links must be valid and unique");
+            }
+            var source = provider(item.itemType());
+            boolean exists = source != null ? source.existsInClassroom(item.itemId(), classroomId)
+                    : item.itemType() == LinkedItemType.ASSIGNMENT
+                    && assignments.findByIdAndClassroomId(item.itemId(), classroomId).isPresent();
+            if (!exists) throw new ApiException(ErrorCode.VALIDATION_FAILED, "Linked item is unavailable in this classroom");
+        }
+        var existing = linkedItems.findByLessonIdOrderByDisplayOrderAsc(lessonId);
+        var byKey = existing.stream().collect(Collectors.toMap(
+                item -> item.getItemType() + ":" + item.getItemId(), item -> item));
+        for (var item : existing) {
+            if (!desired.containsKey(item.getItemType() + ":" + item.getItemId())) linkedItems.delete(item);
+        }
+        int order = 0;
+        for (var entry : desired.entrySet()) {
+            var item = byKey.get(entry.getKey());
+            var link = entry.getValue();
+            if (item == null) {
+                if (link.itemType() == LinkedItemType.QUIZ
+                        && linkedItems.existsByItemTypeAndItemId(LinkedItemType.QUIZ, link.itemId())) {
+                    throw new ApiException(ErrorCode.QUIZ_ALREADY_LINKED);
+                }
+                item = LessonLinkedItemEntity.builder().id(UUID.randomUUID()).lesson(lesson)
+                        .itemType(link.itemType()).itemId(link.itemId()).build();
+            }
+            item.setDisplayOrder(order++);
+            linkedItems.save(item);
+        }
+        long nextRevision = lesson.getMutationRevision() + 1;
+        lesson.setTitle(input.title().trim());
+        lesson.setContent(sanitizeContent(input.content()));
+        lesson.setCodeExample(input.codeExample());
+        lesson.setExternalLinks(input.externalLinks() == null ? "[]" : input.externalLinks());
+        // configure must observe MANUAL -> AUTO_ITEMS so an unchanged historic rule still recomputes progress.
+        if (input.completionMode() == CompletionMode.MANUAL) lesson.setCompletionMode(CompletionMode.MANUAL);
+        linkedItems.flush();
+        if (request.completionRule() != null) {
+            progressService.configure(classroomId, lessonId, request.completionRule());
+        }
+        lesson.setMutationRevision(nextRevision);
+        return toDetailView(lessons.saveAndFlush(lesson), actorId);
     }
 
     @Transactional
@@ -191,6 +263,7 @@ public class LessonService {
             }
         }
         lesson.setStatus(LessonStatus.PUBLISHED);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
         return toDetailView(lessons.save(lesson), accountId);
     }
 
@@ -205,6 +278,7 @@ public class LessonService {
         requireStatus(lesson, LessonStatus.PUBLISHED);
         // FR-LES-004: Chuyển về Draft giữ nguyên tiến độ đã lưu của học viên
         lesson.setStatus(LessonStatus.DRAFT);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
         return toDetailView(lessons.save(lesson), accountId);
     }
 
@@ -218,6 +292,7 @@ public class LessonService {
 
         if (lesson.getStatus() != LessonStatus.ARCHIVED) lesson.setArchivedFromStatus(lesson.getStatus());
         lesson.setStatus(LessonStatus.ARCHIVED);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
         return toDetailView(lessons.save(lesson), accountId);
     }
 
@@ -242,6 +317,7 @@ public class LessonService {
             }
         }
         lesson.setStatus(targetStatus);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
         lesson.setArchivedFromStatus(null);
         return toDetailView(lessons.save(lesson), accountId);
     }
@@ -269,6 +345,7 @@ public class LessonService {
                 .build();
 
         var saved = materials.save(material);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
         return new LessonDtos.MaterialView(saved.getId(), saved.getFileName(), saved.getFileUrl(), saved.getFileType(), saved.getFileSize(), saved.getCreatedAt());
     }
 
@@ -284,6 +361,7 @@ public class LessonService {
         var material = materials.findByIdAndLessonId(materialId, lessonId)
                 .orElseThrow(() -> new ResourceNotFoundException("Lesson material not found"));
         materials.delete(material);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
     }
 
     @Transactional
@@ -314,6 +392,7 @@ public class LessonService {
                 .build();
 
         var saved = linkedItems.save(linked);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
         return new LessonDtos.LinkedItemView(saved.getId(), saved.getItemType(), saved.getItemId(), saved.getDisplayOrder());
     }
 
@@ -332,6 +411,7 @@ public class LessonService {
         if (progressService.ruleReferences(lessonId, item.getItemType(), item.getItemId()))
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Update completion rule before unlinking this item");
         linkedItems.delete(item);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
     }
 
     @Transactional
@@ -586,7 +666,7 @@ public class LessonService {
                 l.getId(), l.getClassroom().getId(), l.getTitle(), l.getContent(), l.getCodeExample(),
                 l.getExternalLinks(), l.getStatus(), l.getCompletionMode(), l.getDisplayOrder(),
                 matViews, linkViews, completed, completedAt, l.getCreatedAt(), l.getUpdatedAt(),
-                previousStatus, canDelete, requiredItemIds
+                previousStatus, canDelete, requiredItemIds, l.getMutationRevision()
         );
     }
 
@@ -624,6 +704,53 @@ public class LessonService {
             }
         }
         return summaries;
+    }
+
+    private static final java.util.regex.Pattern CODE_SEGMENT_PATTERN = java.util.regex.Pattern.compile(
+            "(?m)^```[\\s\\S]*?^```|^~~~[\\s\\S]*?^~~~|`[^`\\r\\n]+`");
+    private static final java.util.regex.Pattern SCRIPT_BLOCK_PATTERN = java.util.regex.Pattern.compile(
+            "(?is)<script\\b[^>]*>[\\s\\S]*?</script\\s*>|</?script\\b[^>]*>");
+    private static final java.util.regex.Pattern HTML_TAG_PATTERN = java.util.regex.Pattern.compile(
+            "<[a-zA-Z][^>]*>");
+    private static final java.util.regex.Pattern INLINE_EVENT_ATTR_PATTERN = java.util.regex.Pattern.compile(
+            "(?i)\\s+on[a-z0-9_-]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s/>]+)");
+    private static final java.util.regex.Pattern DANGEROUS_HTML_URL_ATTR_PATTERN = java.util.regex.Pattern.compile(
+            "(?i)(\\b(?:href|src|xlink:href|action|formaction)\\s*=\\s*)(?:\"\\s*(?:javascript|vbscript|data\\s*:\\s*text/html):[^\"]*\"|'\\s*(?:javascript|vbscript|data\\s*:\\s*text/html):[^']*'|\\s*(?:javascript|vbscript|data\\s*:\\s*text/html):[^\\s/>]+)");
+    private static final java.util.regex.Pattern DANGEROUS_MARKDOWN_LINK_PATTERN = java.util.regex.Pattern.compile(
+            "(?i)(\\]\\(\\s*)<?\\s*(?:javascript|vbscript|data\\s*:\\s*text/html):[^)]*\\)");
+
+    static String sanitizeContent(String content) {
+        if (content == null || content.isEmpty()) return content;
+        var matcher = CODE_SEGMENT_PATTERN.matcher(content);
+        var result = new StringBuilder(content.length());
+        int cursor = 0;
+        while (matcher.find()) {
+            result.append(sanitizeProseSegment(content.substring(cursor, matcher.start())));
+            result.append(matcher.group());
+            cursor = matcher.end();
+        }
+        result.append(sanitizeProseSegment(content.substring(cursor)));
+        return result.toString();
+    }
+
+    private static String sanitizeProseSegment(String segment) {
+        if (segment.isEmpty()) return segment;
+        String cleaned = SCRIPT_BLOCK_PATTERN.matcher(segment).replaceAll("");
+        cleaned = DANGEROUS_MARKDOWN_LINK_PATTERN.matcher(cleaned).replaceAll("$1#)");
+        var tagMatcher = HTML_TAG_PATTERN.matcher(cleaned);
+        var sb = new StringBuilder(cleaned.length());
+        while (tagMatcher.find()) {
+            String tag = tagMatcher.group();
+            String prev;
+            do {
+                prev = tag;
+                tag = INLINE_EVENT_ATTR_PATTERN.matcher(tag).replaceAll("");
+            } while (!tag.equals(prev));
+            tag = DANGEROUS_HTML_URL_ATTR_PATTERN.matcher(tag).replaceAll("$1\"#\"");
+            tagMatcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(tag));
+        }
+        tagMatcher.appendTail(sb);
+        return sb.toString();
     }
 
     private record ItemKey(LinkedItemType type, UUID id) { }

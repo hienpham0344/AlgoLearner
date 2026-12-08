@@ -28,7 +28,7 @@ public class PublicCourseController {
 
     // ---------------------------------------------------------------- catalog & learning
     @GetMapping
-    @Operation(summary = "Browse and search published courses", description = "Student/Teacher. Filters: q (course name, case-insensitive), level, topic. Max page size 100.")
+    @Operation(summary = "Browse and search published courses", description = "Authenticated Student, Teacher and Admin. Filters: q (course name, case-insensitive), level, topic. Max page size 100.")
     public PageResponse<CourseDtos.CatalogItem> catalog(Authentication authentication, @RequestParam(required = false) String q,
             @RequestParam(required = false) CourseDtos.Level level, @RequestParam(required = false) String topic, Pageable pageable) {
         return learning.catalog(actor(authentication), q, level, topic, pageable);

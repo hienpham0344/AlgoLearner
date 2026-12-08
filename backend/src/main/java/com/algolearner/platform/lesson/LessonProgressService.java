@@ -50,6 +50,7 @@ public class LessonProgressService {
         var previous = currentRule(lesson);
         if (previous != null && json.equals(previous) && lesson.getCompletionMode() == CompletionMode.AUTO_ITEMS) return;
         lesson.setRuleVersion(lesson.getRuleVersion() + 1);
+        lesson.setMutationRevision(lesson.getMutationRevision() + 1);
         lesson.setCompletionMode(CompletionMode.AUTO_ITEMS);
         entityManager.flush();
         var now = Timestamp.from(clock.instant());

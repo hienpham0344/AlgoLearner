@@ -39,23 +39,24 @@ public class PublicCourseService {
     private final Clock clock;
 
     public PageResponse<CatalogItem> catalog(UUID actor, String query, Level level, String topic, Pageable pageable) {
-        policy.learner(actor);
+        String role = actor == null ? null : policy.catalogViewer(actor);
         CourseAccessPolicy.pageSize(pageable);
         var filter = new CatalogFilter(CourseContentRules.blankToNull(query), level, CourseContentRules.blankToNull(topic),
                 Set.of(Publication.PUBLISHED), null);
         if (filter.query() != null && filter.query().length() > 255) throw CourseException.invalid("Search text is too long");
         List<CourseRow> rows = courses.courses(filter, pageable.getPageNumber(), pageable.getPageSize());
-        var statuses = courses.enrollmentStatuses(actor, rows.stream().map(CourseRow::id).toList());
+        var statuses = actor == null || "ADMIN".equals(role) ? java.util.Map.<UUID, CourseDtos.ProgressStatus>of()
+                : courses.enrollmentStatuses(actor, rows.stream().map(CourseRow::id).toList());
         var items = rows.stream().map(row -> new CatalogItem(row.summary(), statuses.get(row.id()))).toList();
         return PageResponse.fromPage(new PageImpl<>(items, pageable, courses.countCourses(filter)));
     }
 
     public Detail detail(UUID actor, UUID courseId) {
-        String role = policy.learner(actor);
+        String role = actor == null ? null : policy.catalogViewer(actor);
         CourseRow course = courses.course(courseId, false).orElseThrow(CourseException::notFound);
-        EnrollmentRow enrollment = activeEnrollment(actor, courseId);
+        EnrollmentRow enrollment = actor == null || "ADMIN".equals(role) ? null : activeEnrollment(actor, courseId);
         Access access = CourseAccessPolicy.access(course, enrollment);
-        boolean author = role.equals("TEACHER") && course.authorId().equals(actor);
+        boolean author = "TEACHER".equals(role) && course.authorId().equals(actor);
         if (access == Access.NONE && !author) throw CourseException.notFound();
         Set<UUID> doneLessons = enrollment == null ? Set.of() : courses.completedLessonIds(enrollment.id());
         Set<UUID> doneQuizzes = enrollment == null ? Set.of() : courses.completedQuizIds(enrollment.id());

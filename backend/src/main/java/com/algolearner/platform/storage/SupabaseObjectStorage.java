@@ -9,6 +9,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 public class SupabaseObjectStorage implements PrivateObjectStorage {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(SupabaseObjectStorage.class);
     private final RestClient client;
     private final String bucket;
     private final boolean configured;
@@ -44,6 +45,7 @@ public class SupabaseObjectStorage implements PrivateObjectStorage {
                     .contentType(MediaType.parseMediaType(mediaType)).header("x-upsert", "false")
                     .body(bytes).retrieve().toBodilessEntity();
         } catch (RestClientException error) {
+            technicalFailure("upload", error);
             throw unavailable();
         }
     }
@@ -59,6 +61,7 @@ public class SupabaseObjectStorage implements PrivateObjectStorage {
                 return null;
             });
         } catch (RestClientException error) {
+            technicalFailure("download", error);
             throw unavailable();
         }
     }
@@ -73,6 +76,7 @@ public class SupabaseObjectStorage implements PrivateObjectStorage {
                 return null;
             });
         } catch (RestClientException error) {
+            technicalFailure("delete", error);
             throw unavailable();
         }
     }
@@ -86,6 +90,7 @@ public class SupabaseObjectStorage implements PrivateObjectStorage {
                         "File bucket must be private");
             }
         } catch (RestClientException error) {
+            technicalFailure("bucket-check", error);
             throw unavailable();
         }
     }
@@ -100,6 +105,11 @@ public class SupabaseObjectStorage implements PrivateObjectStorage {
         // Never propagate provider responses or authorization headers into logs or API errors.
         return new StorageException("FILE_STORAGE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE,
                 "Private file storage is unavailable");
+    }
+
+    private void technicalFailure(String operation, RestClientException error) {
+        // Provider messages and stack traces can include request headers or object contents.
+        LOG.warn("Private storage failure: operation={}, exceptionType={}", operation, error.getClass().getName());
     }
 
     @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)

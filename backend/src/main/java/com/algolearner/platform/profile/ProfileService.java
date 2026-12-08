@@ -66,7 +66,12 @@ public class ProfileService {
         return new UserProfile(p.fullName(),p.username(),p.email(),avatarUrl(p),p.shortBio(),p.role(),p.joinedAt(),p.isPublic(),new PublicPracticeStatistics(stats.solved()),stats.streak());
     }
     private String avatarUrl(ProfileRepository.Profile p) {
-        return p.avatarKey()==null?null:"/api/v1/users/"+UriUtils.encodePathSegment(p.username(),StandardCharsets.UTF_8)+"/profile/avatar";
+        return avatarUrl(p.username(), p.avatarKey());
+    }
+
+    public static String avatarUrl(String username, String avatarKey) {
+        return avatarKey == null ? null
+                : "/api/v1/users/" + UriUtils.encodePathSegment(username, StandardCharsets.UTF_8) + "/profile/avatar";
     }
     private void requireProfileRole(UUID id) {
         if(!java.util.Set.of("STUDENT","TEACHER").contains(access.activeRole(id)))

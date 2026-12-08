@@ -59,6 +59,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PracticePostgresTest extends com.algolearner.platform.support.PostgresIntegrationTest {
     private static final int PARALLEL = 4;
     /** Released once PARALLEL submissions are inside the judge at the same time. */
+    private static volatile boolean failJudge;
+    private static volatile boolean crashJudge;
+    private static volatile PracticeVerdict desiredVerdict=PracticeVerdict.ACCEPTED;
+    private static volatile CountDownLatch rejudgeEntered;
+    private static volatile CountDownLatch releaseRejudge;
     private static volatile CountDownLatch insideJudge = new CountDownLatch(PARALLEL);
 
     @TestConfiguration
@@ -77,6 +82,13 @@ class PracticePostgresTest extends com.algolearner.platform.support.PostgresInte
             return new PracticeJudgePort() {
                 @Override public RunResult run(RunRequest request) { throw new UnsupportedOperationException(); }
                 @Override public SubmitResult submit(SubmitRequest request) {
+                    if(crashJudge)throw new AssertionError("Simulated worker process termination");
+                    if(failJudge)throw new IllegalStateException("Injected isolated judge outage");
+                    if(rejudgeEntered!=null) {
+                        rejudgeEntered.countDown();
+                        try { if(!releaseRejudge.await(20,TimeUnit.SECONDS))throw new IllegalStateException("Rejudge hold timed out"); }
+                        catch(InterruptedException error){Thread.currentThread().interrupt();throw new IllegalStateException(error);}
+                    }
                     insideJudge.countDown();
                     try {
                         if (!insideJudge.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("submissions did not overlap in the judge");
@@ -84,7 +96,7 @@ class PracticePostgresTest extends com.algolearner.platform.support.PostgresInte
                         Thread.currentThread().interrupt();
                         throw new IllegalStateException(e);
                     }
-                    return new SubmitResult(PracticeVerdict.ACCEPTED, request.testcases().size(), 5, 1024, null);
+                    return new SubmitResult(desiredVerdict, desiredVerdict==PracticeVerdict.ACCEPTED?request.testcases().size():0, 5, 1024, null);
                 }
             };
         }
@@ -105,6 +117,7 @@ class PracticePostgresTest extends com.algolearner.platform.support.PostgresInte
 
     @BeforeEach
     void seed() {
+        failJudge=false;crashJudge=false;desiredVerdict=PracticeVerdict.ACCEPTED;rejudgeEntered=null;releaseRejudge=null;
         insideJudge = new CountDownLatch(PARALLEL);
         teacher = account("teacher", AccountRole.TEACHER);
         student = account("student", AccountRole.STUDENT);
@@ -133,14 +146,99 @@ class PracticePostgresTest extends com.algolearner.platform.support.PostgresInte
     @AfterEach
     void cleanUp() {
         // committed data must not leak into the other (rolled-back) test classes sharing this schema
+        jdbc.update("DELETE FROM tbl_notification WHERE recipient_id IN (?, ?)",teacher.getId(),student.getId());
         jdbc.update("DELETE FROM tbl_audit_log WHERE actor_id IN (?, ?)", teacher.getId(), student.getId());
         jdbc.update("DELETE FROM tbl_practice_completion WHERE practice_id = ?", practiceId);
+        // This schema is test-owned; completed evaluations cannot be deleted through normal DML.
+        jdbc.execute("TRUNCATE tbl_practice_evaluation");
         jdbc.update("DELETE FROM tbl_practice_submission WHERE practice_id = ?", practiceId);
         jdbc.update("DELETE FROM tbl_practice_testcase WHERE practice_id = ?", practiceId);
         jdbc.update("DELETE FROM tbl_classroom_practice WHERE id = ?", practiceId);
         jdbc.update("DELETE FROM tbl_classroom_membership WHERE classroom_id = ?", classroom.getId());
         jdbc.update("DELETE FROM tbl_classroom WHERE id = ?", classroom.getId());
         jdbc.update("DELETE FROM tbl_account WHERE id IN (?, ?)", teacher.getId(), student.getId());
+    }
+
+    @Test
+    void evaluationsAreAppendOnlyAndAnOutagePreservesOfficialResult() {
+        insideJudge=new CountDownLatch(1);
+        var submitted=service.submit(student.getId(),classroom.getId(),practiceId,new CodeRequest(PracticeLanguage.JAVA,"class Main {}"));
+        var first=jdbc.queryForMap("SELECT * FROM tbl_practice_evaluation WHERE submission_id=?",submitted.id());
+        assertThat(first.get("trigger_type")).isEqualTo("INITIAL");
+        service.rejudgeSubmission(teacher.getId(),classroom.getId(),practiceId,submitted.id());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_practice_evaluation WHERE submission_id=?",Integer.class,submitted.id())).isEqualTo(2);
+        assertThat(jdbc.queryForMap("SELECT * FROM tbl_practice_evaluation WHERE id=?",first.get("id"))).isEqualTo(first);
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("UPDATE tbl_practice_evaluation SET runtime_ms=0 WHERE id=?",first.get("id")))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        failJudge=true;
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->service.rejudgeSubmission(teacher.getId(),classroom.getId(),practiceId,submitted.id()))
+                    .isInstanceOf(com.algolearner.platform.common.exception.JudgeServiceUnavailableException.class);
+        } finally { failJudge=false; }
+        assertThat(jdbc.queryForObject("SELECT verdict FROM tbl_practice_submission WHERE id=?",String.class,submitted.id())).isEqualTo("ACCEPTED");
+        assertThat(jdbc.queryForObject("SELECT status FROM tbl_practice_evaluation WHERE submission_id=? AND sequence_no=3",String.class,submitted.id())).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT rejudge_token FROM tbl_practice_submission WHERE id=?",UUID.class,submitted.id())).isNull();
+    }
+
+    @Test
+    void abandonedReservationRecoversItsPersistedSnapshotBeforeAnyNewRejudge() throws Exception {
+        insideJudge=new CountDownLatch(1);
+        var submitted=service.submit(student.getId(),classroom.getId(),practiceId,new CodeRequest(PracticeLanguage.JAVA,"class Main {}"));
+        crashJudge=true;
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->service.rejudgeSubmission(teacher.getId(),classroom.getId(),practiceId,submitted.id()))
+                    .isInstanceOf(AssertionError.class);
+        } finally {crashJudge=false;}
+        assertThat(jdbc.queryForObject("SELECT rejudge_context FROM tbl_practice_submission WHERE id=?",String.class,submitted.id()))
+                .contains("requestedBy","requestedAt","5 5","10");
+        var hidden=testcases.findByPracticeIdAndVersionOrderByOrderIndexAsc(practiceId,1).stream().filter(t->!t.isSample()).findFirst().orElseThrow();
+        service.updateTestcase(teacher.getId(),classroom.getId(),practiceId,hidden.getId(),new TestcaseInput("changed","999",false,1),false);
+        jdbc.update("UPDATE tbl_practice_submission SET rejudge_lease_until=? WHERE id=?",
+                java.sql.Timestamp.from(Instant.parse("2026-11-15T03:00:00Z")),submitted.id());
+        service.recoverExpiredRejudges(20);
+        var recovered=jdbc.queryForMap("SELECT * FROM tbl_practice_evaluation WHERE submission_id=? AND sequence_no=2",submitted.id());
+        assertThat(recovered.get("status")).isEqualTo("FAILED");
+        assertThat(recovered.get("testcase_version")).isEqualTo(1);
+        assertThat(recovered.get("testcase_snapshot").toString()).contains("5 5").doesNotContain("changed","999");
+        assertThat(recovered.get("requested_by")).isEqualTo(teacher.getId());
+        assertThat(recovered.get("requested_at")).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT rejudge_context FROM tbl_practice_submission WHERE id=?",String.class,submitted.id())).isNull();
+        assertThat(jdbc.queryForObject("SELECT verdict FROM tbl_practice_submission WHERE id=?",String.class,submitted.id())).isEqualTo("ACCEPTED");
+        service.rejudgeSubmission(teacher.getId(),classroom.getId(),practiceId,submitted.id());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_practice_evaluation WHERE submission_id=?",Integer.class,submitted.id())).isEqualTo(3);
+    }
+
+    @Test
+    void rejudgeRemovesCompletionOnlyWhenNoOfficialAcceptedSubmissionRemains() {
+        insideJudge=new CountDownLatch(1);
+        var first=service.submit(student.getId(),classroom.getId(),practiceId,new CodeRequest(PracticeLanguage.JAVA,"class Main {}"));
+        desiredVerdict=PracticeVerdict.WRONG_ANSWER;
+        service.rejudgeSubmission(teacher.getId(),classroom.getId(),practiceId,first.id());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_practice_completion WHERE practice_id=?",Integer.class,practiceId)).isZero();
+        desiredVerdict=PracticeVerdict.ACCEPTED;
+        var second=service.submit(student.getId(),classroom.getId(),practiceId,new CodeRequest(PracticeLanguage.JAVA,"class Main {}"));
+        var third=service.submit(student.getId(),classroom.getId(),practiceId,new CodeRequest(PracticeLanguage.JAVA,"class Main {}"));
+        desiredVerdict=PracticeVerdict.WRONG_ANSWER;
+        service.rejudgeSubmission(teacher.getId(),classroom.getId(),practiceId,second.id());
+        assertThat(jdbc.queryForObject("SELECT first_accepted_submission_id FROM tbl_practice_completion WHERE practice_id=?",UUID.class,practiceId)).isEqualTo(third.id());
+    }
+
+    @Test
+    void concurrentRejudgeIsRejectedWhileTheFirstRunsOutsideTheTransaction() throws Exception {
+        insideJudge=new CountDownLatch(1);
+        var submitted=service.submit(student.getId(),classroom.getId(),practiceId,new CodeRequest(PracticeLanguage.JAVA,"class Main {}"));
+        rejudgeEntered=new CountDownLatch(1);releaseRejudge=new CountDownLatch(1);
+        try(var pool=Executors.newSingleThreadExecutor()) {
+            var pending=pool.submit(()->service.rejudgeSubmission(teacher.getId(),classroom.getId(),practiceId,submitted.id()));
+            try {
+                assertThat(rejudgeEntered.await(10,TimeUnit.SECONDS)).isTrue();
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->service.rejudgeSubmission(teacher.getId(),classroom.getId(),practiceId,submitted.id()))
+                        .isInstanceOfSatisfying(com.algolearner.platform.common.exception.ApiException.class,
+                                error->assertThat(error.getHttpStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT));
+            } finally { releaseRejudge.countDown(); }
+            assertThat(pending.get(20,TimeUnit.SECONDS).verdict()).isEqualTo(PracticeVerdict.ACCEPTED);
+        } finally { rejudgeEntered=null;releaseRejudge=null; }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_practice_evaluation WHERE submission_id=?",Integer.class,submitted.id())).isEqualTo(2);
     }
 
     @Test

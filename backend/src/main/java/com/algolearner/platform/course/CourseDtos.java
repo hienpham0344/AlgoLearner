@@ -38,7 +38,11 @@ public final class CourseDtos {
 
     public record Block(@NotNull BlockType type, @Size(max = 100000) String text, @Size(max = 50000) String code,
                         @Size(max = 30) String language, @Size(max = 2048) String imageUrl, @Size(max = 255) String alt,
-                        UUID problemId, UUID quizId) {
+                        UUID problemId, UUID quizId, UUID imageFileId) {
+        public Block(BlockType type, String text, String code, String language, String imageUrl, String alt,
+                     UUID problemId, UUID quizId) {
+            this(type, text, code, language, imageUrl, alt, problemId, quizId, null);
+        }
         public static Block text(String text) { return new Block(BlockType.TEXT, text, null, null, null, null, null, null); }
     }
 

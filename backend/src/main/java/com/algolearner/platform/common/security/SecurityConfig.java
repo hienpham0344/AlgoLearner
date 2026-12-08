@@ -1,10 +1,17 @@
 package com.algolearner.platform.common.security;
 
+import com.algolearner.platform.audit.SecurityEventLogger;
+import com.algolearner.platform.audit.diagnostic.SystemDiagnosticFilter;
+import com.algolearner.platform.audit.diagnostic.SystemDiagnosticLogService;
+import com.algolearner.platform.auth.AccountRole;
+import com.algolearner.platform.auth.AdminMfaPolicy;
+import com.algolearner.platform.auth.InternalSessionAccess;
 import com.algolearner.platform.common.dto.ApiErrorResponse;
 import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
-import com.algolearner.platform.auth.InternalSessionAccess;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,11 +29,10 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
-import java.util.List;
-import java.util.UUID;
 
 @Configuration
 @EnableMethodSecurity
@@ -34,9 +40,12 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain security(HttpSecurity http, AccountAccess accounts,
-            ObjectProvider<InternalSessionAccess> internalSessions, ObjectMapper mapper, JwtDecoder decoder) throws Exception {
-        var normalAuthentication = authentication(decoder, accounts, internalSessions, false);
-        var readOnlyAuthentication = authentication(decoder, accounts, internalSessions, true);
+            ObjectProvider<InternalSessionAccess> internalSessions, ObjectMapper mapper,
+            JwtDecoder decoder, ObjectProvider<AdminMfaPolicy> mfaPolicies,
+            ObjectProvider<SystemDiagnosticLogService> diagnostics, ObjectProvider<AccountRepository> accountRepository)
+            throws Exception {
+        var normalAuthentication = authentication(decoder, accounts, internalSessions, mfaPolicies, false);
+        var readOnlyAuthentication = authentication(decoder, accounts, internalSessions, mfaPolicies, true);
         var paths = PathPatternRequestMatcher.withDefaults();
         var systemReports = new OrRequestMatcher(
                 paths.matcher("/api/v1/admin/reports/{reportType}"),
@@ -47,15 +56,21 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/status", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
                         "/api/v1/auth/verify-otp", "/api/v1/auth/resend-otp", "/api/v1/auth/forgot-password",
-                        "/api/v1/auth/reset-password", "/api/v1/auth/refresh-token", "/api/v1/auth/logout").permitAll()
+                        "/api/v1/auth/reset-password", "/api/v1/auth/refresh-token", "/api/v1/auth/logout",
+                        "/api/v1/auth/admin/mfa/challenge", "/api/v1/auth/admin/mfa/enrollment",
+                        "/api/v1/auth/admin/mfa/verify", "/api/v1/auth/admin/mfa/recovery").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/users/me/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/users/*/profile", "/api/v1/users/*/profile/avatar").permitAll()
+                .requestMatchers("/api/v1/courses/contributions", "/api/v1/courses/contributions/**",
+                        "/api/v1/courses/*/contribution", "/api/v1/courses/*/contribution/**",
+                        "/api/v1/courses/enrollments/**").authenticated()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(oauth -> oauth
                 .bearerTokenResolver(bearerTokenResolver())
                 .authenticationManagerResolver(request -> systemReports.matches(request)
                         ? readOnlyAuthentication : normalAuthentication)
                 .authenticationEntryPoint((request, response, ex) -> {
+                    SecurityEventLogger.denied(request, 401, "UNAUTHORIZED_ACCESS");
                     response.setStatus(ErrorCode.UNAUTHORIZED_ACCESS.getHttpStatus().value());
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                     mapper.writeValue(response.getOutputStream(), ApiErrorResponse.builder()
@@ -65,6 +80,7 @@ public class SecurityConfig {
                 }))
             .exceptionHandling(errors -> errors
                 .authenticationEntryPoint((request, response, ex) -> {
+                    SecurityEventLogger.denied(request, 401, "UNAUTHORIZED_ACCESS");
                     response.setStatus(ErrorCode.UNAUTHORIZED_ACCESS.getHttpStatus().value());
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                     mapper.writeValue(response.getOutputStream(), ApiErrorResponse.builder()
@@ -73,6 +89,7 @@ public class SecurityConfig {
                             .path(request.getRequestURI()).build());
                 })
                 .accessDeniedHandler((request, response, ex) -> {
+                    SecurityEventLogger.denied(request, 403, "FORBIDDEN_OPERATION");
                     response.setStatus(ErrorCode.FORBIDDEN_OPERATION.getHttpStatus().value());
                     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                     mapper.writeValue(response.getOutputStream(), ApiErrorResponse.builder()
@@ -80,11 +97,14 @@ public class SecurityConfig {
                             .message(ErrorCode.FORBIDDEN_OPERATION.getMessage())
                             .path(request.getRequestURI()).build());
                 }));
+        diagnostics.ifAvailable(logs -> http.addFilterAfter(
+                new SystemDiagnosticFilter(logs, accountRepository), SecurityContextHolderFilter.class));
         return http.build();
     }
 
     private static ProviderManager authentication(JwtDecoder decoder, AccountAccess accounts,
                                                    ObjectProvider<InternalSessionAccess> internalSessions,
+                                                   ObjectProvider<AdminMfaPolicy> mfaPolicies,
                                                    boolean readOnly) {
         var provider = new JwtAuthenticationProvider(decoder);
         provider.setJwtAuthenticationConverter(token -> {
@@ -104,6 +124,12 @@ public class SecurityConfig {
                             .orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED_ACCESS));
                 } else {
                     role = accounts.activeRole(accountId);
+                    var mfa = mfaPolicies.getIfAvailable();
+                    List<String> methods = token.getClaimAsStringList("amr");
+                    if (mfa != null && mfa.requires(AccountRole.valueOf(role))
+                            && (methods == null || (!methods.contains("totp") && !methods.contains("mfa")))) {
+                        throw new ApiException(ErrorCode.UNAUTHORIZED_ACCESS);
+                    }
                 }
                 return new JwtAuthenticationToken(token, List.of(new SimpleGrantedAuthority("ROLE_" + role)), token.getSubject());
             } catch (ApiException | IllegalArgumentException ex) {
@@ -124,7 +150,11 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/resend-otp"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/forgot-password"),
                 paths.matcher(HttpMethod.POST, "/api/v1/auth/reset-password"),
-                paths.matcher(HttpMethod.POST, "/api/v1/auth/refresh-token"));
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/refresh-token"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/admin/mfa/challenge"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/admin/mfa/enrollment"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/admin/mfa/verify"),
+                paths.matcher(HttpMethod.POST, "/api/v1/auth/admin/mfa/recovery"));
         return request -> publicUnauthenticatedEndpoints.matches(request) ? null : delegate.resolve(request);
     }
 

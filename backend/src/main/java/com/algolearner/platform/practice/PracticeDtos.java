@@ -32,7 +32,12 @@ public final class PracticeDtos {
             @Schema(description = "DRAFT (default) or PUBLISHED") PracticeStatus status,
             @Size(max = 100) List<@Valid @NotNull TestcaseInput> testcases,
             Instant deadline,
-            Integer maxScore) { }
+            Integer maxScore, com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) {
+        public CreatePractice(String title,String description,PracticeProblemType problemType,UUID lessonId,Set<PracticeLanguage> allowedLanguages,
+                Map<PracticeLanguage,String> starterCode,Integer timeLimitMs,Integer memoryLimitMb,PracticeStatus status,List<TestcaseInput> testcases,Instant deadline,Integer maxScore) {
+            this(title,description,problemType,lessonId,allowedLanguages,starterCode,timeLimitMs,memoryLimitMb,status,testcases,deadline,maxScore,null);
+        }
+    }
 
     @Schema(description = "Partial update; omitted fields keep their value")
     public record UpdatePractice(
@@ -47,7 +52,12 @@ public final class PracticeDtos {
             @Min(100) @Max(5000) Integer timeLimitMs,
             @Min(16) @Max(512) Integer memoryLimitMb,
             Instant deadline,
-            Integer maxScore) { }
+            Integer maxScore, com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) {
+        public UpdatePractice(String title,String description,PracticeProblemType problemType,UUID lessonId,Boolean clearLessonId,
+                Set<PracticeLanguage> allowedLanguages,Map<PracticeLanguage,String> starterCode,Integer timeLimitMs,Integer memoryLimitMb,Instant deadline,Integer maxScore) {
+            this(title,description,problemType,lessonId,clearLessonId,allowedLanguages,starterCode,timeLimitMs,memoryLimitMb,deadline,maxScore,null);
+        }
+    }
 
     public record ChangeStatus(@NotNull PracticeStatus status) { }
 
@@ -81,7 +91,7 @@ public final class PracticeDtos {
                                  Set<PracticeLanguage> allowedLanguages, int timeLimitMs, int memoryLimitMb,
                                  PracticeStatus status, boolean available, int testcaseVersion,
                                  CompletionStatus completionStatus, List<SampleTestcase> sampleTestcases,
-                                 Instant createdAt, Instant updatedAt) { }
+                                 Instant createdAt, Instant updatedAt, com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) { }
 
     /** Teacher-only view including hidden testcases. */
     public record TeacherTestcase(UUID id, int version, String input, String expectedOutput, boolean sample, int orderIndex) { }
@@ -95,6 +105,10 @@ public final class PracticeDtos {
                                  PracticeLanguage language, String code, int testcaseVersion, PracticeVerdict verdict,
                                  int testsPassed, int totalTests, Integer runtimeMs, Integer memoryKb,
                                  RejudgeStatus rejudgeStatus, Instant submittedAt) { }
+
+    public record EvaluationView(UUID id, int sequenceNumber, String triggerType, String status, int testcaseVersion,
+                                 PracticeVerdict verdict, Integer testsPassed, Integer totalTests, Integer runtimeMs, Integer memoryKb,
+                                 UUID requestedBy, Instant requestedAt, Instant evaluatedAt, String testcaseSnapshot, String executionConfig, String judgeDetails) { }
 
     public record ProgressView(UUID studentId, String username, CompletionStatus status, Instant completedAt) { }
 }

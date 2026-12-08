@@ -589,17 +589,23 @@ public class AssignmentService {
 
     @Transactional
     public UUID runCode(UUID student, UUID classId, UUID assignmentId, UUID attemptId, UUID questionId, String source) {
+        return runCode(student,classId,assignmentId,attemptId,questionId,source,null);
+    }
+
+    @Transactional
+    public UUID runCode(UUID student, UUID classId, UUID assignmentId, UUID attemptId, UUID questionId, String source,String customInput) {
         requireClassroom(classId); requireActiveStudent(classId,student);
-        var assignment=lockedAssignment(assignmentId,classId);
-        var attempt=attempts.findForUpdateById(attemptId).orElseThrow(()->new ResourceNotFoundException("Attempt not found"));
-        requireAttemptScope(attempt,classId,assignmentId);
-        if(!attempt.getStudent().getId().equals(student) || attempt.getStatus()!=AttemptStatus.IN_PROGRESS)
+        var assignment=readableStudentAssignment(classId,assignmentId);
+        var attempt=ownAttempt(student,classId,assignmentId,attemptId);
+        if(attempt.getStatus()!=AttemptStatus.IN_PROGRESS)
             throw new ApiException(ErrorCode.FORBIDDEN_OPERATION);
         requireWritable(assignment,effectiveSubmissionTime(attempt));
         if(isTimeExpired(attempt,assignment))throw new ApiException(ErrorCode.FORBIDDEN_OPERATION);
         var question=frozenQuestion(attempt,questionId);
         if(question==null || question.type()!=QuestionType.CODE || source==null || source.isBlank())throw new ApiException(ErrorCode.VALIDATION_FAILED);
-        return codeJudge.evaluate(attempt,question,source,true);
+        if(customInput!=null && customInput.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536)
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,"Custom input is limited to 64 KiB");
+        return codeJudge.run(attempt,question,source,customInput);
     }
 
     @Transactional
