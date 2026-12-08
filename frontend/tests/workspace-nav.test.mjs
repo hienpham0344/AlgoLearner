@@ -27,6 +27,11 @@ test('student taskbar excludes Class lessons, Notifications and Profile and keep
   const onClassroomLessons = getWorkspaceNavItems('STUDENT', '/student/classrooms/cls-algo-2026/lessons');
   const lessonsMap = Object.fromEntries(onClassroomLessons.map((item) => [item.label, item]));
   assert.equal(lessonsMap['My classes'].isCurrent, true);
+
+  const onClassroomPractice = getWorkspaceNavItems('STUDENT', '/student/classrooms/cls-algo-2026/practice');
+  const practiceMap = Object.fromEntries(onClassroomPractice.map((item) => [item.label, item]));
+  assert.equal(practiceMap['My classes'].isCurrent, true);
+  assert.equal(practiceMap['Coding practice'].isCurrent, false);
 });
 
 test('teacher taskbar exposes public practice and proposals while admin keeps its separate workspace', () => {

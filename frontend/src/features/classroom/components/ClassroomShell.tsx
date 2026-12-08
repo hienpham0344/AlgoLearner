@@ -24,10 +24,11 @@ export interface ClassroomShellProps {
   breadcrumbChild?: ReactNode;
   className?: string;
   isNavigationLoading?: boolean;
+  hideBackBar?: boolean;
   children: ReactNode | ((model: ClassroomShellModel) => ReactNode);
 }
 
-function ClassroomShellContent({ classId, role, level, section, breadcrumbChild, className, isNavigationLoading, children }: ClassroomShellProps) {
+function ClassroomShellContent({ classId, role, level, section, breadcrumbChild, className, isNavigationLoading, hideBackBar = false, children }: ClassroomShellProps) {
   const source = useClassroomSource();
   const model = useClassroomShellData({ classId, role, level });
   const location = useLocation();
@@ -59,7 +60,7 @@ function ClassroomShellContent({ classId, role, level, section, breadcrumbChild,
       <ClassroomNavigation classId={classId} role={role} effectiveRole={source.effectiveRole} section={activeSection}
         search={location.search} isPreview={source.isPreview} canManage={model.canManage} counts={counts}
         isLoading={isNavigationLoading} />
-    </> : <ClassroomBackBar classId={classId} role={role} section={activeSection} classroomName={classroom?.name}
+    </> : hideBackBar ? null : <ClassroomBackBar classId={classId} role={role} section={activeSection} classroomName={classroom?.name}
       breadcrumbChild={breadcrumbChild} search={location.search} isPreview={source.isPreview} />}
     {model.error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{model.error} <button type="button" className="underline" onClick={model.retry}>Retry</button></p>
       : model.isLoading ? (typeof children === 'function' ? children(model) : <p role="status" className="text-sm text-slate-600">Loading classroom…</p>)

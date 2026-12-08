@@ -385,7 +385,7 @@ export const DashboardPage = () => {
       <div className="dashboard-intro">
         <div>
           <span className="dashboard-eyebrow">YOUR LEARNING SPACE</span>
-          <h1>Keep building.</h1>
+          <h1>Keep building<span className="dashboard-heading-dot">.</span></h1>
           <p>Pick up where you left off, {firstName}.</p>
         </div>
         <span className="dashboard-today">{todayFormatter.format(new Date())}</span>
@@ -419,7 +419,7 @@ export const DashboardPage = () => {
           )}
         </div>
       ) : (
-        <div className={`dashboard-grid${loading ? ' dashboard-loading' : ''}`} role={loading ? 'status' : undefined} aria-label={loading ? 'Loading student dashboard' : undefined} aria-busy={loading}>
+        <div className={`dashboard-grid dashboard-grid--student${loading ? ' dashboard-loading' : ''}`} role={loading ? 'status' : undefined} aria-label={loading ? 'Loading student dashboard' : undefined} aria-busy={loading}>
           {loading && <span className="sr-only">Loading dashboard data…</span>}
           <div className="dashboard-primary">
             <section aria-labelledby="learning-title" id="learning" className="dashboard-learning-section">
@@ -428,8 +428,8 @@ export const DashboardPage = () => {
                 <h2 id="learning-title">Continue learning</h2>
               </div>
 
-              <div className="dashboard-learning-card" data-entered={progressEntered ? 'true' : 'false'}>
-                <InteractiveCourseBackground />
+              <div className="dashboard-learning-card dashboard-learning-card--student" data-entered={progressEntered ? 'true' : 'false'}>
+                <InteractiveCourseBackground accentParticles />
                 {loading || featuredCourse ? (
                   <>
                     <div className="dashboard-learning-content">

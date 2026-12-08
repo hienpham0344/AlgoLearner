@@ -340,7 +340,7 @@ export const PracticeStudioPage: React.FC = () => {
     <div
       className={
         isEmbeddedInClassroomShell
-          ? 'practice-studio practice-view-enter px-0! py-0!'
+          ? 'practice-studio practice-studio--embedded practice-view-enter'
           : 'practice-studio practice-view-enter'
       }
     >

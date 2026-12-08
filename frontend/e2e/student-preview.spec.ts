@@ -87,7 +87,7 @@ test('lesson preview hides management, keeps completion temporary, and preserves
   await expect(page.getByRole('button', { name: 'Edit lesson' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Student progress' })).toHaveCount(0);
   await expect(page.getByLabel('Upload lesson material')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Mark as completed', exact: true }).click();
+  await page.getByRole('button', { name: 'Complete lesson', exact: true }).first().click();
   await expect(page.getByText('Completed in preview', { exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   expect(await page.evaluate(() => localStorage.getItem('algolearner_lesson_read_pct_v1'))).toBe(before);

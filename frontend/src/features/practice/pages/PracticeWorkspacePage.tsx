@@ -877,8 +877,6 @@ export const PracticeWorkspacePage: React.FC = () => {
   const effectiveEditorHeight =
     effectiveLayoutMode === 'console' ? 42 : splitLayout.editorHeightPercent;
 
-  const contextLabel =
-    scope === 'classroom' ? classroomDetailQuery.data?.name || 'Class practice' : 'Public practice';
   const displayTitle = problem?.title ?? cachedSummaryTitle ?? 'Coding workspace';
 
   if (!hasWorkspaceAccess) {
@@ -905,7 +903,6 @@ export const PracticeWorkspacePage: React.FC = () => {
       <WorkspaceTopbar
         backHref={safeBackHref}
         backLabel={backLabel}
-        contextLabel={contextLabel}
         problemTitle={displayTitle}
         layoutMode={effectiveLayoutMode}
         onLayoutModeChange={handleLayoutModeChange}

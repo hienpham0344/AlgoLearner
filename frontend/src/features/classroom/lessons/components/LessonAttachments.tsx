@@ -6,8 +6,14 @@ import { lessonMockStore } from '../mock/lessonMockStore';
 import { SUPPORTED_EXTENSIONS, formatBytes, validateAttachment } from '../lessonRules';
 import type { Lesson, LessonCapabilities } from '../types';
 
-interface Props { lesson: Lesson; editable: boolean; policy: LessonCapabilities | null; onChanged: () => Promise<void> }
-export function LessonAttachments({ lesson, editable, policy, onChanged }: Props) {
+interface Props {
+  lesson: Lesson;
+  editable: boolean;
+  policy: LessonCapabilities | null;
+  onChanged: () => Promise<void>;
+  variant?: 'card' | 'notebook';
+}
+export function LessonAttachments({ lesson, editable, policy, onChanged, variant = 'card' }: Props) {
   const isPrototypeDemo = useIsPrototypeDemo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -53,6 +59,79 @@ export function LessonAttachments({ lesson, editable, policy, onChanged }: Props
     catch (failure) { setError(lessonError(failure)); }
     finally { setBusy(false); }
   }
+  if (variant === 'notebook') {
+    return (
+      <section className="nb-resource-block" aria-label="Lesson materials">
+        <div className="nb-resource-heading-row">
+          <h2 className="nb-resource-heading">Lesson resources</h2>
+          <span className="nb-resource-count">{lesson.attachments.length}</span>
+        </div>
+        {error && <p role="alert" className="lesson-alert">{error}</p>}
+        {notice && <p role="status" className="lesson-notice">{notice}</p>}
+        {lesson.attachments.length === 0 ? (
+          <p className="nb-muted-line">No files attached to this lesson.</p>
+        ) : (
+          <ul className="nb-file-list">
+            {lesson.attachments.map(file => {
+              const ext = file.name.includes('.') ? file.name.split('.').pop()?.toUpperCase() : null;
+              return (
+                <li key={file.id} className="nb-file-row">
+                  <div className="nb-file-meta">
+                    <span className="nb-file-name">{file.name}</span>
+                    <span className="nb-file-sub">
+                      {ext ? `${ext} · ` : ''}{formatBytes(file.size)}
+                    </span>
+                  </div>
+                  <div className="lesson-actions">
+                    <button
+                      type="button"
+                      className="nb-download-btn"
+                      disabled={busy}
+                      aria-label={`Download ${file.name}`}
+                      onClick={() => void download(file.id, file.name)}
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      <span>Download</span>
+                    </button>
+                    {editable && (
+                      <button
+                        type="button"
+                        className="lesson-icon-button danger"
+                        disabled={busy}
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() => void remove(file.id)}
+                      >
+                        <Trash2 size={17} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {editable && (
+          <div className="lesson-upload">
+            <label htmlFor="lesson-file"><Upload size={18} aria-hidden="true" />Attach a document or image</label>
+            <input
+              id="lesson-file"
+              type="file"
+              accept={allowed}
+              disabled={busy || !policy?.uploadsAvailable || !allowed || policy.maxFileSizeBytes <= 0}
+              onChange={event => void upload(event)}
+              aria-describedby="lesson-upload-help"
+            />
+            <p id="lesson-upload-help" className="lesson-muted">
+              {policy?.uploadsAvailable && allowed
+                ? `${allowed} · Up to ${formatBytes(policy.maxFileSizeBytes)}`
+                : 'Uploads are currently unavailable. Your saved content is preserved.'}
+            </p>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return <section className="lesson-panel lesson-attachments" aria-label="Lesson materials">
     <div className="lesson-section-head"><h2><Paperclip size={18} aria-hidden="true" />Lesson materials</h2><span className="lesson-count">{lesson.attachments.length}</span></div>
     {error && <p role="alert" className="lesson-alert">{error}</p>}

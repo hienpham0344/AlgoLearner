@@ -100,12 +100,6 @@ async function installShellFixture(page: Page, role: 'TEACHER' | 'STUDENT') {
   await page.route('**/api/v1/classrooms/class-shell', route =>
     route.fulfill({ json: { success: true, data: classroom } }),
   );
-  await page.route('**/api/v1/classrooms/class-shell/lessons/capabilities', route =>
-    route.fulfill({ json: { success: true, data: { uploadsAvailable: false, activityLinkingAvailable: false, allowedExtensions: [] } } }),
-  );
-  await page.route('**/api/v1/classrooms/class-shell/lessons/lesson-1', route =>
-    route.fulfill({ json: { success: true, data: lesson } }),
-  );
   await page.route('**/api/v1/classrooms/class-shell/lessons**', route =>
     route.fulfill({
       json: {
@@ -116,6 +110,12 @@ async function installShellFixture(page: Page, role: 'TEACHER' | 'STUDENT') {
         },
       },
     }),
+  );
+  await page.route('**/api/v1/classrooms/class-shell/lessons/capabilities', route =>
+    route.fulfill({ json: { success: true, data: { uploadsAvailable: false, activityLinkingAvailable: false, allowedExtensions: [] } } }),
+  );
+  await page.route('**/api/v1/classrooms/class-shell/lessons/lesson-1', route =>
+    route.fulfill({ json: { success: true, data: lesson } }),
   );
   await page.route('**/api/v1/classrooms/class-shell/assignments/assignment-1', route =>
     route.fulfill({ json: { success: true, data: assignment } }),
@@ -247,7 +247,7 @@ test('teacher Level 1 sections share one full banner and full nav, and Level 2 u
   await page.goto(`${base}/teacher/classrooms/class-shell/lessons/lesson-1?preview=student`);
   await expect(summary).toHaveCount(0);
   await expect(nav).toHaveCount(0);
-  const backLink = page.getByRole('link', { name: 'Back to Lessons', exact: true });
+  const backLink = page.getByRole('link', { name: 'All lessons', exact: true });
   await expect(backLink).toHaveAttribute('href', /\/teacher\/classrooms\/class-shell\/lessons\?preview=student$/);
   await backLink.click();
   await expect(page).toHaveURL(/\/teacher\/classrooms\/class-shell\/lessons\?preview=student$/);
