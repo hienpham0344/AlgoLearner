@@ -84,12 +84,17 @@ class PublicEvaluationNoticeError extends Error {
   }
 }
 
+const PUBLIC_EVALUATION_POLL_TIMEOUT_MS = 45_000;
+
 async function pollPublicEvaluation(
   problemId: string,
   jobId: string,
   isCancelled: () => boolean,
+  timeoutMs = PUBLIC_EVALUATION_POLL_TIMEOUT_MS,
 ): Promise<PublicEvaluationResult> {
-  for (let attempt = 0; attempt < 63; attempt++) {
+  const deadline = Date.now() + timeoutMs;
+  let attempt = 0;
+  while (Date.now() < deadline) {
     const result = await publicPracticeApi.jobResult(problemId, jobId);
     if (isCancelled()) return result;
     if (result.verdict === 'INFRASTRUCTURE_ERROR') {
@@ -103,16 +108,20 @@ async function pollPublicEvaluation(
     if (result.verdict !== 'QUEUED' && result.verdict !== 'RUNNING') {
       return result;
     }
-    const delayMs = attempt < 30 ? 400 : 1000;
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    const delayMs = Math.min(attempt < 25 ? 400 : 1000, remainingMs);
+    attempt++;
     await new Promise(resolve => window.setTimeout(resolve, delayMs));
   }
   const latest = await publicPracticeApi.jobResult(problemId, jobId);
+  if (isCancelled()) return latest;
   if (latest.verdict === 'QUEUED' || latest.verdict === 'RUNNING') {
     throw new PublicEvaluationNoticeError({
       kind: 'infrastructure',
-      heading: 'Evaluation still in progress',
+      heading: 'Evaluation timed out',
       message:
-        'The Code Judge is still processing this request. Check Submission history shortly for the final verdict.',
+        'The Code Judge remained queued or running past the 45-second timeout. Retry your request or check Submission history shortly.',
     });
   }
   if (latest.verdict === 'INFRASTRUCTURE_ERROR') {
@@ -157,6 +166,8 @@ export const PracticeWorkspacePage: React.FC = () => {
   const [language, setLanguage] = useState<PracticeLanguage>('JAVA');
   const [code, setCode] = useState('');
   const [customInput, setCustomInput] = useState('');
+  const [inputMode, setInputMode] = useState<'testcases' | 'custom'>('testcases');
+  const activeCustomInput = inputMode === 'custom' ? customInput : '';
   const [splitLayout, setSplitLayout] = useState<WorkspaceSplitLayout>(() => readWorkspaceLayout());
   const [leftTab, setLeftTab] = useState<ReadingTab>('description');
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>('testcases');
@@ -281,6 +292,25 @@ export const PracticeWorkspacePage: React.FC = () => {
     queryFn: () => publicPracticeApi.detail(practiceId),
     enabled: hasWorkspaceAccess && scope === 'public' && Boolean(practiceId),
     staleTime: 60_000,
+    retry: false,
+  });
+
+  const publicSolvedQuery = useQuery({
+    queryKey: [...practiceKeys.all, 'public-solved', practiceId, publicProblemQuery.data?.title],
+    queryFn: async () => {
+      const title = publicProblemQuery.data!.title;
+      const first = await publicPracticeApi.list({ q: title, page: 0, size: 100 });
+      const match = first.items.find(item => item.id === practiceId);
+      if (match) return Boolean(match.solved);
+      for (let page = 1; page < first.pagination.totalPages; page++) {
+        const next = await publicPracticeApi.list({ q: title, page, size: 100 });
+        const found = next.items.find(item => item.id === practiceId);
+        if (found) return Boolean(found.solved);
+      }
+      return false;
+    },
+    enabled: hasWorkspaceAccess && scope === 'public' && Boolean(publicProblemQuery.data?.title),
+    staleTime: 30_000,
     retry: false,
   });
 
@@ -530,6 +560,7 @@ export const PracticeWorkspacePage: React.FC = () => {
       const jobId = await publicPracticeApi.run(practiceId, {
         language: input.language,
         source: input.sourceCode,
+        ...(input.customInput ? { customInput: input.customInput } : {}),
         requestKey: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       });
       const evalRes = await pollPublicEvaluation(
@@ -539,14 +570,16 @@ export const PracticeWorkspacePage: React.FC = () => {
       );
       return {
         verdict: evalRes.verdict,
+        runtimeMs: evalRes.runtimeMs,
+        compilerOutput: evalRes.compilerOutput,
         cases: evalRes.cases.map(c => ({
           index: c.index,
-          input: c.input ?? '',
+          input: c.input ?? input.customInput ?? '',
           expectedOutput: c.expectedOutput ?? '',
           verdict: c.verdict,
-          stdout: c.actualOutput ?? '',
-          stderr: '',
-          runtimeMs: null,
+          stdout: c.stdout ?? c.actualOutput ?? '',
+          stderr: c.stderr ?? '',
+          runtimeMs: c.runtimeMs ?? null,
         })),
       };
     },
@@ -591,8 +624,8 @@ export const PracticeWorkspacePage: React.FC = () => {
         language: input.language,
         testsPassed: evalRes.passed,
         totalTests: evalRes.total,
-        runtimeMs: null,
-        memoryKb: null,
+        runtimeMs: evalRes.runtimeMs,
+        memoryKb: evalRes.memoryUsedKb,
         testcaseVersion: evalRes.generation,
         submittedAt: new Date().toISOString(),
       };
@@ -607,15 +640,15 @@ export const PracticeWorkspacePage: React.FC = () => {
       !isBusy,
   );
   const canRun = canExecute && Boolean(
-    problem && (problem.samples.length > 0 || (scope === 'classroom' && customInput.length > 0)),
+    problem && (problem.samples.length > 0 || activeCustomInput.length > 0),
   );
 
   const execute = useCallback(
     async (action: 'run' | 'submit') => {
       if (!canExecute || (action === 'run' && !canRun) || !problem || inFlightRef.current) return;
 
-      if (action === 'run' && scope === 'classroom' && customInput) {
-        const byteErr = validateCustomInputBytes(customInput);
+      if (action === 'run' && activeCustomInput) {
+        const byteErr = validateCustomInputBytes(activeCustomInput);
         if (byteErr) {
           setConsoleTab('result');
           setMobileTab('tests');
@@ -636,7 +669,7 @@ export const PracticeWorkspacePage: React.FC = () => {
 
       const version = ++requestVersionRef.current;
       const snapshot = code;
-      const inputSnapshot = customInput;
+      const inputSnapshot = activeCustomInput;
       inFlightRef.current = true;
       setLastAction(action);
       setExecutionError(null);
@@ -660,7 +693,7 @@ export const PracticeWorkspacePage: React.FC = () => {
           const res = await runMutation.mutateAsync({
             language,
             sourceCode: snapshot,
-            ...(customInput ? { customInput } : {}),
+            ...(inputSnapshot ? { customInput: inputSnapshot } : {}),
             version,
           });
           if (version === requestVersionRef.current) {
@@ -713,7 +746,7 @@ export const PracticeWorkspacePage: React.FC = () => {
       canExecute,
       canRun,
       problem,
-      customInput,
+      activeCustomInput,
       code,
       runMutation,
       language,
@@ -729,12 +762,12 @@ export const PracticeWorkspacePage: React.FC = () => {
   const executeRef = useRef(execute);
   executeRef.current = execute;
 
-  // Global Ctrl/Cmd + Enter shortcut for Run Code
+  // Global Ctrl/Cmd + Enter shortcut for Run Code; Ctrl/Cmd + Shift + Enter for Submit
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      if (!event.repeat && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault();
-        void executeRef.current('run');
+        void executeRef.current(event.shiftKey ? 'submit' : 'run');
       }
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
@@ -831,7 +864,8 @@ export const PracticeWorkspacePage: React.FC = () => {
   const handleUseCustomInput = useCallback(
     (input: string) => {
       setCustomInput(input);
-      setConsoleTab('testcases');
+      setInputMode('custom');
+      setConsoleTab('custom');
       setMobileTab('tests');
       updateLayout(prev => ({
         ...prev,
@@ -848,10 +882,12 @@ export const PracticeWorkspacePage: React.FC = () => {
     scope === 'classroom' ? classPracticeQuery.error : publicProblemQuery.error;
 
   const isCompleted =
-    problem?.completionStatus === 'COMPLETED' || submissionOutcome?.verdict === 'ACCEPTED';
+    problem?.completionStatus === 'COMPLETED' ||
+    (scope === 'public' && publicSolvedQuery.data === true) ||
+    submissionOutcome?.verdict === 'ACCEPTED';
   const isResultStale =
     lastExecutedSnapshot !== null &&
-    (code !== lastExecutedSnapshot || (lastAction === 'run' && lastRunInput !== customInput));
+    (code !== lastExecutedSnapshot || (lastAction === 'run' && lastRunInput !== activeCustomInput));
 
   const effectiveEditorHeight =
     effectiveLayoutMode === 'console' ? 42 : splitLayout.editorHeightPercent;
@@ -1154,6 +1190,7 @@ export const PracticeWorkspacePage: React.FC = () => {
                         onChange={setCode}
                         onCursorChange={setCursorPos}
                         onRunShortcut={() => void executeRef.current('run')}
+                        onSubmitShortcut={() => void executeRef.current('submit')}
                         onEditorReady={editor => {
                           editorInstanceRef.current = editor;
                         }}
@@ -1225,14 +1262,18 @@ export const PracticeWorkspacePage: React.FC = () => {
               >
                 <ExecutionConsole
                   activeTab={consoleTab}
-                  onTabChange={setConsoleTab}
+                  onTabChange={tab => {
+                    setConsoleTab(tab);
+                    if (tab !== 'result') setInputMode(tab);
+                  }}
                   consoleState={effectiveConsoleState}
                   onConsoleStateChange={handleConsoleStateChange}
                   language={language}
                   onJumpToLine={handleJumpToLine}
                   samples={problem?.samples ?? []}
-                  supportsCustomInput={scope === 'classroom'}
-                  customInput={scope === 'classroom' ? customInput : ''}
+                  customInput={customInput}
+                  customInputActive={inputMode === 'custom'}
+                  lastRunUsedCustomInput={Boolean(lastRunInput)}
                   onCustomInputChange={setCustomInput}
                   isRunning={runMutation.isPending}
                   isSubmitting={submitMutation.isPending}

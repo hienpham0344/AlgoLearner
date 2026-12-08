@@ -3,7 +3,7 @@ import { Check, Code2, Copy, ExternalLink, HelpCircle, ImageOff } from 'lucide-r
 import { Link } from 'react-router-dom';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { Badge } from '@/components/ui/Badge';
+import { Badge } from './CourseBadge';
 import type { CourseBlock, QuizOutline } from '../types';
 import { isSafeHttpsUrl } from '../utils/courseFormatters';
 
@@ -59,7 +59,7 @@ export function LessonBlockRenderer({ block, courseId, quizzes = [], isPreviewOn
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
-        <pre className="overflow-x-auto p-4 text-sm leading-relaxed font-mono">
+        <pre tabIndex={0} className="overflow-x-auto p-4 text-sm leading-relaxed font-mono">
           <code>{codeText}</code>
         </pre>
       </div>
@@ -70,7 +70,7 @@ export function LessonBlockRenderer({ block, courseId, quizzes = [], isPreviewOn
     const safeUrl = isSafeHttpsUrl(block.imageUrl);
     if (!safeUrl || imgError) {
       return (
-        <div className="flex items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+        <div className="flex items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
           <ImageOff className="h-5 w-5 shrink-0" aria-hidden="true" />
           <span>{block.alt || 'Image unavailable or invalid HTTPS URL.'}</span>
         </div>
@@ -86,7 +86,7 @@ export function LessonBlockRenderer({ block, courseId, quizzes = [], isPreviewOn
           loading="lazy"
         />
         {block.alt && (
-          <figcaption className="text-xs text-slate-500 dark:text-slate-400">{block.alt}</figcaption>
+          <figcaption className="text-xs text-slate-600 dark:text-slate-300">{block.alt}</figcaption>
         )}
       </figure>
     );
@@ -129,7 +129,7 @@ export function LessonBlockRenderer({ block, courseId, quizzes = [], isPreviewOn
             Open quiz
           </Link>
         ) : (
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
             Enroll to take quiz
           </span>
         )}

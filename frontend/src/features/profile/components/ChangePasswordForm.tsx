@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios';
 import { authApi } from '@/features/auth/api/authApi';
 import type { ApiErrorResponse } from '@/types/api';
 
-export function ChangePasswordForm({ disabled = false }: { disabled?: boolean }) {
+export function ChangePasswordForm({ disabled = false, demo = false }: { disabled?: boolean; demo?: boolean }) {
   const [currentPassword, setCurrent] = useState('');
   const [newPassword, setNew] = useState('');
   const [confirmPassword, setConfirm] = useState('');
@@ -32,7 +32,9 @@ export function ChangePasswordForm({ disabled = false }: { disabled?: boolean })
     }
     setPending(true);
     try {
-      const result = await authApi.changePassword({ currentPassword, newPassword, confirmPassword });
+      const result = demo
+        ? { message: 'Demo password change simulated.' }
+        : await authApi.changePassword({ currentPassword, newPassword, confirmPassword });
       setCurrent('');
       setNew('');
       setConfirm('');

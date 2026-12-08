@@ -38,7 +38,7 @@ export function useJudgeRejudge(options: UseJudgeRejudgeOptions = {}) {
       try {
         const res = await judgeApi.rejudgeSubmission(submissionId, request);
         return res.data;
-      } catch (err: any) {
+      } catch (err) {
         throw parseJudgeError(err);
       }
     },

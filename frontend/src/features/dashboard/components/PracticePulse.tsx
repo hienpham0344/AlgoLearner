@@ -307,6 +307,16 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                 {gridData.columns.map((column, colIdx) => (
                   <div className="dashboard-activity-week" role="row" key={colIdx}>
                     {column.map(cell => {
+                      if (loading) {
+                        return (
+                          <span
+                            key={cell.dateKey}
+                            aria-hidden="true"
+                            className="dashboard-activity-cell"
+                          />
+                        );
+                      }
+
                       const isSelected = activeCellIndex === cell.flatIndex;
                       const solvedText =
                         cell.solvedCount === 0
@@ -320,13 +330,11 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                             cellRefs.current[cell.flatIndex] = el;
                           }}
                           type="button"
-                          disabled={loading}
-                          aria-hidden={loading || undefined}
-                          role={loading ? undefined : 'gridcell'}
+                          role="gridcell"
                           className="dashboard-activity-cell"
-                          data-level={loading ? undefined : cell.level}
+                          data-level={cell.level}
                           data-active={isSelected}
-                          aria-label={loading ? undefined : `${cell.dateLabel}: ${solvedText}`}
+                          aria-label={`${cell.dateLabel}: ${solvedText}`}
                           onMouseEnter={() => setActiveCellIndex(cell.flatIndex)}
                           onFocus={() => setActiveCellIndex(cell.flatIndex)}
                           onBlur={() => setActiveCellIndex(current => (current === cell.flatIndex ? null : current))}

@@ -35,7 +35,7 @@ export function createBackendMiddleware(target: string): Connect.NextHandleFunct
       if (socket.connecting) socket.once(origin.protocol === 'https:' ? 'secureConnect' : 'connect', forward);
       else forward();
     });
-    const deadlineMs = request.url?.split('?')[0] === '/api/v1/auth/register' ? 30_000 : 15_000;
+    const deadlineMs = 45_000;
     const deadline = setTimeout(() => upstream.destroy(new Error('Backend timed out')), deadlineMs);
     upstream.on('close', () => clearTimeout(deadline));
     request.on('aborted', () => upstream.destroy());

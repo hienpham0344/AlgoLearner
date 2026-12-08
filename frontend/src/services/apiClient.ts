@@ -68,8 +68,8 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 apiClient.interceptors.response.use(response => { observeApiSource(response.headers['x-algolearner-source']); return response; }, async (error: AxiosError<ApiErrorResponse>) => {
   observeApiSource(error.response?.headers['x-algolearner-source']);
-  const config = error.config as (InternalAxiosRequestConfig & { sessionRetried?: boolean }) | undefined;
-  if (error.response?.status !== 401 || !config || publicAuth.test(config.url || '') || config.sessionRetried) throw error;
+  const config = error.config as (InternalAxiosRequestConfig & { sessionRetried?: boolean; skipAuthRefresh?: boolean }) | undefined;
+  if (error.response?.status !== 401 || !config || publicAuth.test(config.url || '') || config.skipAuthRefresh || config.sessionRetried) throw error;
   const token = localStorage.getItem('algolearner_token');
   if (token?.startsWith('mock-')) { clearSession(); throw error; }
   const sent = config.headers.get('Authorization');

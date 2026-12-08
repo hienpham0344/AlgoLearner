@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bookmark, BookmarkCheck, RotateCcw, Search } from 'lucide-react';
+import { ArrowRight, Bookmark, BookmarkCheck, Plus, RotateCcw, Search } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
 import { FilterSelect } from '@/components/ui/FilterSelect';
 import type { PaginatedData } from '@/types/api';
 import { classifyPracticeError, practiceKeys, publicPracticeApi } from '../api/practiceApi';
@@ -144,6 +145,7 @@ export function PublicProblemGallery({
   recentDraft = null,
   onSwitchToClassroom,
 }: PublicProblemGalleryProps) {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -405,7 +407,7 @@ export function PublicProblemGallery({
     <div className="problem-gallery practice-view-enter">
       <div className="practice-source-nav-bar">
         <nav className="practice-source-nav" aria-label="Practice source">
-          {onSwitchToClassroom ? (
+          {user?.role !== 'TEACHER' && (onSwitchToClassroom ? (
             <button
               type="button"
               className="practice-source-nav-btn"
@@ -415,7 +417,7 @@ export function PublicProblemGallery({
             </button>
           ) : (
             <Link to="/practice">Classroom practice</Link>
-          )}
+          ))}
           <span aria-current="page">Public catalog</span>
         </nav>
 
@@ -446,6 +448,14 @@ export function PublicProblemGallery({
             {statsQuery.data.solved} solved · {statsQuery.data.currentStreak}d current streak ·{' '}
             {statsQuery.data.highestStreak}d best
           </span>
+        )}
+        {user?.role === 'TEACHER' && (
+          <div className="flex flex-wrap gap-2">
+            <Link to="/teacher/problems/new" className="practice-btn-primary">
+              <Plus size={16} aria-hidden="true" /> Propose problem
+            </Link>
+            <Link to="/teacher/problems" className="practice-btn-secondary">My proposals</Link>
+          </div>
         )}
       </header>
 
@@ -810,7 +820,7 @@ export function PublicProblemGallery({
                       )}
                     </>
                   ) : (
-                    <p className="text-xs text-slate-500 mt-4">No public sample cases.</p>
+                    <p className="text-xs text-slate-600 mt-4">No public sample cases.</p>
                   )}
 
                   <div className="problem-gallery-limit">

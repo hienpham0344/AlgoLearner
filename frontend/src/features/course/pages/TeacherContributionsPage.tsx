@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '@/components/ui/Badge';
+import { Badge } from '../components/CourseBadge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { extractCourseError } from '../courseApi';
@@ -94,44 +94,56 @@ export function TeacherContributionsPage() {
                 Create Public Course Draft
               </h2>
               {createError && (
-                <div role="alert" className="text-sm text-red-600 dark:text-red-400">
+                <div role="alert" className="text-sm text-red-700 dark:text-red-400">
                   {createError}
                 </div>
               )}
               <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                <label
+                  htmlFor="create-course-title"
+                  className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                >
                   Title *
                 </label>
                 <input
+                  id="create-course-title"
                   type="text"
                   required
                   maxLength={255}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+                <label
+                  htmlFor="create-course-description"
+                  className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+                >
                   Description
                 </label>
                 <textarea
+                  id="create-course-description"
                   rows={3}
                   maxLength={5000}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label
+                    htmlFor="create-course-level"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
                     Level
                   </label>
                   <select
+                    id="create-course-level"
                     value={level}
                     onChange={(e) => setLevel(e.target.value as CourseLevel)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   >
                     <option value="BEGINNER">Beginner</option>
                     <option value="INTERMEDIATE">Intermediate</option>
@@ -139,28 +151,36 @@ export function TeacherContributionsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label
+                    htmlFor="create-course-topic"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
                     Topic
                   </label>
                   <input
+                    id="create-course-topic"
                     type="text"
                     maxLength={80}
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label
+                    htmlFor="create-course-estimated-minutes"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
                     Estimated Minutes
                   </label>
                   <input
+                    id="create-course-estimated-minutes"
                     type="number"
                     min={1}
                     max={100000}
                     value={estimatedMinutes}
                     onChange={(e) => setEstimatedMinutes(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -180,7 +200,7 @@ export function TeacherContributionsPage() {
           <Card className="h-48 animate-pulse bg-slate-100 p-6 dark:bg-slate-800/50" aria-busy="true" />
         ) : contributionsQuery.isError ? (
           <Card className="p-6 text-center space-y-3">
-            <p className="text-sm text-red-600 dark:text-red-400">
+            <p className="text-sm text-red-700 dark:text-red-400">
               {extractCourseError(contributionsQuery.error, 'Failed to load contributions.').message}
             </p>
             <Button variant="secondary" size="sm" onClick={() => contributionsQuery.refetch()}>
@@ -188,7 +208,7 @@ export function TeacherContributionsPage() {
             </Button>
           </Card>
         ) : !contributionsQuery.data || contributionsQuery.data.items.length === 0 ? (
-          <Card className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+          <Card className="p-8 text-center text-sm text-slate-600 dark:text-slate-300">
             No course contributions found. Click &ldquo;New course draft&rdquo; to get started.
           </Card>
         ) : (
@@ -215,11 +235,11 @@ export function TeacherContributionsPage() {
                     </Badge>
                   </div>
                   {item.reason && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                    <p className="text-xs text-amber-800 dark:text-amber-300">
                       Review feedback: {item.reason}
                     </p>
                   )}
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
                     Updated: {formatUtcToVn(item.updatedAt)}
                   </p>
                 </div>

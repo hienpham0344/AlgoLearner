@@ -1,5 +1,5 @@
 import { BackendStatusBanner } from '@/components/BackendStatusBanner';
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
@@ -23,7 +23,6 @@ import {
   registerPracticeStudioLoader,
 } from '@/features/classroom/navigation/classroomPrefetch';
 import { ClassroomRouterPage } from '@/features/classroom/pages/ClassroomRouterPage';
-import { CoursePreviewPage } from '@/features/auth/pages/CoursePreviewPage';
 import { PublicCoursesPage } from '@/features/course/pages/PublicCoursesPage';
 import { CourseDetailPage } from '@/features/course/pages/CourseDetailPage';
 import { CourseLearningPage } from '@/features/course/pages/CourseLearningPage';
@@ -58,6 +57,8 @@ registerPracticeStudioLoader(() =>
 );
 const PracticeStudioPage = lazy(loadPracticeStudioPage);
 const PracticeWorkspacePage = lazy(() => import('@/features/practice/pages/PracticeWorkspacePage').then(m => ({ default: m.PracticeWorkspacePage })));
+const TeacherProblemContributionsPage = lazy(() => import('@/features/practice/pages/TeacherProblemContributionsPage').then(module => ({ default: module.TeacherProblemContributionsPage })));
+const TeacherProblemEditorPage = lazy(() => import('@/features/practice/pages/TeacherProblemEditorPage').then(module => ({ default: module.TeacherProblemEditorPage })));
 const PatternLab = import.meta.env.DEV ? lazy(() => import('@/features/practice/components/generative-patterns/PatternLab').then(m => ({ default: m.PatternLab }))) : null;
 const TeacherQuizzesPage = lazy(loadTeacherQuizzesPage);
 const TeacherQuizCreatePage = lazy(() => import('@/features/classroom/quizzes/pages/TeacherQuizCreatePage').then(module => ({ default: module.TeacherQuizCreatePage })));
@@ -93,10 +94,16 @@ const ProtectedRoute: React.FC<{
   pending?: React.ReactNode;
   allowedRoles?: Array<'STUDENT' | 'TEACHER' | 'ADMIN'>;
 }> = ({ children, pending, allowedRoles }) => {
-  const { user, isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading, canAttemptCookieRestore, attemptCookieRestore } = useAuth();
   const { pathname } = useLocation();
 
-  if (isLoading) {
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated && canAttemptCookieRestore && attemptCookieRestore) {
+      attemptCookieRestore();
+    }
+  }, [isLoading, isAuthenticated, canAttemptCookieRestore, attemptCookieRestore]);
+
+  if (isLoading || (!isAuthenticated && canAttemptCookieRestore)) {
     return pending ?? <LoadingScreen message="Restoring your session…" />;
   }
 
@@ -111,6 +118,25 @@ const ProtectedRoute: React.FC<{
   return <Suspense key={pathname} fallback={<ComponentLoading />}>{children}</Suspense>;
 };
 
+function CoursesRoleRedirect() {
+  const { user, isAuthenticated, isLoading, canAttemptCookieRestore, attemptCookieRestore } = useAuth();
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated && canAttemptCookieRestore && attemptCookieRestore) {
+      attemptCookieRestore();
+    }
+  }, [isLoading, isAuthenticated, canAttemptCookieRestore, attemptCookieRestore]);
+
+  if (isLoading || (!isAuthenticated && canAttemptCookieRestore)) {
+    return <LoadingScreen message="Restoring your session…" />;
+  }
+
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (user?.role === 'TEACHER') return <Navigate to="/teacher/courses" replace />;
+  if (user?.role === 'ADMIN') return <Navigate to="/admin/courses" replace />;
+  return <Navigate to="/student/courses" replace />;
+}
+
 export const App: React.FC = () => {
   const location = useLocation();
   return (
@@ -123,8 +149,8 @@ export const App: React.FC = () => {
         <Route path="/verify-otp" element={<VerifyOtpPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/courses" element={<CoursePreviewPage />} />
       </Route>
+      <Route path="/courses" element={<CoursesRoleRedirect />} />
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="/u/:username" element={<PublicProfilePage />} />
       <Route path="/profile" element={<ProtectedRoute pending={<ProfileSessionSkeleton />}><ProfilePage /></ProtectedRoute>} />
@@ -150,8 +176,11 @@ export const App: React.FC = () => {
       <Route path="/admin/courses/reviews/:revisionId" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminReviewDetailPage /></ProtectedRoute>} />
       <Route path="/practice" element={<ProtectedRoute><PracticeStudioPage /></ProtectedRoute>} />
       <Route path="/practice/problems/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
+      <Route path="/teacher/problems" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherProblemContributionsPage /></ProtectedRoute>} />
+      <Route path="/teacher/problems/new" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherProblemEditorPage /></ProtectedRoute>} />
+      <Route path="/teacher/problems/:problemId/edit" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherProblemEditorPage /></ProtectedRoute>} />
       <Route path="/student/classrooms/:id/practice/:practiceId" element={<ProtectedRoute><PracticeWorkspacePage /></ProtectedRoute>} />
-      <Route path="/teacher/assessments" element={<ProtectedRoute><TeacherAssignmentsHubPage /></ProtectedRoute>} />
+      <Route path="/teacher/assessments" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherAssignmentsHubPage /></ProtectedRoute>} />
       <Route path="/teacher/assignments" element={<Navigate to={`/teacher/assessments${location.search}`} replace />} />
       <Route path="/teacher/review-queue" element={<ProtectedRoute allowedRoles={['TEACHER']}><TeacherReviewQueuePage /></ProtectedRoute>} />
       <Route path="/admin/submissions" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminContentModerationPage /></ProtectedRoute>} />

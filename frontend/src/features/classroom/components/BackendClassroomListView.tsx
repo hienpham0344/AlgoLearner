@@ -449,7 +449,7 @@ function BackendRoleClassroomList({
               <input ref={searchInputRef} type="text" aria-label="Search classrooms" aria-describedby="classroom-page-filter-note" placeholder="Search classes by name or code..." value={search} onChange={event => setSearch(event.target.value)} className="classroom-search-input" />
             </div>
           </div>
-          <p id="classroom-page-filter-note" className="mb-4 text-xs text-slate-500">Search and status filters apply to this page. Showing {listData ? filteredItems.length : <span className="loading-bone inline-block! w-2 h-[1em]! align-middle" aria-hidden="true" />} of {listData ? items.length : <span className="loading-bone inline-block! w-2 h-[1em]! align-middle" aria-hidden="true" />} classrooms on this page; {listData ? totalElements : <span className="loading-bone inline-block! w-2 h-[1em]! align-middle" aria-hidden="true" />} total.</p>
+          <p id="classroom-page-filter-note" className="mb-4 text-xs text-slate-600">Search and status filters apply to this page. Showing {listData ? filteredItems.length : <span className="loading-bone inline-block! w-2 h-[1em]! align-middle" aria-hidden="true" />} of {listData ? items.length : <span className="loading-bone inline-block! w-2 h-[1em]! align-middle" aria-hidden="true" />} classrooms on this page; {listData ? totalElements : <span className="loading-bone inline-block! w-2 h-[1em]! align-middle" aria-hidden="true" />} total.</p>
 
           {/* Canonical demo empty and no-match presentation. */}
           {listPending && !listData ? (
@@ -520,7 +520,7 @@ function BackendRoleClassroomList({
               Notifications
             </h2>
             {(notificationsData || notificationsPending) && (
-              <span className="font-mono text-[11px] text-[#A5A4A0]">
+              <span className="font-mono text-[11px] text-slate-600">
                 {notificationsPending && !notificationsData ? <LoadingValue width="2ch" /> : notificationsData?.pagination.totalElements}
               </span>
             )}
@@ -635,23 +635,23 @@ function BackendRoleClassroomList({
       )}
 
       {/* Keyboard Shortcuts Footer Hint */}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#A5A4A0]">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-600">
         <span>
           {role !== 'STUDENT' ? (
             <>
               Press{' '}
-              <kbd className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-1 text-[#787774]">
+              <kbd className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-1 text-slate-600">
                 N
               </kbd>{' '}
               to create classroom ·{' '}
             </>
           ) : null}
           Press{' '}
-          <kbd className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-1 text-[#787774]">
+          <kbd className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-1 text-slate-600">
             /
           </kbd>{' '}
           to search ·{' '}
-          <kbd className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-1 text-[#787774]">
+          <kbd className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-1 text-slate-600">
             Esc
           </kbd>{' '}
           to clear

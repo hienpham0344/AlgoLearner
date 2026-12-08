@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Play, Loader2, Code2, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type {
+  JudgeProviderError,
   JudgeRunResponse,
   JudgeStatus,
   RunInputMode,
@@ -15,7 +16,7 @@ import { JudgeCaseResultCard } from './JudgeCaseResultCard';
 interface JudgeSandboxConsoleProps {
   status?: JudgeStatus | null;
   result?: JudgeRunResponse | null;
-  error?: any | null;
+  error?: JudgeProviderError | null;
   sampleTestCases?: SampleTestCase[];
   onRun: (mode: RunInputMode, customInput?: string) => void;
   disabled?: boolean;

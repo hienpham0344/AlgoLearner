@@ -7,6 +7,7 @@ import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
+import { NotificationDropdown } from '@/features/notification/components/NotificationDropdown';
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import {
   dashboardApi,
@@ -491,9 +492,10 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data?: TeacherDashboard
                       <span
                         className="dashboard-notification-indicator"
                         data-unread={isUnread}
-                        aria-label={isUnread ? 'Unread' : 'Read'}
+                        aria-hidden="true"
                       />
                       <div className="dashboard-notification-body">
+                        <span className="sr-only">{isUnread ? 'Unread' : 'Read'}</span>
                         <div className="dashboard-notification-head">
                           <strong>{notification.title}</strong>
                           <time dateTime={notification.createdAt}>
@@ -597,7 +599,10 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
           <h1>A clearer view of AlgoLearn.</h1>
           <p>Activity and moderation, scoped to your administrator account.</p>
         </div>
-        <span className="dashboard-today">{todayFormatter.format(new Date())}</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="dashboard-today">{todayFormatter.format(new Date())}</span>
+          <NotificationDropdown />
+        </div>
       </div>
 
       <div className="dashboard-grid">

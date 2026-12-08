@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -240,6 +240,7 @@ function toReviewStatusFallback(status: BackendCourseReviewStatus | BackendProbl
 function mapCourseSummaryToLiveRow(
   summary: BackendCourseSummary,
   pendingContribution?: BackendCourseContributionSummary,
+  revisionLessonCount?: number,
 ): LiveCourseRow {
   const reviewStatus: BackendCourseReviewStatus = pendingContribution
     ? pendingContribution.status
@@ -247,13 +248,15 @@ function mapCourseSummaryToLiveRow(
       ? 'APPROVED'
       : 'DRAFT';
   const mappedPolicy = mapUnpublishPolicyFromBackend(summary.unpublishPolicy);
+  const resolvedLessonCount =
+    revisionLessonCount ?? pendingContribution?.lessonCount ?? summary.lessonCount;
 
   return {
     id: summary.id,
     title: summary.title,
     authorLabel: summary.authorName || 'Unknown author',
     revisionNumber: pendingContribution?.revisionNo ?? null,
-    lessonCount: summary.lessonCount,
+    lessonCount: resolvedLessonCount,
     reviewStatus,
     publicationStatus: summary.status,
     updatedAt: summary.updatedAt,
@@ -263,7 +266,7 @@ function mapCourseSummaryToLiveRow(
       slug: summary.id,
       authorUsername: summary.authorName || 'author',
       revisionNumber: pendingContribution?.revisionNo ?? 1,
-      lessonCount: summary.lessonCount,
+      lessonCount: resolvedLessonCount,
       linkedProblemCount: 0,
       enrolledCount: 0,
       summary: summary.description ?? '',
@@ -277,13 +280,17 @@ function mapCourseSummaryToLiveRow(
   };
 }
 
-function mapCourseReviewToLiveRow(contribution: BackendCourseContributionSummary): LiveCourseRow {
+function mapCourseReviewToLiveRow(
+  contribution: BackendCourseContributionSummary,
+  revisionLessonCount?: number,
+): LiveCourseRow {
+  const resolvedLessonCount = revisionLessonCount ?? contribution.lessonCount ?? null;
   return {
     id: contribution.courseId,
     title: contribution.title,
     authorLabel: contribution.authorName || 'Unknown author',
     revisionNumber: contribution.revisionNo,
-    lessonCount: null,
+    lessonCount: resolvedLessonCount,
     reviewStatus: contribution.status,
     publicationStatus: contribution.publicationStatus,
     updatedAt: contribution.updatedAt,
@@ -293,7 +300,7 @@ function mapCourseReviewToLiveRow(contribution: BackendCourseContributionSummary
       slug: contribution.courseId,
       authorUsername: contribution.authorName || 'author',
       revisionNumber: contribution.revisionNo,
-      lessonCount: 0,
+      lessonCount: resolvedLessonCount ?? 0,
       linkedProblemCount: 0,
       enrolledCount: 0,
       summary: '',
@@ -746,16 +753,66 @@ export function AdminContentModerationPage() {
     return map;
   }, [livePendingCourseReviewsQuery.data]);
 
+  const visibleRevisionIds = useMemo(() => {
+    if (isDemoMode || activeTab !== 'courses') return [];
+    const ids = new Set<string>();
+    if (courseReviewFilter === 'ALL') {
+      for (const item of liveCoursesListQuery.data?.items ?? []) {
+        const pending = pendingCourseReviewByCourseId.get(item.id);
+        if (pending?.revisionId) ids.add(pending.revisionId);
+      }
+    } else {
+      for (const item of liveCourseReviewsTabQuery.data?.items ?? []) {
+        if (item.revisionId) ids.add(item.revisionId);
+      }
+    }
+    return Array.from(ids);
+  }, [
+    isDemoMode,
+    activeTab,
+    courseReviewFilter,
+    liveCoursesListQuery.data,
+    liveCourseReviewsTabQuery.data,
+    pendingCourseReviewByCourseId,
+  ]);
+
+  const liveCourseRevisionQueries = useQueries({
+    queries: visibleRevisionIds.map((revisionId) => ({
+      queryKey: adminModerationKeys.courseRevision(revisionId),
+      queryFn: () => adminModerationApi.getCourseRevision(revisionId),
+      staleTime: 30_000,
+    })),
+  });
+
+  const revisionLessonCountById = useMemo(() => {
+    const map = new Map<string, number>();
+    visibleRevisionIds.forEach((revisionId, index) => {
+      const lessons = liveCourseRevisionQueries[index]?.data?.content?.lessons;
+      if (Array.isArray(lessons)) {
+        map.set(revisionId, lessons.length);
+      }
+    });
+    return map;
+  }, [visibleRevisionIds, liveCourseRevisionQueries]);
+
   const liveCourseRows = useMemo<LiveCourseRow[]>(() => {
     if (isDemoMode) return [];
     if (courseReviewFilter === 'ALL') {
       return (liveCoursesListQuery.data?.items ?? [])
-        .map((item) => mapCourseSummaryToLiveRow(item, pendingCourseReviewByCourseId.get(item.id)))
+        .map((item) => {
+          const pending = pendingCourseReviewByCourseId.get(item.id);
+          const revCount = pending?.revisionId
+            ? revisionLessonCountById.get(pending.revisionId)
+            : undefined;
+          return mapCourseSummaryToLiveRow(item, pending, revCount);
+        })
         .sort(compareContentRows);
     }
     const needle = courseQuery.trim().toLowerCase();
     return (liveCourseReviewsTabQuery.data?.items ?? [])
-      .map(mapCourseReviewToLiveRow)
+      .map((item) =>
+        mapCourseReviewToLiveRow(item, revisionLessonCountById.get(item.revisionId)),
+      )
       .filter((row) => {
         if (coursePubFilter !== 'ALL' && row.publicationStatus !== coursePubFilter) return false;
         if (!needle) return true;
@@ -774,6 +831,7 @@ export function AdminContentModerationPage() {
     liveCoursesListQuery.data,
     liveCourseReviewsTabQuery.data,
     pendingCourseReviewByCourseId,
+    revisionLessonCountById,
   ]);
 
   const liveProblemRows = useMemo<LiveProblemRow[]>(() => {
@@ -1160,7 +1218,6 @@ export function AdminContentModerationPage() {
                           className="admin-mod-row"
                           data-priority={getContentPriority(course)}
                           onClick={() => setSelectedCourseId(course.id)}
-                          aria-label={`Review course ${course.title}, Revision ${course.revisionNumber}`}
                         >
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
@@ -1223,7 +1280,6 @@ export function AdminContentModerationPage() {
                             setSelectedCourseId(row.id);
                             setSelectedLiveCourseSnapshot(row.drawerCourse);
                           }}
-                          aria-label={`Review course ${row.title}`}
                         >
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
@@ -1366,7 +1422,6 @@ export function AdminContentModerationPage() {
                           className="admin-mod-row"
                           data-priority={getContentPriority(problem)}
                           onClick={() => setSelectedProblemId(problem.id)}
-                          aria-label={`Review problem ${problem.title}, difficulty ${problem.difficulty}`}
                         >
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
@@ -1432,7 +1487,6 @@ export function AdminContentModerationPage() {
                               reviewStatus: row.reviewStatus,
                             });
                           }}
-                          aria-label={`Review problem ${row.title}, difficulty ${row.difficulty}`}
                         >
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
@@ -1553,7 +1607,6 @@ export function AdminContentModerationPage() {
                           className="admin-mod-row admin-mod-row--report"
                           data-priority={getReportPriority(report.status)}
                           onClick={() => setSelectedReportId(report.id)}
-                          aria-label={`Inspect report ${report.code} for ${report.problemTitle}`}
                         >
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
@@ -1623,7 +1676,6 @@ export function AdminContentModerationPage() {
                               setSelectedReportId(report.id);
                               setSelectedLiveReportSnapshot(row);
                             }}
-                            aria-label={`Inspect report ${row.code} for ${report.problemTitle}`}
                           >
                             <div className="admin-mod-main">
                               <div className="admin-mod-title-line">

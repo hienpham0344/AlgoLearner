@@ -1,7 +1,7 @@
 :where(.admin-shell, .admin-page, .admin-page-header, .admin-prototype-banner, .admin-kpi-strip,
        .admin-drawer-backdrop, .admin-modal-backdrop, .admin-lightbox-backdrop) {
   --dash-ink: #222427;
-  --dash-muted: #777b81;
+  --dash-muted: #55595f;
   --dash-line: #e7e7e5;
   --dash-hover: #efefec;
   --admin-paper: #f6f6f4;
@@ -1489,7 +1489,7 @@
 }
 
 .grade-bands-scale-label {
-  color: var(--dash-muted, #777b81);
+  color: var(--dash-muted, #55595f);
   font: 600 10px / 1.3 var(--admin-mono, 'JetBrains Mono', monospace);
   letter-spacing: 0.08em;
   text-transform: uppercase;

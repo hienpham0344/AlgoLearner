@@ -3,23 +3,16 @@ import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import {
-  Activity,
   AlertCircle,
-  AlertTriangle,
-  ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
-  Cpu,
   Filter,
-  Info,
   Link2,
   RefreshCw,
   RotateCcw,
   Search,
-  Server,
   ShieldAlert,
-  Terminal,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -35,12 +28,10 @@ import {
 import type {
   AuditCategory,
   AuditOutcome,
-  TechnicalLogLevel,
 } from '../types/admin';
 import { useAdminMockStore } from '../store/adminMockStore';
 import { formatUtcToVn, vnDateToUtcRange } from '../utils/adminFormatters';
 import {
-  AdminKpiStrip,
   AdminPageHeader,
   AdminPrototypeBanner,
   AdminStatusPill,
@@ -50,6 +41,7 @@ import {
   AuditDetailDrawer,
   type AuditDetailEntry,
 } from '../components/AuditDetailDrawer';
+import { TechnicalLogsPanel } from '../components/TechnicalLogsPanel';
 import '../../classroom/styles/classroom.css';
 
 export type AuditWorkspaceTab = 'security' | 'technical';
@@ -70,7 +62,6 @@ const AUDIT_CATEGORIES: readonly AuditCategory[] = [
 
 const ACTOR_ROLES = ['ALL', 'ADMIN', 'TEACHER', 'STUDENT', 'SYSTEM'] as const;
 const OUTCOME_OPTIONS: readonly ('ALL' | AuditOutcome)[] = ['ALL', 'SUCCESS', 'FAILURE'];
-const TECH_LEVELS: readonly ('ALL' | TechnicalLogLevel)[] = ['ALL', 'INFO', 'WARN', 'ERROR'];
 const SECURITY_QUERY_KEYS = [
   'from',
   'to',
@@ -133,12 +124,6 @@ function getAuditCategoryTone(category: string): AdminStatusPillProps['tone'] {
     default:
       return 'neutral';
   }
-}
-
-function getTechnicalLevelTone(level: TechnicalLogLevel): 'neutral' | 'amber' | 'crimson' {
-  if (level === 'ERROR') return 'crimson';
-  if (level === 'WARN') return 'amber';
-  return 'neutral';
 }
 
 function getApiErrorMessage(error: unknown): string {
@@ -210,11 +195,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
   const [selectedLiveEntry, setSelectedLiveEntry] = useState<AuditDetailEntry | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
-
-  // Technical logs filters (Demo mode)
-  const [techLevel, setTechLevel] = useState<'ALL' | TechnicalLogLevel>('ALL');
-  const [techModule, setTechModule] = useState<string>('ALL');
-  const [techQuery, setTechQuery] = useState<string>('');
 
   useEffect(() => {
     return () => {
@@ -504,68 +484,6 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
     setSelectedEntryId(null);
     setSelectedLiveEntry(null);
   };
-
-  // Technical logs derived metrics and filters (Demo mode)
-  const techModules = useMemo(() => {
-    return Array.from(new Set(technicalLogs.map((log) => log.module))).sort((a, b) =>
-      a.localeCompare(b),
-    );
-  }, [technicalLogs]);
-
-  const filteredTechnicalLogs = useMemo(() => {
-    const normalizedQuery = techQuery.trim().toLowerCase();
-    return [...technicalLogs]
-      .filter((log) => {
-        if (techLevel !== 'ALL' && log.level !== techLevel) return false;
-        if (techModule !== 'ALL' && log.module !== techModule) return false;
-        if (normalizedQuery) {
-          const matched =
-            log.requestId.toLowerCase().includes(normalizedQuery) ||
-            log.message.toLowerCase().includes(normalizedQuery);
-          if (!matched) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [technicalLogs, techLevel, techModule, techQuery]);
-
-  const hasActiveTechFilters = Boolean(
-    techLevel !== 'ALL' || techModule !== 'ALL' || techQuery.trim(),
-  );
-
-  const technicalHealthKpis = useMemo(() => {
-    const total = technicalLogs.length;
-    const errors = technicalLogs.filter((log) => log.level === 'ERROR').length;
-    const warns = technicalLogs.filter((log) => log.level === 'WARN').length;
-    const errorRatePct = total > 0 ? ((errors / total) * 100).toFixed(1) : '0.0';
-
-    return [
-      {
-        id: 'api-gateway',
-        label: 'API Gateway · Operational',
-        value: 'Operational',
-        detail: 'REST /api/v1 · 99.98% availability',
-        delta: 'Healthy',
-        icon: <Server size={15} />,
-      },
-      {
-        id: 'judge-workers',
-        label: 'Judge Sandbox Worker · 4/4 idle',
-        value: '4/4 idle',
-        detail: 'Isolated Docker runner (--network none)',
-        delta: '0 queued',
-        icon: <Cpu size={15} />,
-      },
-      {
-        id: 'error-rate',
-        label: 'Error Rate (24h)',
-        value: `${errorRatePct}%`,
-        detail: `${errors} errors · ${warns} warnings across ${total} events`,
-        delta: errors > 0 ? 'Investigate' : 'Nominal',
-        icon: <Activity size={15} />,
-      },
-    ];
-  }, [technicalLogs]);
 
   const securityTabLabel = isDemoMode
     ? `Security Audit Log (${auditLogs.length})`
@@ -1150,276 +1068,7 @@ export function AdminAuditLogPage({ initialTab }: AdminAuditLogPageProps = {}) {
           </section>
         )}
 
-        {/* TAB 2: TECHNICAL LOGS (FR-AUD-002) */}
-        {activeTab === 'technical' && (
-          <section
-            id="panel-technical-logs"
-            role="tabpanel"
-            aria-labelledby="tab-technical-logs"
-            className="admin-audit-panel"
-          >
-            <AdminPageHeader
-              eyebrow="FR-AUD-002 · RUNTIME OBSERVABILITY"
-              title="Technical Logs"
-              subtitle="Operational service diagnostics & runtime alerts · Displayed in UTC+7 (Asia/Ho_Chi_Minh)"
-            />
-
-            {/* Subtle SRS Separation Notice */}
-            <aside
-              role="note"
-              aria-label="SRS audit separation policy"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                padding: '10px 14px',
-                border: '1px solid var(--dash-line)',
-                borderLeft: '3px solid var(--admin-sage)',
-                borderRadius: '8px',
-                background: 'var(--admin-surface)',
-                fontSize: '12.5px',
-                color: 'var(--admin-secondary-ink)',
-              }}
-            >
-              <Info size={15} aria-hidden="true" style={{ flex: 'none', color: 'var(--admin-sage)' }} />
-              <span>
-                Technical runtime logs are separated from immutable Security Audit trails (SRS FR-AUD-002).
-              </span>
-            </aside>
-
-            {!isDemoMode ? (
-              <div className="admin-card" style={{ padding: '24px 22px', display: 'grid', gap: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '8px',
-                      border: '1px solid #d6e2d1',
-                      background: '#eaf0e5',
-                      color: '#315641',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Terminal size={17} />
-                  </span>
-                  <div style={{ display: 'grid', gap: '6px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                      <h2 className="admin-card-title" style={{ fontSize: '15.5px' }}>
-                        Collected in Server &amp; Observability Logs
-                      </h2>
-                      <AdminStatusPill tone="neutral" mono>
-                        Server-Side Only · MVP
-                      </AdminStatusPill>
-                    </div>
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: '13px',
-                        lineHeight: 1.6,
-                        color: 'var(--admin-secondary-ink)',
-                        maxWidth: '72ch',
-                      }}
-                    >
-                      In live backend environments, Technical Runtime Logs (<code style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>FR-AUD-002</code>) — including Spring Boot application diagnostics, HTTP traces, and isolated Judge Sandbox worker logs — are streamed to server stdout and infrastructure observability storage rather than exposed through the <code style={{ fontFamily: 'var(--admin-mono)', fontSize: '12px' }}>tbl_audit_log</code> MVP endpoint.
-                    </p>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: '10px',
-                    paddingTop: '12px',
-                    borderTop: '1px solid var(--dash-line)',
-                  }}
-                >
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--dash-line)',
-                      background: 'var(--admin-paper)',
-                    }}
-                  >
-                    <div className="admin-eyebrow">SECURITY &amp; GOVERNANCE (FR-AUD-001)</div>
-                    <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: 'var(--dash-ink)', lineHeight: 1.5 }}>
-                      Queryable live in the <strong>Security Audit Log</strong> tab across account moderation, grading, classroom, publication, and policy changes.
-                    </p>
-                  </div>
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--dash-line)',
-                      background: 'var(--admin-paper)',
-                    }}
-                  >
-                    <div className="admin-eyebrow">RUNTIME DIAGNOSTICS (FR-AUD-002)</div>
-                    <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: 'var(--dash-ink)', lineHeight: 1.5 }}>
-                      Inspect backend container logs or structured observability streams using a request <code style={{ fontFamily: 'var(--admin-mono)', fontSize: '11.5px' }}>correlationId</code> from the Security Audit Log.
-                    </p>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sage"
-                    onClick={() => handleTabChange('security')}
-                  >
-                    <ArrowLeft size={14} aria-hidden="true" />
-                    Back to Security Audit Log
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                {/* 3 Compact Health Cards (Demo Mode) */}
-                <AdminKpiStrip items={technicalHealthKpis} columns={3} />
-
-                {/* Technical Log Filters */}
-                <div className="admin-card admin-audit-toolbar">
-                  <div className="admin-audit-technical-toolbar">
-                    <div
-                      role="group"
-                      aria-label="Filter technical logs by severity level"
-                      className="admin-audit-severity"
-                    >
-                      {TECH_LEVELS.map((level) => {
-                        const active = techLevel === level;
-                        const activeBtnClass =
-                          level === 'ERROR'
-                            ? 'admin-btn-danger'
-                            : level === 'WARN'
-                              ? 'admin-btn-amber'
-                              : level === 'INFO'
-                                ? 'admin-btn-sage'
-                                : 'admin-btn-primary';
-                        return (
-                          <button
-                            key={level}
-                            type="button"
-                            aria-pressed={active}
-                            className={`admin-btn ${active ? activeBtnClass : 'admin-btn-secondary'}`}
-                            onClick={() => setTechLevel(level)}
-                          >
-                            {level}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="admin-audit-technical-filters">
-                      <label htmlFor="tech-module-filter" className="sr-only">
-                        Filter by service module
-                      </label>
-                      <Select
-                        id="tech-module-filter"
-                        size="sm"
-                        className="form-select-trigger--inline"
-                        value={techModule}
-                        onValueChange={(value) => setTechModule(value)}
-                      >
-                        <option value="ALL">All Modules</option>
-                        {techModules.map((mod) => (
-                          <option key={mod} value={mod}>
-                            {mod}
-                          </option>
-                        ))}
-                      </Select>
-
-                      <div className="admin-audit-search">
-                        <Search size={14} aria-hidden="true" />
-                        <label htmlFor="tech-log-search" className="sr-only">
-                          Search by request ID or message
-                        </label>
-                        <input
-                          id="tech-log-search"
-                          type="search"
-                          className="admin-input"
-                          placeholder="Search requestId or message..."
-                          value={techQuery}
-                          onChange={(event) => setTechQuery(event.target.value)}
-                        />
-                      </div>
-
-                      {hasActiveTechFilters && (
-                        <button
-                          type="button"
-                          className="admin-btn admin-btn-secondary"
-                          onClick={() => {
-                            setTechLevel('ALL');
-                            setTechModule('ALL');
-                            setTechQuery('');
-                          }}
-                        >
-                          <RotateCcw size={13} aria-hidden="true" />
-                          Reset
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="admin-card admin-audit-ledger">
-                  <div className="admin-audit-ledger-header">
-                    <h2 className="admin-card-title">Runtime Stream</h2>
-                    <span aria-live="polite">
-                      {filteredTechnicalLogs.length} of {technicalLogs.length} entries
-                    </span>
-                  </div>
-
-                  {filteredTechnicalLogs.length === 0 ? (
-                    <div className="admin-empty-state">
-                      <AlertTriangle size={20} aria-hidden="true" />
-                      <h3>No technical logs matched</h3>
-                      <p>Adjust level, module, or search criteria to inspect runtime events.</p>
-                    </div>
-                  ) : (
-                    <div className="admin-table-wrap">
-                      <table className="admin-table admin-audit-technical-table" aria-label="Technical log events">
-                        <thead>
-                          <tr>
-                            <th scope="col">Timestamp (UTC+7)</th>
-                            <th scope="col">Level</th>
-                            <th scope="col">Module</th>
-                            <th scope="col">Message</th>
-                            <th scope="col">Request ID</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredTechnicalLogs.map((log) => (
-                            <tr key={log.id}>
-                              <td className="admin-audit-runtime-meta">
-                                <time dateTime={log.createdAt} title={`UTC: ${log.createdAt}`}>
-                                  {formatUtcToVn(log.createdAt)}
-                                </time>
-                              </td>
-                              <td>
-                                <AdminStatusPill tone={getTechnicalLevelTone(log.level)} dot mono>
-                                  {log.level}
-                                </AdminStatusPill>
-                              </td>
-                              <td className="admin-audit-runtime-module">{log.module}</td>
-                              <td className="admin-audit-runtime-message">{log.message}</td>
-                              <td className="admin-audit-runtime-meta">{log.requestId}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </section>
-        )}
+        {activeTab === 'technical' && <TechnicalLogsPanel key={isDemoMode ? 'demo' : 'live'} demoLogs={isDemoMode ? technicalLogs : undefined} />}
 
         <AuditDetailDrawer
           entry={selectedEntry}

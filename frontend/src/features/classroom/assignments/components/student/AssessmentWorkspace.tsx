@@ -3,7 +3,8 @@ import { ArrowLeft, ArrowRight, Send, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { AnswerView, AttemptView, QuestionView, TimeExpiredAction } from '../../types';
 import { useAutosaveDraft } from '../../hooks/useAutosaveDraft';
-import { useCodeRunner } from '../../hooks/useCodeRunner';
+import { useStudentCodeRunner } from './useStudentCodeRunner';
+import { validateCustomInputBytes } from '@/features/practice/utils/practiceFormatters';
 import { WorkspaceTimer } from './WorkspaceTimer';
 import { AutosaveStatusIndicator } from './AutosaveStatusIndicator';
 import { QuestionNavPalette } from './QuestionNavPalette';
@@ -24,6 +25,56 @@ interface AssessmentWorkspaceProps {
   questions: QuestionView[];
   onSubmitAttempt: (attemptId: string) => Promise<void>;
   isSubmitting?: boolean;
+}
+
+function StudentCodeWorkspace({
+  classId, assignmentId, attemptId, question, source, onChange, disabled,
+}: {
+  classId: string;
+  assignmentId: string;
+  attemptId: string;
+  question: QuestionView;
+  source: string;
+  onChange: (code: string) => void;
+  disabled: boolean;
+}) {
+  const [customInput, setCustomInput] = useState('');
+  const [customInputActive, setCustomInputActive] = useState(false);
+  const runner = useStudentCodeRunner(classId, assignmentId, attemptId);
+  const input = customInputActive && customInput.length > 0 ? customInput : undefined;
+  const inputError = input === undefined ? null : validateCustomInputBytes(input);
+  const isRunning = runner.status === 'RUNNING' || runner.status === 'POLLING';
+  const canRun = !disabled && !isRunning && Boolean(source.trim()) && !inputError;
+
+  const run = () => {
+    if (canRun) void runner.run(question.id, source, input);
+  };
+
+  return (
+    <div className="space-y-4">
+      <CodeAnswerInput
+        language={question.codeLanguage}
+        sourceCode={source}
+        templateCode={question.codeTemplate}
+        onChange={onChange}
+        disabled={disabled}
+        onRun={canRun ? run : undefined}
+      />
+      <CodeExecutionConsole
+        onRun={run}
+        status={runner.status}
+        result={runner.result}
+        errorMessage={runner.errorMessage}
+        lastRunUsedCustomInput={runner.runInput !== undefined}
+        customInputActive={customInputActive}
+        onCustomInputActiveChange={setCustomInputActive}
+        customInput={customInput}
+        onCustomInputChange={setCustomInput}
+        inputError={inputError}
+        disabled={!canRun}
+      />
+    </div>
+  );
 }
 
 export const AssessmentWorkspace: React.FC<AssessmentWorkspaceProps> = ({
@@ -64,18 +115,6 @@ export const AssessmentWorkspace: React.FC<AssessmentWorkspaceProps> = ({
         },
       }));
     },
-  });
-
-  // Code runner hook
-  const {
-    status: codeStatus,
-    result: codeResult,
-    errorMessage: codeError,
-    runSample,
-  } = useCodeRunner({
-    classId,
-    assignmentId,
-    attemptId: attempt.id,
   });
 
   const currentQuestion = questions[currentIndex];
@@ -295,26 +334,16 @@ export const AssessmentWorkspace: React.FC<AssessmentWorkspaceProps> = ({
               )}
 
               {currentQuestion.questionType === 'CODE' && (
-                <div className="space-y-4">
-                  <CodeAnswerInput
-                    language={currentQuestion.codeLanguage}
-                    sourceCode={currentAnswer.codeSubmission || currentQuestion.codeTemplate || ''}
-                    templateCode={currentQuestion.codeTemplate}
-                    onChange={handleCodeChange}
-                  />
-
-                  <CodeExecutionConsole
-                    onRunSample={() =>
-                      runSample(
-                        currentQuestion.id,
-                        currentAnswer.codeSubmission || currentQuestion.codeTemplate || ''
-                      )
-                    }
-                    status={codeStatus}
-                    result={codeResult}
-                    errorMessage={codeError}
-                  />
-                </div>
+                <StudentCodeWorkspace
+                  key={currentQuestion.id}
+                  classId={classId}
+                  assignmentId={assignmentId}
+                  attemptId={attempt.id}
+                  question={currentQuestion}
+                  source={currentAnswer.codeSubmission ?? currentQuestion.codeTemplate ?? ''}
+                  onChange={handleCodeChange}
+                  disabled={isSubmitting}
+                />
               )}
             </div>
 

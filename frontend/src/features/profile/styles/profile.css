@@ -68,7 +68,7 @@ body:has(.account-page)::-webkit-scrollbar {
 }
 
 .profile-topbar-tag {
-  color: #84888c;
+  color: #575b60;
   font: 600 10px / 1.4 'JetBrains Mono', monospace;
   letter-spacing: 0.16em;
 }
@@ -123,7 +123,7 @@ body:has(.account-page)::-webkit-scrollbar {
 
 .folder-editorial-description {
   margin: 0;
-  color: #737578;
+  color: #575b60;
   font-size: 15px;
   line-height: 1.55;
   max-width: 290px;
@@ -1193,7 +1193,7 @@ body:has(.account-page)::-webkit-scrollbar {
 .security-label-hint {
   font-size: 11.5px;
   font-weight: 450;
-  color: #7c8085;
+  color: #575b60;
   letter-spacing: normal;
 }
 

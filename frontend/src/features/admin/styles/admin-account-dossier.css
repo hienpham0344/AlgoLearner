@@ -1,0 +1,238 @@
+.admin-dossier-backdrop {
+  background: rgb(0 0 0 / 30%);
+  backdrop-filter: none;
+  animation: admin-backdrop-fade 240ms ease-out both;
+}
+
+.admin-account-dossier {
+  --dossier-ink: #191a1b;
+  --dossier-muted: #5c6263;
+  --dossier-line: #dedfdd;
+  width: clamp(540px, 45vw, 680px);
+  max-width: 100vw;
+  height: 100dvh;
+  border-left: 0;
+  background: #fafaf9;
+  box-shadow: -8px 0 28px rgb(0 0 0 / 10%);
+  animation: admin-drawer-slide 240ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.admin-account-dossier .admin-drawer-header {
+  align-items: flex-start;
+  gap: 16px;
+  padding: 22px 28px 23px;
+  border: 0;
+  background: var(--dossier-ink);
+  color: #fff;
+}
+
+.admin-account-dossier .admin-drawer-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  min-height: 42px;
+  margin: -7px -9px 0 0;
+  border: 1px solid #ffffff38;
+  border-radius: 4px;
+  background: transparent;
+  color: #fff;
+}
+.admin-account-dossier .admin-drawer-close:hover:not(:disabled) { background: #ffffff1c; }
+.admin-account-dossier .admin-drawer-close:focus-visible,
+.admin-dossier-back:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.admin-account-dossier .admin-drawer-close:disabled { opacity: .5; cursor: not-allowed; }
+
+.admin-dossier-header-content { flex: 1; min-width: 0; }
+.admin-dossier-eyebrow { display: block; margin-bottom: 20px; color: #b9bdbd; font-size: 11px; font-weight: 650; letter-spacing: .04em; }
+.admin-dossier-identity { display: flex; align-items: center; gap: 17px; min-width: 0; }
+.admin-dossier-avatar { flex: none; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 5px; background: #383b3d; color: #fff; font-size: 19px; font-weight: 650; letter-spacing: -.02em; }
+.admin-dossier-identity-copy { display: grid; min-width: 0; gap: 5px; }
+.admin-dossier-name { overflow-wrap: anywhere; font-size: clamp(27px, 2.5vw, 31px); font-weight: 720; letter-spacing: -.045em; line-height: 1.1; }
+.admin-dossier-identity-copy > span { color: #c6caca; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.admin-dossier-status-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px 16px; margin-top: 24px; }
+.admin-dossier-status { display: inline-flex; align-items: center; gap: 8px; color: #f3f5f4; font-size: 12.5px; font-weight: 600; }
+.admin-dossier-status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #81918a; }
+.admin-dossier-status--sage .admin-dossier-status-dot { background: #78a98b; }
+.admin-dossier-status--crimson .admin-dossier-status-dot { background: #d97b83; }
+.admin-dossier-status--amber .admin-dossier-status-dot { background: #d2a353; }
+.admin-dossier-status-line code { max-width: 100%; color: #bfc3c3; font: 500 11px/1.4 var(--admin-mono); overflow-wrap: anywhere; }
+.admin-dossier-header-note { margin: 9px 0 0; color: #d7d2c6; font-size: 11.5px; line-height: 1.4; }
+
+.admin-account-dossier .admin-drawer-navigation { flex: none; padding: 0 28px; border-bottom: 1px solid var(--dossier-line); background: #fff; }
+.admin-dossier-tabs { position: relative; display: grid; grid-template-columns: repeat(2, 132px); width: max-content; max-width: 100%; }
+.admin-dossier-tabs > button { display: inline-flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 51px; padding: 0 12px; border: 0; background: transparent; color: #687072; font-family: inherit; font-size: 13px; font-weight: 570; cursor: pointer; }
+.admin-dossier-tabs > button:first-child { padding-left: 0; }
+.admin-dossier-tabs > button[aria-selected='true'] { color: var(--dossier-ink); font-weight: 700; }
+.admin-dossier-tabs > button:focus-visible { outline: 2px solid var(--dossier-ink); outline-offset: -4px; }
+.admin-dossier-tabs > button span { color: inherit; font-size: 11px; font-variant-numeric: tabular-nums; }
+.admin-dossier-tab-indicator { position: absolute; left: 0; bottom: -1px; width: 132px; height: 2px; background: var(--dossier-ink); pointer-events: none; transition: transform 200ms cubic-bezier(.22, 1, .36, 1); }
+
+.admin-account-dossier .admin-drawer-body { padding: 0 28px 28px; background: #fafaf9; scrollbar-color: #b9bdbb transparent; scrollbar-width: thin; }
+.admin-account-dossier .admin-drawer-body::-webkit-scrollbar { width: 8px; }
+.admin-account-dossier .admin-drawer-body::-webkit-scrollbar-thumb { border: 2px solid #fafaf9; border-radius: 8px; background: #b9bdbb; }
+.admin-account-dossier .admin-drawer-footer { position: relative; z-index: 2; justify-content: flex-start; gap: 10px; min-height: 76px; padding: 15px 28px max(15px, env(safe-area-inset-bottom)); border-top: 1px solid var(--dossier-line); background: #fff; }
+.admin-account-dossier .admin-drawer-footer > .admin-dossier-button:last-child { margin-left: auto; }
+
+.admin-account-dossier .admin-account-detail { display: block; min-width: 0; animation: admin-dossier-content-in 180ms ease-out both; }
+.admin-dossier-panel[hidden] { display: none; }
+.admin-dossier-section { padding: 27px 0 29px; }
+.admin-dossier-section + .admin-dossier-section { border-top: 1px solid var(--dossier-line); }
+.admin-dossier-section h3,
+.admin-dossier-history-heading h3 { margin: 0 0 20px; color: var(--dossier-ink); font-size: 18px; font-weight: 680; letter-spacing: -.025em; line-height: 1.25; }
+.admin-dossier-info-list { display: grid; gap: 0; margin: 0; }
+.admin-dossier-info-row { display: grid; grid-template-columns: minmax(112px, 31%) minmax(0, 1fr); align-items: start; gap: 10px; min-height: 37px; padding: 7px 0; }
+.admin-dossier-info-row dt { color: var(--dossier-muted); font-size: 12.5px; line-height: 1.45; }
+.admin-dossier-info-row dd { min-width: 0; margin: 0; color: var(--dossier-ink); font-size: 13.5px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; }
+.admin-dossier-info-row time { font-variant-numeric: tabular-nums; }
+.admin-dossier-restriction { margin-top: 17px; padding: 10px 13px; border-left: 2px solid #a5a9a6; background: #f0f1ef; color: #343a3b; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.admin-dossier-restriction p { margin: 0; }
+.admin-dossier-restriction p + p { margin-top: 7px; }
+.admin-dossier-moderation h3 { margin-bottom: 16px; }
+.admin-dossier-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 400px; margin: 0 0 20px; }
+.admin-dossier-metrics > div { display: flex; flex-direction: column; min-width: 0; padding: 2px 20px; }
+.admin-dossier-metrics > div:first-child { padding-left: 0; }
+.admin-dossier-metrics > div + div { border-left: 1px solid var(--dossier-line); }
+.admin-dossier-metrics dt { order: 2; color: var(--dossier-muted); font-size: 12px; line-height: 1.35; }
+.admin-dossier-metrics dd { order: 1; margin: 0 0 4px; color: var(--dossier-ink); font-size: 31px; font-weight: 680; letter-spacing: -.045em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.admin-dossier-clean { display: flex; align-items: flex-start; gap: 10px; color: #315f49; font-size: 12.5px; line-height: 1.4; }
+.admin-dossier-clean svg { flex: none; margin-top: 2px; }
+.admin-dossier-clean div { display: grid; gap: 2px; }
+.admin-dossier-clean strong { color: #244b38; font-size: 13px; }
+.admin-dossier-clean span { color: var(--dossier-muted); }
+.admin-dossier-inline-state { margin: 0; color: var(--dossier-muted); font-size: 12.5px; line-height: 1.5; }
+.admin-dossier-inline-state p { margin: 0 0 8px; }
+.admin-dossier-text-action { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 5px; border: 0; border-radius: 3px; background: transparent; color: var(--dossier-ink); font-family: inherit; font-size: 12.5px; font-weight: 620; line-height: 1.4; text-align: left; cursor: pointer; }
+.admin-dossier-text-action:hover { text-decoration: underline; }
+.admin-dossier-text-action:focus-visible { outline: 2px solid var(--dossier-ink); }
+
+.admin-dossier-history-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px; padding: 27px 0 19px; border-bottom: 1px solid var(--dossier-line); }
+.admin-dossier-history-heading h3 { margin: 0; }
+.admin-dossier-history-heading p { margin: 0; color: var(--dossier-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.admin-dossier-timeline { margin: 0; padding: 23px 0 0; list-style: none; }
+.admin-dossier-timeline-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; min-width: 0; padding: 0 0 25px 30px; }
+.admin-dossier-timeline-item:not(:last-child)::before { content: ''; position: absolute; left: 6px; top: 15px; bottom: -1px; width: 1px; background: #d1d3d0; }
+.admin-dossier-timeline-marker { position: absolute; left: 1px; top: 5px; z-index: 1; width: 11px; height: 11px; border: 2px solid #9c3d45; border-radius: 50%; background: #9c3d45; }
+.admin-dossier-timeline-item--revoked .admin-dossier-timeline-marker { border-color: #909794; background: #fafaf9; }
+.admin-dossier-timeline-content { min-width: 0; }
+.admin-dossier-timeline-top { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; color: var(--dossier-muted); font-size: 11.5px; line-height: 1.4; }
+.admin-dossier-timeline-top time { font-variant-numeric: tabular-nums; }
+.admin-dossier-timeline-top span { color: #9c3d45; font-weight: 650; }
+.admin-dossier-timeline-item--revoked .admin-dossier-timeline-top span { color: #5c6263; }
+.admin-dossier-timeline-reason { margin: 7px 0 0; color: var(--dossier-ink); font-size: 14px; font-weight: 610; line-height: 1.48; overflow-wrap: anywhere; }
+.admin-dossier-timeline-revocation { margin: 8px 0 0; color: #545c5d; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.admin-dossier-timeline-revocation strong { font-weight: 620; }
+.admin-dossier-record-ids { margin-top: 9px; color: #666d6e; font: 500 10.5px/1.5 var(--admin-mono); }
+.admin-dossier-record-ids summary { width: fit-content; min-height: 26px; cursor: pointer; }
+.admin-dossier-record-ids code { display: block; overflow-wrap: anywhere; }
+.admin-dossier-violation-menu { position: relative; align-self: start; }
+.admin-dossier-violation-menu > button { display: grid; place-items: center; width: 40px; height: 40px; margin: -9px -8px 0 0; border: 0; border-radius: 4px; background: transparent; color: #4a5252; cursor: pointer; }
+.admin-dossier-violation-menu > button:hover,
+.admin-dossier-violation-menu > button[aria-expanded='true'] { background: #e9ebe8; }
+.admin-dossier-violation-menu > button:focus-visible { outline: 2px solid var(--dossier-ink); }
+.admin-dossier-violation-menu [role='menu'] { position: absolute; top: 31px; right: 0; z-index: 4; min-width: 172px; padding: 4px; border: 1px solid #d0d3cf; border-radius: 5px; background: #fff; box-shadow: 0 7px 19px #191a1b1e; animation: admin-dossier-menu-in 160ms ease-out both; }
+.admin-dossier-timeline-item:nth-last-child(-n+2) .admin-dossier-violation-menu [role='menu'] { top: auto; bottom: 39px; }
+.admin-dossier-violation-menu [role='menuitem'] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 9px; border: 0; border-radius: 3px; background: transparent; color: #7d2d35; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.3; cursor: pointer; }
+.admin-dossier-violation-menu [role='menuitem']:hover { background: #f5e9e9; }
+.admin-dossier-violation-menu [role='menuitem']:focus-visible,
+.admin-dossier-menu [role='menuitem']:focus-visible { outline: 2px solid var(--dossier-ink); outline-offset: -2px; }
+
+.admin-dossier-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 15px; border: 1px solid transparent; border-radius: 5px; font-family: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; }
+.admin-dossier-button:focus-visible { outline: 2px solid var(--dossier-ink); outline-offset: 2px; }
+.admin-dossier-button:disabled { cursor: not-allowed; }
+.admin-dossier-button--secondary { border-color: #bfc4c0; background: #fff; color: var(--dossier-ink); }
+.admin-dossier-button--secondary:hover:not(:disabled) { border-color: #7d8480; background: #f0f1ef; }
+.admin-dossier-button--primary { background: var(--dossier-ink); color: #fff; }
+.admin-dossier-button--primary:hover:not(:disabled) { background: #333638; }
+.admin-dossier-button--danger,
+.admin-dossier-button--confirm:not(:disabled) { background: #89333c; color: #fff; }
+.admin-dossier-button--danger:hover,
+.admin-dossier-button--confirm:hover:not(:disabled) { background: #702831; }
+.admin-dossier-button--confirm:disabled { background: #e2e4e1; color: #68706b; }
+.admin-dossier-read-only { color: var(--dossier-muted); font-size: 12.5px; }
+.admin-dossier-manage { position: relative; }
+.admin-dossier-manage > button[aria-expanded='true'] { border-color: var(--dossier-ink); }
+.admin-dossier-manage > button svg { transition: transform 160ms ease; }
+.admin-dossier-manage > button[aria-expanded='true'] svg { transform: rotate(180deg); }
+.admin-dossier-menu { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 8; min-width: 216px; max-height: min(60dvh, 330px); overflow-y: auto; padding: 4px; border: 1px solid #cfd2cf; border-radius: 5px; background: #fff; box-shadow: 0 9px 22px #191a1b20; animation: admin-dossier-menu-in 160ms ease-out both; }
+.admin-dossier-menu [role='menuitem'] { display: block; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 3px; background: transparent; color: var(--dossier-ink); font-family: inherit; font-size: 12.5px; font-weight: 560; text-align: left; cursor: pointer; }
+.admin-dossier-menu [role='menuitem']:hover:not(:disabled) { background: #f0f1ef; }
+.admin-dossier-menu [role='menuitem']:disabled { color: #777d79; cursor: not-allowed; }
+.admin-dossier-menu .admin-dossier-menu-danger { color: #8d343d; }
+
+.admin-account-dossier--composing .admin-drawer-header { align-items: center; min-height: 71px; padding: 13px 28px; }
+.admin-account-dossier--composing .admin-drawer-close { margin: 0 -9px 0 0; }
+.admin-dossier-composer-heading { display: flex; align-items: center; gap: 13px; min-width: 0; color: #fff; font-size: 16px; font-weight: 650; }
+.admin-dossier-back { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border: 1px solid #ffffff38; border-radius: 4px; background: transparent; color: #fff; cursor: pointer; }
+.admin-dossier-back:hover:not(:disabled) { background: #ffffff1c; }
+.admin-dossier-back:disabled { opacity: .5; cursor: not-allowed; }
+.admin-dossier-composer { animation: admin-dossier-composer-in 210ms cubic-bezier(.22, 1, .36, 1) both; }
+.admin-dossier-context { display: flex; align-items: center; gap: 12px; padding: 23px 0; border-bottom: 1px solid var(--dossier-line); }
+.admin-dossier-context-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 4px; background: #e5e7e4; color: var(--dossier-ink); font-size: 12px; font-weight: 700; }
+.admin-dossier-context > div { display: grid; min-width: 0; gap: 2px; }
+.admin-dossier-context strong { color: var(--dossier-ink); font-size: 14px; overflow-wrap: anywhere; }
+.admin-dossier-context span span,
+.admin-dossier-context > div > span { color: var(--dossier-muted); font-size: 12px; overflow-wrap: anywhere; }
+.admin-dossier-record-form { display: grid; align-content: start; padding: 27px 0 20px; }
+.admin-dossier-record-form h3 { margin: 0; color: var(--dossier-ink); font-size: 20px; letter-spacing: -.025em; }
+.admin-dossier-record-form > p:not(.admin-field-error) { margin: 8px 0 25px; color: var(--dossier-muted); font-size: 12.5px; line-height: 1.5; }
+.admin-dossier-record-form label { margin-bottom: 9px; color: var(--dossier-ink); font-size: 13px; font-weight: 650; }
+.admin-dossier-record-form label span { color: #8d343d; }
+.admin-dossier-record-form textarea { width: 100%; min-height: 140px; max-height: 45dvh; padding: 12px 13px; border: 1px solid #bac0bb; border-radius: 5px; background: #fff; color: var(--dossier-ink); font-family: inherit; font-size: 13.5px; line-height: 1.55; resize: vertical; }
+.admin-dossier-record-form textarea::placeholder { color: #737a76; }
+.admin-dossier-record-form textarea:focus { border-color: var(--dossier-ink); outline: 2px solid #191a1b2d; outline-offset: 1px; }
+.admin-dossier-record-form textarea[aria-invalid='true'] { border-color: #9c3d45; }
+.admin-dossier-form-meta { display: flex; justify-content: flex-end; margin-top: 6px; color: var(--dossier-muted); font: 500 11px/1.4 var(--admin-mono); }
+.admin-dossier-record-form .admin-field-error { margin: 7px 0 0; }
+.admin-dossier-discard { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 9px 14px; width: 100%; color: var(--dossier-ink); font-size: 12.5px; }
+.admin-dossier-discard > div { display: flex; gap: 8px; }
+.admin-dossier-discard .admin-dossier-button { min-height: 38px; font-size: 12px; }
+.admin-dossier-feedback { display: flex; align-items: flex-start; gap: 9px; margin: 16px 0 0; padding: 9px 10px; border-left: 2px solid #467255; background: #f0f4f0; color: #2b5037; font-size: 12.5px; line-height: 1.4; }
+.admin-dossier-feedback--error { border-color: #9c3d45; background: #f8efef; color: #80323a; }
+.admin-dossier-feedback > span { flex: 1; overflow-wrap: anywhere; }
+.admin-dossier-feedback button { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin: -5px -5px 0 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+
+@keyframes admin-dossier-content-in { from { opacity: .65; transform: translateX(4px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes admin-dossier-composer-in { from { opacity: .5; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes admin-dossier-menu-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (max-width: 700px) {
+  .admin-account-dossier { width: 100vw; height: 100dvh; box-shadow: none; }
+  .admin-account-dossier .admin-drawer-header { padding: 17px 18px 18px; }
+  .admin-dossier-eyebrow { margin-bottom: 12px; }
+  .admin-dossier-identity { gap: 12px; }
+  .admin-dossier-avatar { width: 46px; height: 46px; font-size: 15px; }
+  .admin-dossier-name { font-size: clamp(23px, 6vw, 27px); }
+  .admin-dossier-status-line { margin-top: 16px; }
+  .admin-account-dossier .admin-drawer-navigation { padding: 0 18px; }
+  .admin-dossier-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .admin-dossier-tabs > button { min-height: 47px; justify-content: center; padding: 0 8px; }
+  .admin-dossier-tabs > button:first-child { padding-left: 8px; }
+  .admin-dossier-tab-indicator { width: 50%; }
+  .admin-account-dossier .admin-drawer-body { padding: 0 18px 20px; }
+  .admin-account-dossier .admin-drawer-footer { min-height: 72px; padding: 12px 18px max(12px, env(safe-area-inset-bottom)); }
+  .admin-dossier-section { padding: 22px 0 24px; }
+  .admin-dossier-info-row { grid-template-columns: minmax(90px, 32%) minmax(0, 1fr); }
+  .admin-account-dossier--composing .admin-drawer-header { min-height: 62px; padding: 10px 18px; }
+}
+
+@media (max-width: 360px) {
+  .admin-dossier-status-line { align-items: flex-start; }
+  .admin-dossier-info-row { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 6px 0; }
+  .admin-account-dossier .admin-drawer-footer { gap: 7px; }
+  .admin-dossier-button { padding: 0 9px; font-size: 12px; }
+  .admin-dossier-manage > button { gap: 5px; }
+  .admin-dossier-discard { align-items: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-dossier-backdrop,
+  .admin-account-dossier,
+  .admin-account-detail,
+  .admin-dossier-composer,
+  .admin-dossier-menu,
+  .admin-dossier-violation-menu [role='menu'],
+  .admin-dossier-tab-indicator,
+  .admin-dossier-button,
+  .admin-dossier-manage > button svg { animation: none; transition: none; }
+}

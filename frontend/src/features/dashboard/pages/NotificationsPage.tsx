@@ -1,16 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Bell, CheckCheck } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
-import { dashboardDemoData } from '../dashboardDemoData';
 import '../styles/dashboard.css';
 import {
+  useDemoNotifications,
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useNotifications,
+  useNotificationUnreadCount,
 } from '@/features/notification/hooks/useNotifications';
-import { notificationHref } from '@/features/notification/notificationLinks';
+import { notificationFallback, notificationHref } from '@/features/notification/notificationLinks';
 import './notification-page.css';
 import { ClassroomPendingText } from '@/features/classroom/components/ClassroomContentSkeletons';
 
@@ -35,21 +36,29 @@ export const NotificationsPage: React.FC = () => {
   const isDemo = useIsDemoMode();
   const [pageNumber, setPageNumber] = useState(0);
   const [readError, setReadError] = useState('');
-  const [demoReadIds, setDemoReadIds] = useState<Set<string>>(() => new Set());
-  const query = useNotifications(pageNumber);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const query = useNotifications(pageNumber, true, unreadOnly);
+  const unread = useNotificationUnreadCount();
+  const { demoItems, markDemoRead } = useDemoNotifications();
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
+  const totalPages = isDemo ? undefined : query.data?.pagination.totalPages;
+
+  useEffect(() => {
+    if (totalPages === undefined) return;
+    const lastPage = Math.max(0, totalPages - 1);
+    if (pageNumber > lastPage) setPageNumber(lastPage);
+  }, [pageNumber, totalPages]);
 
   if (!user) return <Navigate to="/login" replace />;
-  if (user.role === 'ADMIN') return <Navigate to="/dashboard" replace />;
 
   const items = isDemo
-    ? dashboardDemoData.notifications.map(item => ({
+    ? demoItems.map(item => ({
         id: item.id,
         title: item.title,
-        content: [item.content, item.course].filter(Boolean).join(' · '),
+        content: [item.content || item.detail, item.course].filter(Boolean).join(' · '),
         createdAt: item.createdAt,
-        read: item.read || demoReadIds.has(item.id),
+        read: item.read,
         href: item.href,
       }))
     : (query.data?.items ?? []).map(item => ({
@@ -61,28 +70,30 @@ export const NotificationsPage: React.FC = () => {
         href: item.actionUrl,
       }));
   const loading = query.isPending && !isDemo;
-  const canMarkRead = user.role === 'STUDENT' || user.role === 'TEACHER';
   const pagination = !isDemo ? query.data?.pagination : undefined;
-  const unreadCount = items.filter(item => !item.read).length;
+  const visibleUnreadCount = items.filter(item => !item.read).length;
+  const unreadCount = isDemo ? visibleUnreadCount : unread.data?.unreadCount ?? visibleUnreadCount;
+  const visibleItems = unreadOnly ? items.filter(item => !item.read) : items;
 
   const markAsRead = (id: string) => {
-    if (!canMarkRead || markAllRead.isPending) return;
+    if (markAllRead.isPending) return;
     setReadError('');
     if (isDemo) {
-      setDemoReadIds(previous => new Set([...previous, id]));
+      markDemoRead([id]);
       return;
     }
     markRead.mutate(id, { onError: () => setReadError('Could not mark this notification as read. Please try again.') });
   };
 
   const markAllAsRead = () => {
-    if (!canMarkRead || unreadCount === 0 || markAllRead.isPending) return;
+    if (unreadCount === 0 || markAllRead.isPending) return;
     setReadError('');
     if (isDemo) {
-      setDemoReadIds(previous => new Set([...previous, ...items.map(item => item.id)]));
+      markDemoRead(items.map(item => item.id));
       return;
     }
     markAllRead.mutate(undefined, {
+      onSuccess: () => setPageNumber(0),
       onError: () => setReadError('Could not mark all notifications as read. Please try again.'),
     });
   };
@@ -98,7 +109,7 @@ export const NotificationsPage: React.FC = () => {
             <ArrowLeft size={15} aria-hidden="true" />
             <span>Back to workspace</span>
           </Link>
-          <span className="font-mono text-[11px] uppercase tracking-widest text-slate-500">
+          <span className="font-mono text-[11px] uppercase tracking-widest text-slate-600">
             ALGOLEARN / NOTIFICATIONS
           </span>
         </header>
@@ -108,33 +119,39 @@ export const NotificationsPage: React.FC = () => {
             <span className="dashboard-eyebrow">STAY IN THE LOOP</span>
             <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Notifications.</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Updates across your classrooms, deadlines, and submissions.
+              {user.role === 'ADMIN' ? 'Updates on moderation, accounts, and system activity.' : 'Updates across your classrooms, deadlines, and submissions.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canMarkRead && (
-              <button
-                type="button"
-                disabled={unreadCount === 0 || markAllRead.isPending}
-                onClick={markAllAsRead}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <CheckCheck size={15} aria-hidden="true" />
-                <span>{markAllRead.isPending ? 'Marking all as read…' : 'Mark all as read'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={unreadCount === 0 || markAllRead.isPending}
+              onClick={markAllAsRead}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <CheckCheck size={15} aria-hidden="true" />
+              <span>{markAllRead.isPending ? 'Marking all as read…' : 'Mark all as read'}</span>
+            </button>
             <Link
-              to={`/${user.role.toLowerCase()}/classrooms`}
+              to={notificationFallback(user.role)}
               className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
             >
               <Bell size={15} aria-hidden="true" />
-              <span>Open classrooms</span>
+              <span>{user.role === 'ADMIN' ? 'Open submissions' : 'Open classrooms'}</span>
               <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </div>
         </div>
 
         <section className="notification-page-section" aria-label="All notifications">
+          <div role="group" aria-label="Filter notifications" className="flex gap-2 p-3">
+            {[false, true].map(unreadFilter => {
+              const label = unreadFilter ? 'Unread' : 'All';
+              return <button key={label} type="button" aria-label={label} aria-pressed={unreadOnly === unreadFilter}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 aria-pressed:bg-slate-900 aria-pressed:text-white"
+                onClick={() => { setUnreadOnly(unreadFilter); setPageNumber(0); }}>{label}</button>;
+            })}
+          </div>
           {readError && <p className="notification-page-error" role="alert">{readError}</p>}
           {loading ? <div role="status">
             <span className="sr-only">Loading notifications…</span>
@@ -148,16 +165,16 @@ export const NotificationsPage: React.FC = () => {
               </li>)}
             </ul>
           </div> : query.isError && !query.data && !isDemo ? (
-            <div className="dashboard-empty dashboard-empty-notifications" role="alert"><strong>Could not load notifications.</strong><button type="button" onClick={() => void query.refetch()}>Try again</button></div>
-          ) : items.length ? (
+            <div className="dashboard-empty dashboard-empty-notifications" role="alert"><strong>Could not load notifications.</strong><button type="button" aria-label="Try again: reload notifications" onClick={() => void query.refetch()}>Try again</button></div>
+          ) : visibleItems.length ? (
             <ul className="notification-page-list">
-              {items.map(item => (
+              {visibleItems.map(item => (
                 <li className="notification-page-row" key={item.id} data-unread={!item.read} data-notification-id={item.id}>
                   <span className="notification-page-indicator" aria-hidden="true" />
                   <div className="notification-page-body">
                     <div className="notification-page-head">
                       <Link className="notification-page-title" to={notificationHref(item.href, user.role)}
-                        onClick={() => { if (canMarkRead && !item.read) markAsRead(item.id); }}>
+                        onClick={() => { if (!item.read) markAsRead(item.id); }}>
                         <span className="sr-only">{item.read ? 'Read notification: ' : 'Unread notification: '}</span>
                         <strong>{item.title}</strong>
                       </Link>
@@ -165,9 +182,10 @@ export const NotificationsPage: React.FC = () => {
                     </div>
                     {item.content && item.content !== item.title && <p className="notification-page-message">{item.content}</p>}
                     <div className="notification-page-actions">
-                      {item.read ? <span className="notification-page-read">Read</span> : canMarkRead && (
+                      {item.read ? <span className="notification-page-read">Read</span> : (
                         <button
                           type="button"
+                          aria-label={`Mark as read: ${item.title}`}
                           disabled={markAllRead.isPending || (markRead.isPending && markRead.variables === item.id)}
                           onClick={() => markAsRead(item.id)}
                         >
@@ -180,13 +198,13 @@ export const NotificationsPage: React.FC = () => {
               ))}
             </ul>
           ) : (
-            <div className="dashboard-empty dashboard-empty-notifications"><strong>All caught up.</strong><p>New lessons and classroom updates will appear here.</p></div>
+            <div className="dashboard-empty dashboard-empty-notifications"><strong>All caught up.</strong><p>{unreadOnly ? 'No unread notifications.' : 'New notifications will appear here.'}</p></div>
           )}
           {pagination && pagination.totalPages > 1 && (
             <nav className="notification-page-pagination" aria-label="Notification pages">
-              <button type="button" disabled={pagination.isFirst} onClick={() => setPageNumber(page => Math.max(0, page - 1))}>Previous</button>
+              <button type="button" aria-label="Previous notification page" disabled={pagination.isFirst} onClick={() => setPageNumber(page => Math.max(0, page - 1))}>Previous</button>
               <span>Page {pageNumber + 1} of {pagination.totalPages}</span>
-              <button type="button" disabled={pagination.isLast} onClick={() => setPageNumber(page => page + 1)}>Next</button>
+              <button type="button" aria-label="Next notification page" disabled={pagination.isLast} onClick={() => setPageNumber(page => page + 1)}>Next</button>
             </nav>
           )}
         </section>
