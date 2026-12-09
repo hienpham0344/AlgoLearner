@@ -38,7 +38,7 @@ test('manual lesson demo supports real browser login, teacher authoring and stud
     await signIn(student, 'student');
     await student.getByRole('link', { name: new RegExp(title) }).click();
     await expect(student.getByRole('heading', { name: title })).toBeVisible();
-    await student.getByRole('button', { name: 'Mark as completed', exact: true }).click();
+    await student.getByRole('button', { name: 'Complete lesson', exact: true }).first().click();
     await expect(student.locator('.lesson-completion')).toContainText('Completed');
     await student.reload();
     await expect(student.locator('.lesson-completion')).toContainText('Completed');

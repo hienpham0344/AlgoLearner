@@ -102,6 +102,14 @@ public class PracticeController {
         return service.classSubmissions(actor(auth), classroomId, practiceId, studentId, pageable);
     }
 
+    @GetMapping("/{practiceId}/submissions/{submissionId}/evaluations")
+    @Operation(summary = "Read immutable evaluation history; students see only their own aggregates")
+    public PageResponse<EvaluationView> evaluations(Authentication auth, @PathVariable UUID classroomId,
+            @PathVariable UUID practiceId, @PathVariable UUID submissionId,
+            @PageableDefault(size = 20) Pageable pageable) {
+        return service.evaluationHistory(actor(auth), classroomId, practiceId, submissionId, pageable);
+    }
+
     @PostMapping("/{practiceId}/submissions/{submissionId}/rejudge")
     @Operation(summary = "Rejudge a single submission against the current testcase version (owner Teacher only)")
     @ApiResponses({

@@ -21,6 +21,21 @@ class AvatarStorageTest {
         ImageIO.write(new BufferedImage(2,2,BufferedImage.TYPE_INT_RGB),"png",out);
         return out.toByteArray();
     }
+    @Test void activeUploadPolicyLimitsAvatarBytesAndDetectedMime() throws Exception {
+        var storage = storage(1000, 100);
+        var file = new MockMultipartFile("file", "avatar.png", "image/jpeg", png());
+        var policy = org.mockito.Mockito.mock(com.algolearner.platform.storage.FilePolicyService.class);
+        var images = java.util.Set.of(com.algolearner.platform.storage.FileKind.IMAGE);
+        storage.useUploadPolicy(policy);
+        org.mockito.Mockito.when(policy.current()).thenReturn(
+                new com.algolearner.platform.storage.FilePolicyService.Policy(1, images));
+        assertThatThrownBy(() -> storage.store(file))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getHttpStatus()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
+        org.mockito.Mockito.when(policy.current()).thenReturn(
+                new com.algolearner.platform.storage.FilePolicyService.Policy(1000, images, java.util.List.of("image/jpeg")));
+        assertThatThrownBy(() -> storage.store(file))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getHttpStatus()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE));
+    }
     @Test void rejectsEmptyOversizedAndForgedImages() {
         var storage=storage(100,100);
         assertThatThrownBy(() -> storage.store(new MockMultipartFile("file",new byte[0])))

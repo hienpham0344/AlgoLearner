@@ -1,7 +1,7 @@
 :where(.admin-shell, .admin-page, .admin-page-header, .admin-prototype-banner, .admin-kpi-strip,
        .admin-drawer-backdrop, .admin-modal-backdrop, .admin-lightbox-backdrop) {
   --dash-ink: #222427;
-  --dash-muted: #777b81;
+  --dash-muted: #55595f;
   --dash-line: #e7e7e5;
   --dash-hover: #efefec;
   --admin-paper: #f6f6f4;
@@ -394,6 +394,47 @@
 .admin-add-account-form .admin-password-input .admin-input { flex: 1 1 auto; }
 .admin-add-account-form .admin-password-group :is(.admin-btn, .admin-icon-btn) { min-height: 38px; border-color: #85888d; }
 .admin-add-account-form .admin-password-group .admin-icon-btn { width: 38px; }
+
+/* The account creation drawer keeps its own restrained color hierarchy. */
+.admin-add-account-drawer { border-left-color: #dddedA; box-shadow: -8px 0 28px rgb(0 0 0 / 9%); }
+.admin-add-account-drawer .admin-drawer-header { border-bottom-color: #e3e4e1; }
+.admin-add-account-drawer .admin-drawer-title { color: #191a1b; font-weight: 760; letter-spacing: -.035em; }
+.admin-add-account-drawer .admin-drawer-subtitle { color: #666; }
+.admin-add-account-drawer .admin-drawer-footer { border-top-color: #dddedA; background: #f7f7f5; }
+.admin-add-account-drawer .admin-drawer-footer .admin-btn { min-height: 42px; padding-inline: 17px; border-radius: 5px; box-shadow: none; }
+.admin-add-account-drawer .admin-drawer-footer .admin-btn-secondary { border-color: #c7c9c6; background: #fff; color: #191a1b; }
+.admin-add-account-drawer .admin-drawer-footer .admin-btn-secondary:hover:not(:disabled) { background: #eeeeeb; }
+.admin-add-account-drawer .admin-drawer-footer .admin-btn-primary { border-color: #d64527; background: #d64527; color: #fff; }
+.admin-add-account-drawer .admin-drawer-footer .admin-btn-primary:hover:not(:disabled) { border-color: #bc3b20; background: #bc3b20; }
+.admin-add-account-drawer .admin-drawer-close { color: #555b5c; }
+.admin-add-account-drawer .admin-drawer-close:hover { border-color: #d6d8d5; background: #f1f2ef; }
+
+.admin-add-account-drawer .admin-role-grid { align-items: stretch; }
+.admin-add-account-drawer .admin-role-option-card { min-height: 86px; align-content: center; padding: 12px; border-color: #d8d8d8; border-radius: 5px; background: #fff; color: #191a1b; transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease; }
+.admin-add-account-drawer .admin-role-option-heading svg { color: #555b5c; }
+.admin-add-account-drawer .admin-role-option-card .admin-field-hint { color: #666; }
+.admin-add-account-drawer .admin-role-option:hover .admin-role-option-card { border-color: #888d89; }
+.admin-add-account-drawer .admin-role-option input:checked + .admin-role-option-card { border-color: #191a1b; background: #191a1b; color: #fff; }
+.admin-add-account-drawer .admin-role-option input:checked + .admin-role-option-card .admin-role-option-heading svg { color: #fff; }
+.admin-add-account-drawer .admin-role-option input:checked + .admin-role-option-card .admin-field-hint { color: #bbb; }
+.admin-add-account-drawer .admin-role-option input:focus-visible + .admin-role-option-card { outline: 2px solid #191a1b; outline-offset: 2px; }
+
+.admin-add-account-drawer .admin-add-account-form .admin-input { min-height: 43px; border-color: #c6cac6; border-radius: 5px; background: #fff; color: #191a1b; }
+.admin-add-account-drawer .admin-add-account-form .admin-input:focus { border-color: #191a1b; outline: none; box-shadow: 0 0 0 2px rgb(25 26 27 / 12%); }
+.admin-add-account-drawer .admin-add-account-form .admin-input[aria-invalid='true'] { border-color: var(--admin-crimson); }
+.admin-add-account-drawer .admin-add-account-form .admin-input[aria-invalid='true']:focus { box-shadow: 0 0 0 2px rgb(140 38 53 / 12%); }
+.admin-add-account-drawer .admin-password-input { align-items: stretch; gap: 0; border: 1px solid #c6cac6; border-radius: 5px; background: #fff; }
+.admin-add-account-drawer .admin-password-input:focus-within { border-color: #191a1b; box-shadow: 0 0 0 2px rgb(25 26 27 / 12%); }
+.admin-add-account-drawer .admin-password-input .admin-input { min-height: 42px; border: 0; border-radius: 4px 0 0 4px; box-shadow: none; }
+.admin-add-account-drawer .admin-password-input .admin-input:focus { border: 0; box-shadow: none; }
+.admin-add-account-drawer .admin-password-input .admin-icon-btn { min-height: 42px; width: 42px; border: 0; border-left: 1px solid #e2e3e0; border-radius: 0 4px 4px 0; background: #fff; color: #555b5c; }
+.admin-add-account-drawer .admin-password-input .admin-icon-btn:hover { background: #f0f1ee; color: #191a1b; }
+.admin-add-account-drawer .admin-password-actions .admin-btn { min-height: 43px; border-color: #c6cac6; border-radius: 5px; background: #fff; color: #191a1b; }
+.admin-add-account-drawer .admin-password-actions .admin-btn:hover:not(:disabled) { background: #f0f1ee; }
+.admin-add-account-drawer :is(button, input):focus-visible { outline-color: #191a1b; }
+@media (prefers-reduced-motion: reduce) {
+  .admin-add-account-drawer .admin-role-option-card { transition: none; }
+}
 
 .admin-add-account-alert {
   display: flex;
@@ -1489,7 +1530,7 @@
 }
 
 .grade-bands-scale-label {
-  color: var(--dash-muted, #777b81);
+  color: var(--dash-muted, #55595f);
   font: 600 10px / 1.3 var(--admin-mono, 'JetBrains Mono', monospace);
   letter-spacing: 0.08em;
   text-transform: uppercase;

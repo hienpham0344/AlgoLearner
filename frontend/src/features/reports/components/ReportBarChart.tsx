@@ -11,10 +11,10 @@ export const ReportBarChart: React.FC<ReportBarChartProps> = ({ title, points })
     return (
       <section
         aria-label={title}
-        className="rounded-xl border border-neutral-200 bg-white p-5"
+        className="min-w-0 rounded-xl border border-neutral-200 bg-white p-5"
       >
         <h2 className="text-sm font-semibold text-neutral-900">{title}</h2>
-        <p className="mt-4 text-sm text-neutral-500">No chart data available for the selected range.</p>
+        <p className="mt-4 text-sm text-neutral-600">No chart data available for the selected range.</p>
       </section>
     );
   }
@@ -24,11 +24,11 @@ export const ReportBarChart: React.FC<ReportBarChartProps> = ({ title, points })
   return (
     <section
       aria-label={title}
-      className="rounded-xl border border-neutral-200 bg-white p-5"
+      className="min-w-0 rounded-xl border border-neutral-200 bg-white p-5"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-neutral-900">{title}</h2>
-        <span className="text-xs text-neutral-500">{points.length} data points</span>
+        <span className="text-xs text-neutral-600">{points.length} data points</span>
       </div>
 
       <div
@@ -41,13 +41,13 @@ export const ReportBarChart: React.FC<ReportBarChartProps> = ({ title, points })
           return (
             <div
               key={point.label}
-              className="flex min-w-[44px] flex-1 flex-col items-center justify-end gap-1.5"
+              className="flex h-full min-w-[44px] flex-1 flex-col items-center justify-end gap-1.5"
             >
               <span className="text-[11px] font-medium text-neutral-700 tabular-nums">
                 {point.value}
               </span>
               <div
-                className="w-full max-w-[36px] rounded-t-md bg-[#d64527]/85 transition-all hover:bg-[#d64527]"
+                className="w-full max-w-[36px] rounded-t-md bg-[#b8381d]/85 transition-all hover:bg-[#b8381d]"
                 style={{ height: `${heightPct}%` }}
                 title={`${point.label}: ${point.value}`}
               />
@@ -60,7 +60,7 @@ export const ReportBarChart: React.FC<ReportBarChartProps> = ({ title, points })
         {points.map((point) => (
           <div
             key={`${point.label}-label`}
-            className="min-w-[44px] flex-1 truncate text-center text-[11px] text-neutral-500"
+            className="min-w-[44px] flex-1 truncate text-center text-[11px] text-neutral-600"
             title={point.label}
           >
             {point.label}

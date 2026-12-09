@@ -45,13 +45,14 @@ class FilePolicyAdminUnitTest {
 
         UUID adminId = UUID.randomUUID();
         when(access.activeRole(adminId)).thenReturn("ADMIN");
-        when(jdbc.queryForObject(contains("SELECT max_bytes,allowed_kinds,updated_at"), any(RowMapper.class)))
+        when(jdbc.queryForObject(contains("SELECT max_upload_bytes, allowed_kinds, allowed_mime_types"), any(RowMapper.class), any(UUID.class)))
                 .thenAnswer(inv -> {
                     @SuppressWarnings("unchecked")
-                    RowMapper<FilePolicyService.PolicyView> rowMapper = inv.getArgument(1);
+                    RowMapper<UploadPolicyDtos.UploadPolicyResponse> rowMapper = inv.getArgument(1);
                     ResultSet rs = mock(ResultSet.class);
-                    when(rs.getLong("max_bytes")).thenReturn(20L * 1024 * 1024);
+                    when(rs.getLong("max_upload_bytes")).thenReturn(20L * 1024 * 1024);
                     when(rs.getString("allowed_kinds")).thenReturn("PDF,DOCX,PPTX,ZIP,IMAGE");
+                    when(rs.getString("allowed_mime_types")).thenReturn("application/pdf,image/png,image/jpeg");
                     when(rs.getTimestamp("updated_at")).thenReturn(Timestamp.from(BEFORE));
                     return rowMapper.mapRow(rs, 0);
                 });

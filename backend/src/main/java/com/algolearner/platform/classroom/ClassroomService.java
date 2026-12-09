@@ -18,7 +18,9 @@ import jakarta.persistence.LockModeType;
 import com.algolearner.platform.audit.AuditService;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import com.algolearner.platform.profile.ProfileService;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -97,6 +99,28 @@ public class ClassroomService {
         return PageResponse.fromPage(page);
     }
 
+    public PageResponse<ClassmateItem> classmates(UUID actorId, UUID classroomId, String q, Pageable pageable) {
+        var actor = activeAccount(actorId);
+        var classroom = classroom(classroomId);
+        boolean owner = actor.getRole() == AccountRole.TEACHER && classroom.getOwner().getId().equals(actorId);
+        boolean enrolled = actor.getRole() == AccountRole.STUDENT
+                && memberships.findByClassroomIdAndStudentId(classroomId, actorId)
+                        .filter(member -> member.getStatus() == MembershipStatus.ACTIVE).isPresent();
+        if (!isAdmin(actor) && !owner && !enrolled) throw forbidden("Classroom membership is required");
+        var page = PageRequest.of(pageable.getPageNumber(), Math.min(100, pageable.getPageSize()));
+        return PageResponse.fromPage(memberships.findClassmates(classroomId, MembershipStatus.ACTIVE,
+                AccountStatus.ACTIVE, q == null ? "" : q.strip(), page).map(member -> {
+                    var student = member.getStudent();
+                    String name = student.getFullName();
+                    boolean publicProfile = student.isProfilePublic();
+                    return new ClassmateItem(student.getId(), student.getUsername(),
+                            name == null || name.isBlank() ? student.getUsername() : name,
+                            ProfileService.avatarUrl(student.getUsername(), student.getAvatarKey()),
+                            student.getRole().name(), member.getJoinedAt(), publicProfile,
+                            publicProfile ? student.getShortBio() : null);
+                }));
+    }
+
     public PageResponse<JoinRequest> pendingRequests(UUID actorId, UUID classroomId, Pageable pageable) {
         owned(actorId, classroomId);
         Page<JoinRequest> page = requests.findByClassroomIdAndStatus(classroomId, JoinRequestStatus.PENDING_APPROVAL, pageable)
@@ -119,9 +143,10 @@ public class ClassroomService {
         var actor = activeAccount(actorId);
         AccountEntity owner = isAdmin(actor) && input.ownerId() != null ? activeTeacher(input.ownerId()) : actor;
         if (owner.getRole() != AccountRole.TEACHER) throw forbidden("Only an active Teacher may own a classroom");
+        String name = validateClassroomName(input.name());
         validateExpiry(input.codeExpiresAt());
         var classroom = new ClassroomEntity();
-        classroom.setId(UUID.randomUUID()); classroom.setOwner(owner); classroom.setName(clean(input.name()));
+        classroom.setId(UUID.randomUUID()); classroom.setOwner(owner); classroom.setName(name);
         classroom.setDescription(clean(input.description())); classroom.setStatus(ClassroomStatus.ACTIVE);
         classroom.setClassCode(nextCode()); classroom.setCodeExpiresAt(input.codeExpiresAt());
         classroom.setCodeLocked(false); classroom.setJoiningOpen(true); classroom.setJoinMode(input.joinMode());
@@ -137,7 +162,8 @@ public class ClassroomService {
     public View update(UUID actorId, UUID classroomId, Update input) {
         var classroom = ownedOrAdminWritable(actorId, classroomId);
         requireActiveClass(classroom);
-        classroom.setName(clean(input.name())); classroom.setDescription(clean(input.description()));
+        String name = validateClassroomName(input.name());
+        classroom.setName(name); classroom.setDescription(clean(input.description()));
         return view(classroom, true);
     }
 
@@ -436,6 +462,13 @@ public class ClassroomService {
     private void requireOwnerActiveForWrite(ClassroomEntity classroom) { if (classroom.getOwner().getStatus() != AccountStatus.ACTIVE) throw bad("CLASS_READ_ONLY", "Classroom is read-only while its owner is inactive"); }
     private void validateExpiry(Instant expiry) { if(expiry != null && !expiry.isAfter(clock.instant())) throw bad("INVALID_CODE_EXPIRY", "Class-code expiry must be in the future"); }
     private String nextCode() { for(int i=0;i<20;i++){ StringBuilder b=new StringBuilder(8); for(int n=0;n<8;n++) b.append(CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)]); String code=b.toString(); if(!classrooms.existsByClassCode(code)) return code; } throw conflict("CLASS_CODE_GENERATION_FAILED", "Could not allocate a unique class code"); }
+    private static String validateClassroomName(String value) {
+        String trimmed = clean(value);
+        if (trimmed == null || trimmed.length() < 3 || trimmed.length() > 150) {
+            throw bad("VALIDATION_FAILED", "Classroom name must be between 3 and 150 characters");
+        }
+        return trimmed;
+    }
     private static String clean(String value) { return value == null ? null : value.strip(); }
     private static AppException forbidden(String message) { return new DomainException(HttpStatus.FORBIDDEN, "FORBIDDEN_OPERATION", message); }
     private static AppException bad(String code,String message) { return new DomainException(HttpStatus.BAD_REQUEST, code, message); }

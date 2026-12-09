@@ -85,12 +85,14 @@ export function AdminClassroomListPage() {
       {archiveTarget && (
         <ConfirmationModal
           isOpen
-          title={`${archiveAction} Classroom`}
+          title={archiveTarget.status === 'ARCHIVED' ? 'Restore classroom' : `${archiveAction} Classroom`}
           message={archiveTarget.status === 'ACTIVE'
             ? `Archive “${archiveTarget.name}”? The classroom will become read-only and students will be unable to join.`
-            : `Unarchive “${archiveTarget.name}”? This will return the classroom to active status.`}
-          confirmLabel={`${archiveAction} Classroom`}
+            : 'This will return the classroom to active status.'}
+          confirmLabel={archiveTarget.status === 'ARCHIVED' ? 'Restore classroom' : `${archiveAction} Classroom`}
+          restoreClassroomName={archiveTarget.status === 'ARCHIVED' ? archiveTarget.name : undefined}
           variant={archiveTarget.status === 'ACTIVE' ? 'warning' : 'default'}
+          brandConfirm={archiveTarget.status === 'ACTIVE'}
           onConfirm={confirmArchive}
           onCancel={() => setArchiveTarget(null)}
         />

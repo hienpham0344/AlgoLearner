@@ -111,7 +111,35 @@ class JudgeSubmissionProcessorTest {
         verify(evaluations).flush();
         verify(results).save(argThat(result -> result.getSnapshot() == snapshot && result.isPassed()));
         verify(events).publishEvent(new SubmissionResultChangedEvent(submission.getId(),
-                submission.getSubmitter().getId(), JudgeStatus.WRONG_ANSWER, JudgeStatus.ACCEPTED));
+                submission.getSubmitter().getId(), JudgeStatus.WRONG_ANSWER, JudgeStatus.ACCEPTED,next.getId(),
+                submission.getProblem().getContextId(),submission.getProblem().getContextType(),submission.getProblem().getClassroomId()));
+    }
+
+    @Test
+    void abandonedRejudgeBecomesFailedWithoutReplacingTheOfficialResult() {
+        var submission=submission(JudgeStatus.ACCEPTED);
+        var previous=evaluation(submission,EvaluationTrigger.INITIAL);previous.setCurrentOfficial(true);
+        var next=evaluation(submission,EvaluationTrigger.REJUDGE);next.setStatus(JudgeStatus.JUDGING);next.setStartedAt(NOW.minusSeconds(15000));
+        var history=history(submission,previous,next);history.setStatus(RejudgeStatus.RUNNING);
+        when(rejudges.findByIdForUpdate(history.getId())).thenReturn(Optional.of(history));
+        processor.expireRejudge(history.getId(),NOW.minusSeconds(14400));
+        assertThat(history.getStatus()).isEqualTo(RejudgeStatus.FAILED);
+        assertThat(submission.getStatus()).isEqualTo(JudgeStatus.ACCEPTED);
+        assertThat(previous.isCurrentOfficial()).isTrue();
+        assertThat(next.isCurrentOfficial()).isFalse();
+        processor.processRejudge(history.getId());
+        verifyNoInteractions(execution);
+    }
+
+    @Test
+    void activeRejudgeDoesNotExpireBeforeItsExecutionBudget() {
+        var submission=submission(JudgeStatus.ACCEPTED);
+        var next=evaluation(submission,EvaluationTrigger.REJUDGE);next.setStatus(JudgeStatus.JUDGING);next.setStartedAt(NOW);
+        var history=history(submission,null,next);history.setStatus(RejudgeStatus.RUNNING);
+        when(rejudges.findByIdForUpdate(history.getId())).thenReturn(Optional.of(history));
+        processor.expireRejudge(history.getId(),NOW.minusSeconds(14400));
+        assertThat(history.getStatus()).isEqualTo(RejudgeStatus.RUNNING);
+        assertThat(next.getStatus()).isEqualTo(JudgeStatus.JUDGING);
     }
 
     @Test

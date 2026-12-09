@@ -31,7 +31,7 @@ class ProblemPracticePersistenceTest {
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_notification(id UUID PRIMARY KEY,recipient_id UUID,type TEXT CONSTRAINT tbl_notification_type_check CHECK(type='SYSTEM'),title TEXT,message TEXT,link_url TEXT,classroom_id UUID,target_type TEXT,target_id UUID,classroom_invitation_id UUID,announcement_id UUID,assignment_id UUID,dedup_key TEXT,read_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)");
             jdbc.getJdbcTemplate().execute("CREATE UNIQUE INDEX uq_notification_recipient_dedup ON tbl_notification(recipient_id,dedup_key) WHERE dedup_key IS NOT NULL");
             jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_lesson_linked_item(lesson_id UUID,item_type TEXT,item_id UUID)");
-            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_audit_log(id BIGSERIAL PRIMARY KEY,actor_id UUID,actor_role TEXT,target_type TEXT,target_id TEXT,action TEXT,before_state TEXT,after_state TEXT,reason TEXT,correlation_id TEXT,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)");
+            jdbc.getJdbcTemplate().execute("CREATE TABLE tbl_audit_log(id BIGSERIAL PRIMARY KEY,actor_id UUID,actor_role TEXT,target_type TEXT,target_id TEXT,action TEXT,outcome TEXT NOT NULL DEFAULT 'SUCCESS',before_state TEXT,after_state TEXT,reason TEXT,correlation_id TEXT,client_ip TEXT,user_agent TEXT,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)");
             migration(jdbc,"V202611180008__persistent_isolated_judge.sql");migration(jdbc,"V202611180010__public_problem_and_class_practice.sql");
             migration(jdbc,"V202611280001__public_practice_catalog.sql");
             migration(jdbc,"V202611280002__public_practice_security.sql");
@@ -70,6 +70,8 @@ class ProblemPracticePersistenceTest {
                     .anyMatch(v->v.contains("bị từ chối") && v.contains("Add explanation"))
                     .anyMatch(v->v.startsWith("PUBLIC_PROBLEM_REVIEW:") && v.contains("phê duyệt"));
             assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_notification WHERE recipient_id<>:r",Map.of("r",teacher),Long.class)).isZero();
+            assertThat(problem.browse(student,PageRequest.of(0,20)).getData().getItems()).isEmpty();
+            tx.executeWithoutResult(s -> problem.publication(admin,id,ProblemDtos.Publication.PUBLISHED));
             assertThat(problem.browse(student,PageRequest.of(0,20)).getData().getItems()).hasSize(1);
             assertThat(problem.detail(student,id).samples()).hasSize(1);
             var catalog = new ProblemCatalogService(jdbc, problem, audit);

@@ -23,7 +23,7 @@ class JudgeAccessPolicyTest {
         var actor=account(AccountRole.STUDENT);
         var problem=classProblem(actor);
         problem.setContextType(JudgeTypes.JudgeContextType.PUBLIC_PROBLEM);
-        when(jdbc.queryForObject(anyString(),eq(Boolean.class),eq(problem.getContextId()))).thenReturn(true);
+        when(jdbc.queryForObject(anyString(),eq(Boolean.class),eq(problem.getContextId()))).thenReturn(false);
         assertThatThrownBy(() -> policy.requireExecute(actor,problem)).isInstanceOf(AppException.class);
     }
 
@@ -34,6 +34,7 @@ class JudgeAccessPolicyTest {
         JudgeProblemEntity problem = classProblem(oldCreator);
         ClassroomEntity classroom = classroom(problem.getClassroomId(), newOwner);
         when(classrooms.findById(problem.getClassroomId())).thenReturn(Optional.of(classroom));
+        when(jdbc.queryForObject(anyString(),eq(Boolean.class),eq(problem.getContextId()),eq(problem.getClassroomId()))).thenReturn(true);
 
         policy.requireManage(newOwner, problem);
         policy.requireExecute(newOwner, problem);
@@ -53,6 +54,28 @@ class JudgeAccessPolicyTest {
         assertThatThrownBy(() -> policy.requireExecute(oldCreator, problem)).isInstanceOf(AppException.class);
     }
 
+    @Test
+    void archivedClassRejectsExecutionButKeepsAuthorizedHistoryReadable() {
+        var actor=account(AccountRole.TEACHER);var problem=classProblem(actor);
+        var classroom=classroom(problem.getClassroomId(),actor);classroom.setStatus(ClassroomStatus.ARCHIVED);
+        when(classrooms.findById(problem.getClassroomId())).thenReturn(Optional.of(classroom));
+        when(jdbc.queryForObject(anyString(),eq(Boolean.class),eq(problem.getContextId()),eq(problem.getClassroomId()))).thenReturn(true);
+        assertThatThrownBy(()->policy.requireExecute(actor,problem)).isInstanceOfSatisfying(AppException.class,
+                error->org.assertj.core.api.Assertions.assertThat(error.getErrorCode()).isEqualTo("CLASSROOM_UNAVAILABLE"));
+        policy.requireManageRead(actor,problem);
+    }
+
+    @Test
+    void genericAssignmentCannotBypassAttemptValidation() {
+        var owner=account(AccountRole.TEACHER);var actor=account(AccountRole.STUDENT);var problem=classProblem(owner);
+        when(classrooms.findById(problem.getClassroomId())).thenReturn(Optional.of(classroom(problem.getClassroomId(),owner)));
+        when(jdbc.queryForObject(anyString(),eq(Boolean.class),eq(problem.getContextId()),eq(problem.getClassroomId()))).thenReturn(true);
+        var member=new ClassroomMembershipEntity();member.setStatus(MembershipStatus.ACTIVE);
+        when(memberships.findByClassroomIdAndStudentId(problem.getClassroomId(),actor.getId())).thenReturn(Optional.of(member));
+        assertThatThrownBy(()->policy.requireExecute(actor,problem)).isInstanceOfSatisfying(AppException.class,
+                error->org.assertj.core.api.Assertions.assertThat(error.getErrorCode()).isEqualTo("ASSIGNMENT_EXECUTION_REQUIRES_ATTEMPT"));
+    }
+
     private static JudgeProblemEntity classProblem(AccountEntity creator) {
         JudgeProblemEntity problem = new JudgeProblemEntity();
         problem.setOwner(creator);
@@ -67,6 +90,7 @@ class JudgeAccessPolicyTest {
         ClassroomEntity classroom = new ClassroomEntity();
         classroom.setId(id);
         classroom.setOwner(owner);
+        classroom.setStatus(ClassroomStatus.ACTIVE);
         return classroom;
     }
 

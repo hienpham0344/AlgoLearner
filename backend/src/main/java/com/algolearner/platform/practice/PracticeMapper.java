@@ -20,7 +20,7 @@ final class PracticeMapper {
                 p.getProblemType(), p.getStarterCode(), p.getAllowedLanguages(), p.getTimeLimitMs(), p.getMemoryLimitMb(),
                 p.getStatus(), available, p.getTestcaseVersion(), completion,
                 samples.stream().filter(PracticeTestcaseEntity::isSample).map(PracticeMapper::sample).toList(),
-                p.getCreatedAt(), p.getUpdatedAt());
+                p.getCreatedAt(), p.getUpdatedAt(), p.getFunctionSpec());
     }
 
     static SampleTestcase sample(PracticeTestcaseEntity t) {

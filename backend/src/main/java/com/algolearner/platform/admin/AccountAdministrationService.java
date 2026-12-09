@@ -2,6 +2,7 @@ package com.algolearner.platform.admin;
 
 import com.algolearner.platform.audit.AccountAuditEntity;
 import com.algolearner.platform.audit.AccountAuditRepository;
+import com.algolearner.platform.audit.AuditService;
 import com.algolearner.platform.auth.*;
 import com.algolearner.platform.common.dto.PageResponse;
 import com.algolearner.platform.common.exception.ApiException;
@@ -43,22 +44,29 @@ public class AccountAdministrationService {
     private final PasswordEncoder passwords;
     private final Clock clock;
     private final NamedParameterJdbcTemplate jdbc;
+    private final AuditService unifiedAudit;
 
     @Autowired
     public AccountAdministrationService(AccountRepository accounts, AuthSessionService sessions,
             AccountAuditRepository audits, PasswordEncoder passwords, Clock clock,
-            NamedParameterJdbcTemplate jdbc) {
+            NamedParameterJdbcTemplate jdbc, AuditService unifiedAudit) {
         this.accounts = accounts;
         this.sessions = sessions;
         this.audits = audits;
         this.passwords = passwords;
         this.clock = clock;
         this.jdbc = jdbc;
+        this.unifiedAudit = unifiedAudit;
     }
 
     public AccountAdministrationService(AccountRepository accounts, AuthSessionService sessions,
             AccountAuditRepository audits, PasswordEncoder passwords, Clock clock) {
-        this(accounts, sessions, audits, passwords, clock, null);
+        this(accounts, sessions, audits, passwords, clock, null, null);
+    }
+
+    public AccountAdministrationService(AccountRepository accounts, AuthSessionService sessions,
+            AccountAuditRepository audits, PasswordEncoder passwords, Clock clock, NamedParameterJdbcTemplate jdbc) {
+        this(accounts, sessions, audits, passwords, clock, jdbc, null);
     }
 
     @Transactional
@@ -135,8 +143,8 @@ public class AccountAdministrationService {
         var target = target(targetId);
         if (target.getRole() == AccountRole.ADMIN || target.getStatus() != AccountStatus.ACTIVE)
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Only active Student or Teacher accounts can be suspended.");
-        String reason = input.reason().trim();
-        if (reason.isEmpty() || input.endsAt() != null && !input.endsAt().isAfter(clock.instant()))
+        String reason = validateRequiredAuditReason(input == null ? null : input.reason());
+        if (input.endsAt() != null && !input.endsAt().isAfter(clock.instant()))
             throw new ApiException(ErrorCode.VALIDATION_FAILED);
         target.setStatus(AccountStatus.SUSPENDED);
         target.setSuspensionReason(reason);
@@ -179,6 +187,20 @@ public class AccountAdministrationService {
         String cleanReason = normalizeOptionalReason(reason);
         target.setStatus(AccountStatus.ACTIVE);
         audit(actor, target, "REACTIVATE", cleanReason);
+        return view(target);
+    }
+
+    @Transactional
+    public AccountView deactivateByAdmin(UUID actorId, UUID targetId) {
+        var actor = requireActiveAdmin(actorId);
+        var target = target(targetId);
+        if (target.getRole() == AccountRole.ADMIN || target.getStatus() != AccountStatus.ACTIVE)
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "Only active Student or Teacher accounts can be deactivated.");
+        target.setStatus(AccountStatus.DEACTIVATED);
+        target.setSuspensionReason(null);
+        target.setSuspensionEndsAt(null);
+        sessions.revokeOtherSessions(targetId, null);
+        audit(actor, target, "DEACTIVATE", null);
         return view(target);
     }
 
@@ -351,11 +373,32 @@ public class AccountAdministrationService {
         return normalized;
     }
 
+    private static String validateRequiredAuditReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Reason must be at least 6 characters.");
+        }
+        return validateAuditReasonText(reason.trim());
+    }
+
     private static String normalizeOptionalReason(String reason) {
         if (reason == null || reason.isBlank()) return null;
-        String clean = reason.trim();
-        if (clean.length() > 500) throw new ApiException(ErrorCode.VALIDATION_FAILED, "Reason must not exceed 500 characters.");
+        return validateAuditReasonText(reason.trim());
+    }
+
+    private static String validateAuditReasonText(String clean) {
+        if (clean.length() < 6 || clean.length() > 500 || distinctAlphanumericCount(clean) < 2) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,
+                    "Reason must be between 6 and 500 characters and contain meaningful detail.");
+        }
         return clean;
+    }
+
+    private static long distinctAlphanumericCount(String text) {
+        return text.codePoints()
+                .filter(Character::isLetterOrDigit)
+                .map(Character::toLowerCase)
+                .distinct()
+                .count();
     }
 
     private static String normalizeFullName(String fullName) {
@@ -412,7 +455,10 @@ public class AccountAdministrationService {
         event.setTarget(target);
         event.setAction(action);
         event.setReason(reason);
-        audits.save(event);
+        var saved = audits.save(event);
+        if (unifiedAudit != null) unifiedAudit.record(actor == null ? null : actor.getId(),
+                actor == null ? "SYSTEM" : actor.getRole().name(), "ACCOUNT", target.getId().toString(),
+                "ACCOUNT_" + action, null, target.getStatus().name(), reason, "account-audit:" + saved.getId());
     }
 
     private AccountView view(AccountEntity account) {

@@ -115,3 +115,14 @@ export function saveLessonReadProgress(userId: string, lessonId: string, percent
     return clamped;
   }
 }
+
+export function computeSegmentFills(percent: number, segmentCount = 20): number[] {
+  const count = Math.max(1, Math.trunc(segmentCount));
+  const clamped = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0;
+  const step = 100 / count;
+  return Array.from({ length: count }, (_, index) => {
+    const start = index * step;
+    const ratio = Math.max(0, Math.min(1, (clamped - start) / step));
+    return Math.round(ratio * 100);
+  });
+}

@@ -50,6 +50,8 @@ public class ProblemReportImageService {
                             image.getOriginalFilename(), input, Math.min(limit, policy.maxBytes()));
             if (file.kind() != FileKind.IMAGE)
                 throw ProblemService.failure(HttpStatus.BAD_REQUEST, "IMAGE_REQUIRED");
+            if (!policy.allows(file.kind(), file.mediaType()))
+                throw ProblemService.failure(HttpStatus.BAD_REQUEST, "IMAGE_NOT_ALLOWED");
             byte[] bytes = file.bytes();
             scanner.requireClean(bytes);
             UUID fileId = UUID.randomUUID();

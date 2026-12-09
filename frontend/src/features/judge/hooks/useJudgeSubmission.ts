@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { judgeApi } from '../api/judgeApi';
 import { judgeKeys } from '../api/judgeKeys';
 import type { JudgeSubmissionResponse } from '../types/judge';
-import { isExecutingStatus } from '../utils/judgeUtils';
+import { getJudgeErrorStatus, isExecutingStatus } from '../utils/judgeUtils';
 
 interface UseJudgeSubmissionOptions {
   pollingIntervalMs?: number;
@@ -30,9 +30,9 @@ export function useJudgeSubmission(
       return isExecutingStatus(data.status) ? pollingIntervalMs : false;
     },
     refetchOnWindowFocus: false,
-    retry: (failureCount, error: any) => {
+    retry: (failureCount, error) => {
       // Do not retry on 401 or 403 or 404
-      const status = error?.status || error?.response?.status;
+      const status = getJudgeErrorStatus(error);
       if (status === 401 || status === 403 || status === 404) return false;
       return failureCount < 3;
     },

@@ -68,6 +68,7 @@ class PracticeServiceTest {
     private final RunRateLimiter limiter = new RunRateLimiter(clock);
     private final AuditService audit = mock(AuditService.class);
     private PracticeService service;
+    private final PracticeEvaluationRepository evaluationHistory = mock(PracticeEvaluationRepository.class);
 
     private AccountEntity teacher;
     private AccountEntity otherTeacher;
@@ -81,7 +82,7 @@ class PracticeServiceTest {
     @BeforeEach
     void setUp() {
         service = new PracticeService(classrooms, memberships, accounts, practices, testcases, submissions, completions,
-                judge, lessons, limiter, clock, transactionManager, auditProvider(audit));
+                judge, lessons, limiter, clock, transactionManager, auditProvider(audit), evaluationHistory);
         teacher = account(AccountRole.TEACHER);
         otherTeacher = account(AccountRole.TEACHER);
         student = account(AccountRole.STUDENT);
@@ -720,7 +721,7 @@ class PracticeServiceTest {
         verifyNoInteractions(audit);
 
         var withoutAudit = new PracticeService(classrooms, memberships, accounts, practices, testcases, submissions, completions,
-                judge, lessons, limiter, clock, transactionManager, auditProvider(null));
+                judge, lessons, limiter, clock, transactionManager, auditProvider(null), mock(PracticeEvaluationRepository.class));
         assertThat(withoutAudit.changeStatus(teacher.getId(), classroom.getId(), practice.getId(), new ChangeStatus(PracticeStatus.ARCHIVED)).status())
                 .isEqualTo(PracticeStatus.ARCHIVED);
     }
@@ -767,12 +768,20 @@ class PracticeServiceTest {
         assertThat(reqCaptor.getValue().sourceCode()).isEqualTo("x");
 
         verify(submissions).saveAndFlush(sub);
-        verify(completions).insertIfAbsent(student.getId(), practice.getId(), sub.getId(), clock.instant());
+        verify(completions).deleteWhenNoOfficialAccepted(student.getId(),practice.getId());
+        verify(completions).reconcileFromOfficialAccepted(student.getId(),practice.getId(),clock.instant());
         verify(audit).record(eq(teacher.getId()), eq("TEACHER"), eq("CLASSROOM_PRACTICE"), eq(practice.getId().toString()),
                 eq("PRACTICE_SUBMISSION_REJUDGED"),
                 eq("submission=" + sub.getId() + ",v1,WRONG_ANSWER,1/2"),
                 eq("submission=" + sub.getId() + ",v2,ACCEPTED,2/2"),
                 isNull(), isNull());
+        var evaluation = ArgumentCaptor.forClass(PracticeEvaluationEntity.class);
+        verify(evaluationHistory).saveAndFlush(evaluation.capture());
+        assertThat(evaluation.getValue().getSequenceNumber()).isEqualTo(2);
+        assertThat(evaluation.getValue().getTriggerType()).isEqualTo("REJUDGE");
+        assertThat(evaluation.getValue().getStatus()).isEqualTo("SUCCEEDED");
+        assertThat(evaluation.getValue().getTestcaseSnapshot()).contains("input", "expectedOutput");
+        assertThat(evaluation.getValue().getExecutionConfig()).contains("timeLimitMs", "memoryLimitMb");
     }
 
     @Test @DisplayName("rejudgeSubmission rejects non-owner teacher, student, admin, suspended teacher, and handles conflicts/outages")
@@ -797,6 +806,9 @@ class PracticeServiceTest {
                 .isInstanceOf(JudgeServiceUnavailableException.class);
         verify(submissions, never()).saveAndFlush(any());
         verify(completions, never()).insertIfAbsent(any(), any(), any(), any());
+        verify(audit).record(eq(teacher.getId()), eq("TEACHER"), eq("CLASSROOM_PRACTICE"),
+                eq(practice.getId().toString()), eq("PRACTICE_REJUDGE_FAILED"), eq("FAILURE"), isNull(),
+                contains("submission=" + sub.getId()), isNull(), isNull(), eq(AuditService.RequestContext.EMPTY));
 
         doReturn(new PracticeJudgePort.SubmitResult(PracticeVerdict.WRONG_ANSWER, 1, 9, 512, null)).when(judge).submit(any());
         var updated = service.rejudgeSubmission(teacher.getId(), classroom.getId(), practice.getId(), sub.getId());

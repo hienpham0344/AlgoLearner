@@ -9,6 +9,7 @@ const browserPath = process.env.PLAYWRIGHT_CHROME_PATH || (process.env.CI ? unde
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: 'live-full-*.spec.ts',
   fullyParallel: false,
   workers: 1,
   timeout: 60_000,

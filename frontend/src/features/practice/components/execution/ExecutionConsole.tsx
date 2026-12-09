@@ -56,7 +56,7 @@ function toJudgeProviderError(error: ClassifiedPracticeError): JudgeProviderErro
   };
 }
 
-export type ConsoleTab = 'testcases' | 'result';
+export type ConsoleTab = 'testcases' | 'custom' | 'result';
 
 export interface ConsoleSampleCase {
   id: string;
@@ -84,7 +84,8 @@ interface ExecutionConsoleProps {
   language: PracticeLanguage;
   onJumpToLine?: (line: number) => void;
   samples: ConsoleSampleCase[];
-  supportsCustomInput: boolean;
+  customInputActive: boolean;
+  lastRunUsedCustomInput: boolean;
   customInput: string;
   onCustomInputChange: (value: string) => void;
   isRunning: boolean;
@@ -109,7 +110,8 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
   language,
   onJumpToLine,
   samples,
-  supportsCustomInput,
+  customInputActive,
+  lastRunUsedCustomInput,
   customInput,
   onCustomInputChange,
   isRunning,
@@ -199,10 +201,22 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
             aria-selected={activeTab === 'testcases'}
             onClick={() => {
               onTabChange('testcases');
-              if (consoleState === 'collapsed') onConsoleStateChange('compact');
+              if (consoleState !== 'expanded') onConsoleStateChange('expanded');
             }}
           >
-            Test cases {samples.length > 0 ? `(${samples.length})` : ''}
+            Sample testcases {samples.length > 0 ? `(${samples.length})` : ''}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="practice-tab-btn"
+            aria-selected={activeTab === 'custom'}
+            onClick={() => {
+              onTabChange('custom');
+              onConsoleStateChange('expanded');
+            }}
+          >
+            Custom input
           </button>
           <button
             type="button"
@@ -211,7 +225,7 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
             aria-selected={activeTab === 'result'}
             onClick={() => {
               onTabChange('result');
-              if (consoleState === 'collapsed') onConsoleStateChange('expanded');
+              if (consoleState !== 'expanded') onConsoleStateChange('expanded');
             }}
           >
             Execution result
@@ -219,7 +233,7 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
         </div>
 
         <div className="practice-console-controls">
-          {supportsCustomInput && customInput.trim().length > 0 && (
+          {customInputActive && customInput.length > 0 && (
             <span className="practice-console-badge">Custom stdin</span>
           )}
           {consoleState === 'collapsed' && (
@@ -269,21 +283,7 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                 Example {idx + 1}
               </button>
             ))}
-            {supportsCustomInput && (
-              <button
-                type="button"
-                className="practice-case-chip"
-                onClick={() => {
-                  onTabChange('testcases');
-                  onConsoleStateChange('expanded');
-                  window.requestAnimationFrame(() => {
-                    document.getElementById('practice-custom-stdin')?.focus();
-                  });
-                }}
-              >
-                Custom input
-              </button>
-            )}
+
           </div>
 
           <div className="practice-console-compact-right">
@@ -345,49 +345,49 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                 </>
               ) : (
                 <p className="text-xs text-slate-600 m-0">
-                  {supportsCustomInput
-                    ? 'No sample cases attached. Use custom input below to run a check.'
-                    : 'No public sample cases are available for a trial run.'}
+                  No sample cases are available. Select Custom input to run a check.
                 </p>
               )}
-
-              {supportsCustomInput && (
-                <div className="practice-custom-input-card">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label htmlFor="practice-custom-stdin" className="text-xs font-semibold text-slate-800">
-                      Custom input <span className="font-normal text-slate-500">(optional · used by Run Code only)</span>
-                    </label>
-                    <div className="flex items-center gap-3">
-                      <span className="practice-mono text-[11px] text-slate-500">
-                        {(customInputBytes / 1024).toFixed(1)} / 64.0 KB
-                      </span>
-                      {customInput && (
-                        <button
-                          type="button"
-                          className="practice-clear-btn"
-                          onClick={() => onCustomInputChange('')}
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <textarea
-                    id="practice-custom-stdin"
-                    className="practice-custom-textarea light-scroll"
-                    value={customInput}
-                    onChange={event => onCustomInputChange(event.target.value)}
-                    placeholder="Leave empty to execute against official sample test cases…"
-                    rows={3}
-                  />
-
-                  {customInputError && (
-                    <p role="alert" className="text-xs text-rose-800 font-medium mt-1.5 mb-0">
-                      {customInputError}
-                    </p>
+            </div>
+          ) : activeTab === 'custom' ? (
+            <div className="practice-custom-input-card">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label htmlFor="practice-custom-stdin" className="text-xs font-semibold text-slate-800">
+                  Custom input <span className="font-normal text-slate-600">(optional · used by Run Code only)</span>
+                </label>
+                <div className="flex items-center gap-3">
+                  <span className="practice-mono text-[11px] text-slate-600">
+                    {(customInputBytes / 1024).toFixed(1)} / 64.0 KB
+                  </span>
+                  {customInput && (
+                    <button
+                      type="button"
+                      className="practice-clear-btn"
+                      aria-label="Clear custom input"
+                      onClick={() => onCustomInputChange('')}
+                    >
+                      Clear
+                    </button>
                   )}
                 </div>
+              </div>
+
+              <textarea
+                id="practice-custom-stdin"
+                aria-label="Custom input"
+                aria-invalid={Boolean(customInputError)}
+                aria-describedby={customInputError ? 'practice-custom-input-error' : undefined}
+                className="practice-custom-textarea light-scroll"
+                value={customInput}
+                onChange={event => onCustomInputChange(event.target.value)}
+                placeholder="Leave empty to execute against official sample test cases…"
+                rows={3}
+              />
+
+              {customInputError && (
+                <p id="practice-custom-input-error" role="alert" className="text-xs text-rose-800 font-medium mt-1.5 mb-0">
+                  {customInputError}
+                </p>
               )}
             </div>
           ) : (
@@ -402,7 +402,7 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                   <p className="text-xs text-slate-600 m-0">
                     {isSubmitting
                       ? 'Evaluating time and memory boundaries. Hidden test case inputs remain private.'
-                      : supportsCustomInput && customInput.trim()
+                      : customInputActive && customInput.length > 0
                         ? 'Executing against your custom standard input.'
                         : 'Executing against sample test cases without creating a submission record.'}
                   </p>
@@ -460,7 +460,7 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                               OFFICIAL SUBMISSION SAVED
                             </span>
                             <h3 className="text-base font-bold text-slate-900 m-0 flex items-center gap-2 flex-wrap">
-                              <JudgeStatusBadge status={toJudgeBadgeStatus(submissionOutcome.verdict)} />
+                              <JudgeStatusBadge status={toJudgeBadgeStatus(submissionOutcome.verdict)} className="[&>span]:text-slate-800" />
                             </h3>
                             <p className="text-xs text-slate-600 mt-1.5 mb-0">
                               {meta.summary}
@@ -550,17 +550,25 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                     return (
                       <div className="practice-warp-head">
                         <div className="flex items-center gap-2.5 flex-wrap">
-                          <JudgeStatusBadge status={toJudgeBadgeStatus(runResult.verdict)} />
+                          <JudgeStatusBadge status={toJudgeBadgeStatus(runResult.verdict)} className="[&>span]:text-slate-800" />
                           <span className="text-xs text-slate-600">
-                            Trial run · no official submission created
+                            {lastRunUsedCustomInput ? 'Custom input trial run' : 'Sample testcase trial run'}
                           </span>
                         </div>
-                        <span className="practice-mono text-xs text-slate-500">
-                          {passedCount}/{runResult.cases.length} cases matched
-                        </span>
+                        <div className="flex flex-wrap gap-2 practice-mono text-xs text-slate-600">
+                          {!lastRunUsedCustomInput && <span>{passedCount}/{runResult.cases.length} cases matched</span>}
+                          {runResult.runtimeMs != null && <span>{runResult.runtimeMs} ms</span>}
+                        </div>
                       </div>
                     );
                   })()}
+
+                  {runResult.compilerOutput && (
+                    <div className="practice-stderr-block">
+                      <div className="practice-stderr-head">Compiler output</div>
+                      <pre className="dark-scroll">{runResult.compilerOutput}</pre>
+                    </div>
+                  )}
 
                   {runResult.cases.length > 0 && (
                     <>
@@ -579,7 +587,7 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                               onClick={() => setSelectedRunCaseIndex(idx)}
                             >
                               <span aria-hidden="true">{caseMeta.shortSymbol}</span>
-                              <span>Case {item.index + 1}</span>
+                              <span>{lastRunUsedCustomInput ? 'Custom input' : `Case ${item.index + 1}`}</span>
                               {item.runtimeMs !== null && (
                                 <span className="opacity-75">· {item.runtimeMs} ms</span>
                               )}
@@ -670,7 +678,7 @@ export const ExecutionConsole: React.FC<ExecutionConsoleProps> = ({
                   {canExecute && (
                     <button type="button" className="practice-btn-secondary" onClick={onRun}>
                       <Play size={13} aria-hidden="true" />
-                      <span>Run sample tests</span>
+                      <span>{customInputActive && customInput.length > 0 ? 'Run custom input' : 'Run sample tests'}</span>
                     </button>
                   )}
                 </div>

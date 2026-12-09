@@ -7,6 +7,7 @@ import { ArrowRight } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
+import { NotificationDropdown } from '@/features/notification/components/NotificationDropdown';
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import {
   dashboardApi,
@@ -21,6 +22,7 @@ import { getClassroomLessonSummary } from '@/features/classroom/lessons/mock/les
 import '../styles/dashboard.css';
 import '../styles/role-dashboard.css';
 import '../styles/dashboard-loading.css';
+import '../styles/admin-orange-signal.css';
 
 const DISPLAY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -491,9 +493,10 @@ function TeacherWorkspace({ data, firstName, isDemo }: { data?: TeacherDashboard
                       <span
                         className="dashboard-notification-indicator"
                         data-unread={isUnread}
-                        aria-label={isUnread ? 'Unread' : 'Read'}
+                        aria-hidden="true"
                       />
                       <div className="dashboard-notification-body">
+                        <span className="sr-only">{isUnread ? 'Unread' : 'Read'}</span>
                         <div className="dashboard-notification-head">
                           <strong>{notification.title}</strong>
                           <time dateTime={notification.createdAt}>
@@ -590,14 +593,16 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
       : undefined;
 
   return (
-    <div className={pending ? "dashboard-loading" : undefined} role={pending ? "status" : undefined} aria-busy={pending || undefined} aria-label={pending ? "Loading admin dashboard" : undefined}>
+    <div className={`admin-orange-signal${pending ? ' dashboard-loading' : ''}`} role={pending ? "status" : undefined} aria-busy={pending || undefined} aria-label={pending ? "Loading admin dashboard" : undefined}>
       <div className="dashboard-intro">
         <div>
-          <span className="dashboard-eyebrow">SYSTEM OVERVIEW</span>
           <h1>A clearer view of AlgoLearn.</h1>
           <p>Activity and moderation, scoped to your administrator account.</p>
         </div>
-        <span className="dashboard-today">{todayFormatter.format(new Date())}</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="dashboard-today">{todayFormatter.format(new Date())}</span>
+          <NotificationDropdown />
+        </div>
       </div>
 
       <div className="dashboard-grid">
@@ -605,17 +610,16 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
           {/* 01 / Featured System Overview Card */}
           <section aria-labelledby="admin-overview-title" id="overview" className="dashboard-learning-section">
             <div className="dashboard-section-heading">
-              <span className="dashboard-eyebrow">01 / PLATFORM TELEMETRY</span>
               <h2 id="admin-overview-title">System pulse</h2>
             </div>
 
             <div className="dashboard-learning-card">
-              <InteractiveCourseBackground />
+              <InteractiveCourseBackground ember />
               <div className="dashboard-learning-content">
                 <span className="dashboard-learning-label">
                   SYSTEM OVERVIEW · PLATFORM STATUS
                 </span>
-                <h3>{pending ? <LoadingValue width="3ch" /> : data.totals.officialSubmissionCount.toLocaleString('en-US')} submissions</h3>
+                <h3><span className="admin-pulse-value">{pending ? <LoadingValue width="3ch" /> : data.totals.officialSubmissionCount.toLocaleString('en-US')}</span> <span className="admin-pulse-unit">submissions</span></h3>
                 <p>
                   {pending ? <LoadingValue width="2ch" /> : data.totals.studentCount} students · {pending ? <LoadingValue width="2ch" /> : data.totals.teacherCount} teachers ·{' '}
                   {pending ? <LoadingValue width="2ch" /> : data.totals.classroomCount} classes
@@ -650,7 +654,6 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
           >
             <div className="dashboard-section-heading flex items-center justify-between">
               <div>
-                <span className="dashboard-eyebrow">02 / ACTIVITY OVER TIME</span>
                 <h2 id="admin-chart-title">Official submissions</h2>
               </div>
               <Link to="/admin/submissions" className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline">
@@ -671,6 +674,14 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
               </div>
 
               {pending ? <div className="role-chart-bars" aria-hidden="true"><LoadingValue width="100%" /></div> : charts.length ? (
+                <>
+                <div className="admin-chart-plot">
+                  <div className="admin-chart-y-axis" aria-hidden="true">
+                    <span>{maxSubmissions.toLocaleString('en-US')}</span>
+                    <span>{Math.round(maxSubmissions / 2).toLocaleString('en-US')}</span>
+                    <span>0</span>
+                  </div>
+                <div className="admin-chart-bars-scroll" tabIndex={0} role="region" aria-label="Official submissions chart; scroll horizontally on narrow screens">
                 <div
                   className="role-chart-bars"
                   role="group"
@@ -678,10 +689,9 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
                   data-has-active={activeBarIndex !== null}
                 >
                   {charts.map((item, idx) => {
-                    const heightPct = Math.max(
-                      6,
-                      Math.round((item.officialSubmissionCount / maxSubmissions) * 100),
-                    );
+                    const heightPct = item.officialSubmissionCount === 0
+                      ? 0
+                      : Math.max(3, (item.officialSubmissionCount / maxSubmissions) * 100);
                     const isActive = activeBarIndex === idx;
 
                     return (
@@ -696,12 +706,17 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
                         onBlur={() => setActiveBarIndex(current => (current === idx ? null : current))}
                         onClick={() => setActiveBarIndex(current => (current === idx ? null : idx))}
                       >
+                        <span className="admin-chart-tooltip" aria-hidden="true" style={{ bottom: `calc(${Math.min(heightPct, 58)}% + 15px)` }}><span>{formatShortDate(item.startsAt)}</span><strong>{item.officialSubmissionCount.toLocaleString('en-US')} submissions</strong></span>
                         <span className="role-chart-bar-fill" style={{ height: `${heightPct}%` }} />
-                        <small>{formatDayNumber(item.startsAt)}</small>
+                        <small>{formatShortDate(item.startsAt)}</small>
                       </button>
                     );
                   })}
                 </div>
+                </div>
+                </div>
+                <p className="admin-chart-scroll-hint">Scroll horizontally to inspect every date →</p>
+                </>
               ) : (
                 <p className="role-empty-inline">No submission chart data for this period.</p>
               )}
@@ -712,7 +727,6 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
           <section aria-labelledby="admin-activity-title" id="activity" className="dashboard-section">
             <div className="dashboard-section-heading flex items-center justify-between">
               <div>
-                <span className="dashboard-eyebrow">03 / SYSTEM LOG</span>
                 <h2 id="admin-activity-title">Recent activity</h2>
               </div>
               <Link to="/admin/system-logs" className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline">
@@ -756,7 +770,6 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
           <section aria-labelledby="admin-audit-title" id="audit" className="dashboard-section">
             <div className="dashboard-section-heading flex items-center justify-between">
               <div>
-                <span className="dashboard-eyebrow">04 / SECURITY AUDIT</span>
                 <h2 id="admin-audit-title">Audit events</h2>
               </div>
               <Link to="/admin/security-audit" className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline">
@@ -804,7 +817,6 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
           <section aria-labelledby="admin-moderation-title" id="moderation" className="dashboard-practice">
             <div className="dashboard-section-heading flex items-center justify-between">
               <div>
-                <span className="dashboard-eyebrow">05 / MODERATION</span>
                 <h2 id="admin-moderation-title">Accounts to watch</h2>
               </div>
               <Link to="/admin/accounts" className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline">
@@ -813,11 +825,11 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
             </div>
 
             <div className="dashboard-practice-studio">
-              <div className="dashboard-streak-block">
+              <div className="dashboard-streak-block" data-attention={totalFlaggedAccounts !== undefined && totalFlaggedAccounts > 0}>
                 <strong className="dashboard-streak-number">
                   {totalFlaggedAccounts === undefined ? <LoadingValue width="2ch" /> : formatNumber(totalFlaggedAccounts)}
                 </strong>
-                <span className="dashboard-streak-label">flagged</span>
+                <span className="dashboard-streak-label">Flagged accounts<small>{totalFlaggedAccounts !== undefined && totalFlaggedAccounts > 0 ? 'Requires attention' : 'No accounts flagged'}</small></span>
               </div>
 
               <div className="dashboard-solved-row">
@@ -841,9 +853,13 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
                 </strong>
               </div>
 
+            </div>
+          </section>
+
+          <section aria-labelledby="admin-catalog-title" className="dashboard-practice admin-catalog-section">
+            <div className="dashboard-section-heading"><h2 id="admin-catalog-title">Catalog</h2></div>
               <div className="dashboard-difficulty-block">
                 <div className="dashboard-difficulty-header">
-                  <span className="dashboard-difficulty-title">CATALOG</span>
                   <span className="dashboard-difficulty-readout">Published & pending</span>
                 </div>
                 <div className="role-kv-list">
@@ -855,7 +871,7 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
                     <span>Practice problems</span>
                     <strong>{pending ? <LoadingValue width="2ch" /> : data.totals.publicProblemCount}</strong>
                   </div>
-                  <div className="role-kv-row">
+                  <div className="role-kv-row" data-attention={!pending && data.pendingTeacherContributions.courseCount + data.pendingTeacherContributions.problemCount > 0}>
                     <span>Pending review</span>
                     <strong>
                       {pending ? <LoadingValue width="2ch" /> : data.pendingTeacherContributions.courseCount
@@ -865,12 +881,10 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
                 </div>
                 <p>Public courses, coding practice, and content moderation data are not connected yet.</p>
               </div>
-            </div>
           </section>
 
           <section aria-labelledby="admin-config-title" id="configuration" className="dashboard-notifications">
             <div className="dashboard-section-heading">
-              <span className="dashboard-eyebrow">06 / CONFIGURATION</span>
               <h2 id="admin-config-title">System settings</h2>
             </div>
 
@@ -885,15 +899,11 @@ function AdminWorkspace({ data }: { data?: AdminDashboardResponse }) {
                       key={item.code}
                       role="listitem"
                     >
-                      <span className="dashboard-notification-indicator" data-unread="true" aria-hidden="true" />
                       <div className="dashboard-notification-body">
                         <div className="dashboard-notification-head">
                           <strong>{item.label}</strong>
                           <time>{item.code}</time>
                         </div>
-                        <p className="dashboard-notification-sub">
-                          <span>{targetPath}</span>
-                        </p>
                       </div>
                       <ArrowRight
                         size={14}

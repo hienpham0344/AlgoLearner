@@ -34,6 +34,11 @@ public class PracticeSubmissionEntity extends BaseAuditableEntity {
     @Enumerated(EnumType.STRING) @Column(name = "rejudge_status", length = 20) private RejudgeStatus rejudgeStatus;
     @Column(name = "submitted_at", nullable = false) private Instant submittedAt;
 
+    @Column(name = "evaluation_sequence", nullable = false) private int evaluationSequence = 1;
+    @Column(name = "rejudge_token") private UUID rejudgeToken;
+    @Column(name = "rejudge_lease_until") private Instant rejudgeLeaseUntil;
+    @Column(name = "rejudge_context", columnDefinition="TEXT") private String rejudgeContext;
+
     @Override public boolean equals(Object o) { return o instanceof PracticeSubmissionEntity other && id != null && id.equals(other.id); }
     @Override public int hashCode() { return getClass().hashCode(); }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,17 +6,20 @@ import { isAxiosError } from 'axios';
 import {
   AlertTriangle,
   Ban,
+  Check,
   CheckCircle2,
   ChevronRight,
   Flag,
   LockOpen,
   MoreHorizontal,
+  Plus,
+  RotateCcw,
   Search,
+  SlidersHorizontal,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
   UserMinus,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -40,6 +43,7 @@ import { formatUtcToVn } from '../utils/adminFormatters';
 import {
   AdminPageHeader,
   AdminPrototypeBanner,
+  AdminSlideDrawer,
   ReasonConfirmModal,
 } from '../components/AdminEditorialPrimitives';
 import {
@@ -52,6 +56,7 @@ import { AddAccountDrawer } from '../components/AddAccountDrawer';
 import '@/features/dashboard/styles/role-dashboard.css';
 import '@/features/classroom/styles/classroom.css';
 import '../styles/admin-editorial.css';
+import '../styles/admin-account-directory.css';
 
 const LIVE_PAGE_SIZE = 20;
 const MAX_ACTION_REASON_LENGTH = 500;
@@ -89,7 +94,7 @@ type DefensivePagination = PaginatedData<AdminAccountView>['pagination'] & {
   last?: boolean;
 };
 
-type DemoStatusTab = 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'TEMPORARILY_LOCKED' | 'DEACTIVATED' | 'FLAGGED';
+type DemoStatusTab = LiveStatusTab;
 type RoleFilter = 'ALL' | AdminAccountRole;
 type DemoMutationKind = 'suspend' | 'unsuspend' | 'unlock' | 'deactivate' | 'reactivate';
 
@@ -499,12 +504,262 @@ function AccountRowActions({
 
 function AccountLedgerHeader({ timeLabel }: { timeLabel: string }) {
   return (
-    <div className="admin-acct-head-bar" aria-hidden="true">
-      <span>User</span>
-      <span>Role</span>
-      <span>Status</span>
-      <span className="admin-acct-head-right admin-acct-head-time">{timeLabel}</span>
-      <span />
+    <>
+      <div className="admin-acct-head-bar" aria-hidden="true">
+        <span>Account</span>
+        <span>Role</span>
+        <span>Status</span>
+        <span className="admin-acct-head-right admin-acct-head-time">{timeLabel}</span>
+        <span />
+      </div>
+      <div className="admin-acct-mobile-head" aria-hidden="true"><span>Account</span><span>Status</span></div>
+    </>
+  );
+}
+
+interface DirectoryTab {
+  id: LiveStatusTab;
+  label: string;
+  count?: number;
+  title?: string;
+}
+
+function AccountStatusTabs({ tabs, active, onSelect }: {
+  tabs: readonly DirectoryTab[];
+  active: LiveStatusTab;
+  onSelect: (status: LiveStatusTab) => void;
+}) {
+  const railRef = useRef<HTMLDivElement>(null);
+  const [indicator, setIndicator] = useState<{ left: number; width: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const update = () => {
+      const selected = Array.from(rail.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+        .find((button) => button.dataset.statusId === active);
+      if (selected) setIndicator({ left: selected.offsetLeft, width: selected.offsetWidth });
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [active, tabs]);
+
+  function handleTabKey(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = tabs.length - 1;
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') next = (index + last) % tabs.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = last;
+    else return;
+    event.preventDefault();
+    onSelect(tabs[next].id);
+    railRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
+
+  return (
+    <>
+      <div className="admin-acct-tabs" role="tablist" aria-label="Filter accounts by status">
+        <div className="admin-acct-tab-rail" ref={railRef} role="none">
+        {tabs.map((tab, index) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            data-status-id={tab.id}
+            aria-selected={active === tab.id}
+            aria-label={tab.count === undefined ? tab.label : `${tab.label}, ${tab.count} accounts`}
+            tabIndex={active === tab.id ? 0 : -1}
+            title={tab.title ?? (tab.count !== undefined ? `${tab.label}: ${tab.count} accounts` : undefined)}
+            data-count={tab.count}
+            className="admin-acct-tab"
+            onKeyDown={(event) => handleTabKey(event, index)}
+            onClick={() => onSelect(tab.id)}
+          >
+            <span>{tab.label}</span>
+          </button>
+        ))}
+        {indicator && <span className="admin-acct-tab-indicator" style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width }} aria-hidden="true" />}
+        </div>
+      </div>
+      <div className="admin-acct-mobile-status" role="group" aria-label="Account status navigation">
+        {tabs.slice(0, 3).map((tab) => (
+          <button key={tab.id} type="button" aria-pressed={active === tab.id} onClick={() => onSelect(tab.id)}>
+            <span>{tab.label}</span>{tab.count !== undefined && <small>{tab.count}</small>}
+          </button>
+        ))}
+        <div className="admin-acct-mobile-more" data-active={tabs.slice(3).some((tab) => tab.id === active)}>
+          <Select
+            aria-label="More account statuses"
+            value={tabs.slice(3).some((tab) => tab.id === active) ? active : 'MORE'}
+            onValueChange={(value) => onSelect(value as LiveStatusTab)}
+            className="admin-acct-mobile-more-trigger"
+            menuClassName="admin-acct-status-menu"
+          >
+            <option value="MORE" disabled>More</option>
+            {tabs.slice(3).map((tab) => <option key={tab.id} value={tab.id}>{tab.label}{tab.count === undefined ? '' : ` ${tab.count}`}</option>)}
+          </Select>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function AccountEnvironmentIndicator({ onReset }: { onReset: () => void }) {
+  return (
+    <details className="admin-acct-mobile-environment">
+      <summary><span className="admin-prototype-dot" aria-hidden="true" /> Demo mode · Backend unavailable</summary>
+      <div className="admin-acct-mobile-environment-body">
+        <p>Changes are saved in this browser only. They are not sent to the server and will disappear if browser storage is cleared.</p>
+        <p>Demo sign-in: <code>admin@example.test</code> / <code>DemoPass123!</code></p>
+        <button type="button" onClick={onReset}>Reset Demo Data</button>
+      </div>
+    </details>
+  );
+}
+
+interface AccountFilterSelection {
+  role: string;
+  status: LiveStatusTab;
+  flagged: boolean;
+  search: string;
+}
+
+function accountResultLabel(count: number, total: number | null, filtered: boolean) {
+  if (count === 0) return 'No matching accounts';
+  if (!filtered) return `${count} ${count === 1 ? 'account' : 'accounts'}`;
+  if (total === null) return `Showing ${count} ${count === 1 ? 'account' : 'accounts'}`;
+  return `Showing ${count} of ${total} accounts`;
+}
+
+function AccountFiltersSheet({ applied, isDemo, onApply, onClose }: {
+  applied: AccountFilterSelection;
+  isDemo: boolean;
+  onApply: (selection: AccountFilterSelection) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<AccountFilterSelection>(applied);
+  const name = useId();
+  return (
+    <AdminSlideDrawer
+      open
+      onClose={onClose}
+      width="mobile-sheet"
+      closeLabel="Close filters"
+      title="Filters"
+      footer={<>
+        <button type="button" className="admin-acct-filter-reset" onClick={() => setDraft({ role: 'ALL', status: 'ALL', flagged: false, search: '' })}>Reset</button>
+        <button type="button" className="admin-acct-filter-apply" onClick={() => onApply(draft)}>Apply filters</button>
+      </>}
+    >
+      <div className="admin-acct-filter-sheet">
+        <fieldset>
+          <legend>Role</legend>
+          <div className="admin-acct-filter-options">
+            {['ALL', 'STUDENT', 'TEACHER', ...(!isDemo ? ['ADMIN'] : [])].map((role) => (
+              <label key={role}><input type="radio" name={`${name}-role`} value={role} checked={draft.role === role} onChange={() => setDraft((current) => ({ ...current, role }))} /><span>{role === 'ALL' ? 'All roles' : roleLabel(role)}</span></label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Account status</legend>
+          <div className="admin-acct-filter-options">
+            {LIVE_STATUS_TABS.map((status) => (
+              <label key={status.id}><input type="radio" name={`${name}-status`} value={status.id} checked={draft.status === status.id} onChange={() => setDraft((current) => ({ ...current, status: status.id }))} /><span>{status.label}</span></label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Moderation</legend>
+          <label className="admin-acct-filter-flag"><input type="checkbox" checked={draft.flagged} disabled={!isDemo} onChange={(event) => setDraft((current) => ({ ...current, flagged: event.target.checked }))} /><span>Flagged only</span></label>
+          {!isDemo && <p className="admin-acct-filter-hint">The live API does not yet support filtering flagged accounts across all pages.</p>}
+        </fieldset>
+      </div>
+    </AdminSlideDrawer>
+  );
+}
+
+interface AccountOverviewProps {
+  total: number | null;
+  active: number | null;
+  suspended: number | null;
+  flagged: number | null;
+  selectedStatus: LiveStatusTab;
+  flaggedSelected: boolean;
+  onShowAll: () => void;
+  onShowActive: () => void;
+  onShowFlagged?: () => void;
+}
+
+function AccountOverview({ total, active, suspended, flagged, selectedStatus, flaggedSelected, onShowAll, onShowActive, onShowFlagged }: AccountOverviewProps) {
+  const segmentCount = total === null ? 0 : Math.min(total, 16);
+  const activeSegments = total && active !== null ? Math.round(active / total * segmentCount) : 0;
+  const suspendedSegments = total && suspended !== null
+    ? Math.min(segmentCount - activeSegments, Math.round(suspended / total * segmentCount)) : 0;
+  const distributionKnown = total !== null && active !== null && suspended !== null;
+  const formatCount = (value: number | null) => value === null ? '—' : value.toLocaleString('en-US');
+
+  return (
+    <section className="admin-acct-overview" aria-label="Account overview">
+      <button type="button" className="admin-acct-overview-panel admin-acct-overview-panel--total" aria-pressed={selectedStatus === 'ALL' && !flaggedSelected} onClick={onShowAll}>
+        <span className="admin-acct-overview-label">Total accounts</span>
+        <span className="admin-acct-total-layout">
+          <strong className="admin-acct-overview-value">{formatCount(total)}</strong>
+          <span className="admin-acct-distribution">
+            {distributionKnown && segmentCount > 0 ? (
+              <span className="admin-acct-segments" role="img" aria-label={`${formatCount(active)} active, ${formatCount(suspended)} suspended, ${formatCount(Math.max(0, (total ?? 0) - (active ?? 0) - (suspended ?? 0)))} other accounts`}
+                title={`${formatCount(active)} active · ${formatCount(suspended)} suspended · ${formatCount(Math.max(0, (total ?? 0) - (active ?? 0) - (suspended ?? 0)))} other`}>
+                {Array.from({ length: segmentCount }, (_, index) => <span key={index} className={index < activeSegments ? 'is-active' : index < activeSegments + suspendedSegments ? 'is-suspended' : 'is-other'} />)}
+              </span>
+            ) : <span className="admin-acct-distribution-unavailable">Distribution unavailable</span>}
+            <small>{active === null || total === null ? 'Account distribution' : `${formatCount(active)} active / ${formatCount(total)} total`}</small>
+          </span>
+        </span>
+      </button>
+      <button type="button" className="admin-acct-overview-panel admin-acct-overview-panel--active" aria-pressed={selectedStatus === 'ACTIVE' && !flaggedSelected} onClick={onShowActive}>
+        <span className="admin-acct-overview-label">Active accounts</span>
+        <strong className="admin-acct-overview-value">{formatCount(active)}</strong>
+        <small>{suspended === null ? 'Suspended count unavailable' : `${formatCount(suspended)} suspended`}</small>
+      </button>
+      {onShowFlagged && flagged !== null ? (
+        <button type="button" className="admin-acct-overview-panel admin-acct-overview-panel--attention" data-empty={flagged === 0} aria-pressed={flaggedSelected} onClick={onShowFlagged}>
+          <span className="admin-acct-overview-label">Needs attention</span>
+          <strong className="admin-acct-overview-value">{formatCount(flagged)}</strong>
+          <small>{flagged === 1 ? 'Flagged account' : 'Flagged accounts'}</small>
+        </button>
+      ) : (
+        <div className="admin-acct-overview-panel admin-acct-overview-panel--attention" data-empty="true" title="Flagged filtering requires server support">
+          <span className="admin-acct-overview-label">Needs attention</span>
+          <strong className="admin-acct-overview-value">—</strong>
+          <small>Requires server support</small>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AccountFeedbackToast({ feedback, isDemo, onDismiss }: {
+  feedback: AccountViolationFeedback | null;
+  isDemo: boolean;
+  onDismiss: () => void;
+}) {
+  if (!feedback) return null;
+  return (
+    <div className="admin-acct-toast" role={feedback.tone === 'error' ? 'alert' : 'status'}>
+      <span className="admin-acct-toast-icon" aria-hidden="true">
+        {feedback.tone === 'error' ? <AlertTriangle size={17} /> : <CheckCircle2 size={17} />}
+      </span>
+      <div className="admin-acct-toast-copy">
+        <strong>{feedback.tone === 'error' ? 'Account update failed' : feedback.message.startsWith('Restored') ? 'Demo data reset' : feedback.message.startsWith('Account @') ? 'Account created' : 'Account updated'}</strong>
+        <span>{feedback.message}</span>
+        {isDemo && feedback.tone !== 'error' && <small>Demo data only · saved in this browser, not on the server.</small>}
+      </div>
+      <button type="button" className="admin-acct-toast-close" aria-label="Dismiss account message" onClick={onDismiss}>
+        <X size={15} aria-hidden="true" />
+      </button>
     </div>
   );
 }
@@ -546,6 +801,7 @@ export function AdminAccountsPage() {
   const controlId = useId();
   const directoryRef = useRef<HTMLDivElement>(null);
   const [createDrawerMode, setCreateDrawerMode] = useState<'demo' | 'live' | null>(null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   // Live backend state (!isDemoMode)
   const [page, setPage] = useState(0);
@@ -563,6 +819,7 @@ export function AdminAccountsPage() {
 
   useEffect(() => {
     setCreateDrawerMode(null);
+    setMobileFiltersOpen(false);
     setDrawerSelection(null);
     setPendingAction(null);
     setPendingLiveAction(null);
@@ -596,12 +853,25 @@ export function AdminAccountsPage() {
     retry: false,
   });
 
+  const liveOverviewQuery = useQuery({
+    queryKey: adminAccountKeys.overview(),
+    queryFn: async () => {
+      const totals = await Promise.allSettled(LIVE_STATUS_TABS.map(async ({ id }) => {
+        const result = await adminAccountsApi.list({ page: 0, size: 1, status: id });
+        return [id, result.pagination.totalElements] as const;
+      }));
+      return Object.fromEntries(totals.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])) as Partial<Record<LiveStatusTab, number>>;
+    },
+    enabled: user?.role === 'ADMIN' && !isDemoMode,
+    staleTime: 30_000,
+    retry: false,
+  });
+
   const liveCreateMutation = useMutation({
     mutationFn: createAdminAccount,
     retry: false,
     gcTime: 0,
     onSuccess: (account) => {
-      resetLiveFilters();
       void queryClient.invalidateQueries({ queryKey: adminAccountKeys.all });
       void queryClient.invalidateQueries({ queryKey: adminAuditKeys.all });
       setLiveFeedback({
@@ -658,6 +928,7 @@ export function AdminAccountsPage() {
   } = useAdminMockStore();
 
   const [statusTab, setStatusTab] = useState<DemoStatusTab>('ALL');
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingDemoAction | null>(null);
@@ -669,6 +940,7 @@ export function AdminAccountsPage() {
     setOpenMenuAccountId(null);
   }, [
     statusTab,
+    flaggedOnly,
     roleFilter,
     searchQuery,
     liveStatusTab,
@@ -716,6 +988,7 @@ export function AdminAccountsPage() {
     let suspendedCount = 0;
     let lockedCount = 0;
     let deactivatedCount = 0;
+    let pendingCount = 0;
     let flaggedCount = 0;
 
     for (const account of demoAccounts) {
@@ -723,6 +996,7 @@ export function AdminAccountsPage() {
       else if (account.status === 'SUSPENDED') suspendedCount += 1;
       else if (account.status === 'TEMPORARILY_LOCKED') lockedCount += 1;
       else if (account.status === 'DEACTIVATED') deactivatedCount += 1;
+      else if (account.status === 'PENDING_VERIFICATION') pendingCount += 1;
 
       if (countActiveViolations(account) > 0) flaggedCount += 1;
     }
@@ -733,41 +1007,35 @@ export function AdminAccountsPage() {
       suspendedCount,
       lockedCount,
       deactivatedCount,
+      pendingCount,
       flaggedCount,
     };
   }, [demoAccounts]);
 
-  const statusTabs: ReadonlyArray<{
-    id: DemoStatusTab;
-    label: string;
-    count: number;
-    tone?: StatusDotTone;
-    title?: string;
-  }> = useMemo(
-    () => [
-      { id: 'ALL', label: 'All', count: metrics.total },
-      { id: 'ACTIVE', label: 'Active', count: metrics.activeCount, tone: 'sage' },
-      { id: 'SUSPENDED', label: 'Suspended', count: metrics.suspendedCount, tone: 'crimson' },
-      {
-        id: 'TEMPORARILY_LOCKED',
-        label: 'Locked',
-        count: metrics.lockedCount,
-        tone: 'amber',
-        title: 'Temporarily locked',
-      },
-      { id: 'DEACTIVATED', label: 'Deactivated', count: metrics.deactivatedCount, tone: 'neutral' },
-    ],
-    [metrics],
-  );
+  const statusTabs: readonly DirectoryTab[] = useMemo(() => LIVE_STATUS_TABS.map((tab) => ({
+    id: tab.id,
+    label: tab.label,
+    title: tab.title,
+    count: tab.id === 'ALL' ? metrics.total
+      : tab.id === 'ACTIVE' ? metrics.activeCount
+        : tab.id === 'SUSPENDED' ? metrics.suspendedCount
+          : tab.id === 'TEMPORARILY_LOCKED' ? metrics.lockedCount
+            : tab.id === 'DEACTIVATED' ? metrics.deactivatedCount
+              : metrics.pendingCount,
+  })), [metrics]);
+
+  const liveStatusTabs: readonly DirectoryTab[] = useMemo(() => LIVE_STATUS_TABS.map((tab) => ({
+    id: tab.id,
+    label: tab.label,
+    title: tab.title,
+    count: liveOverviewQuery.data?.[tab.id] ?? (liveStatusTab === tab.id && accountsQuery.data ? liveMetrics.totalElements : undefined),
+  })), [liveOverviewQuery.data, liveStatusTab, accountsQuery.data, liveMetrics.totalElements]);
 
   const filteredDemoAccounts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return demoAccounts.filter((account) => {
-      if (statusTab === 'FLAGGED') {
-        if (countActiveViolations(account) === 0) return false;
-      } else if (statusTab !== 'ALL' && account.status !== statusTab) {
-        return false;
-      }
+      if (flaggedOnly && countActiveViolations(account) === 0) return false;
+      if (statusTab !== 'ALL' && account.status !== statusTab) return false;
 
       if (roleFilter !== 'ALL' && account.role !== roleFilter) return false;
 
@@ -781,9 +1049,16 @@ export function AdminAccountsPage() {
 
       return true;
     });
-  }, [demoAccounts, roleFilter, searchQuery, statusTab]);
+  }, [demoAccounts, flaggedOnly, roleFilter, searchQuery, statusTab]);
 
-  const hasActiveFilters = statusTab !== 'ALL' || roleFilter !== 'ALL' || searchQuery.trim().length > 0;
+  const hasActiveFilters = statusTab !== 'ALL' || flaggedOnly || roleFilter !== 'ALL' || searchQuery.trim().length > 0;
+
+  function resetDemoFilters() {
+    setStatusTab('ALL');
+    setFlaggedOnly(false);
+    setRoleFilter('ALL');
+    setSearchQuery('');
+  }
 
   function openAccountDetails(account: AdminAccountRecord | AdminAccountView, section: AccountDetailSection) {
     const request = { section, requestKey: ++drawerRequestKey.current };
@@ -921,9 +1196,6 @@ export function AdminAccountsPage() {
     const result = createDemoAdminAccount(input);
     if (!result.ok) return result;
 
-    setStatusTab('ALL');
-    setRoleFilter('ALL');
-    setSearchQuery('');
     setDemoFeedback({
       tone: 'success',
       message: `Account @${result.account.username} created as ${roleLabel(result.account.role)}.`,
@@ -1010,6 +1282,7 @@ export function AdminAccountsPage() {
   function handleResetDemoData() {
     resetAdminMockStore();
     setStatusTab('ALL');
+    setFlaggedOnly(false);
     setRoleFilter('ALL');
     setSearchQuery('');
     closeAccountDetails();
@@ -1059,129 +1332,43 @@ export function AdminAccountsPage() {
       disabled={!isDemoMode && liveCreateMutation.isPending}
       onClick={handleOpenCreateDrawer}
     >
-      <UserPlus size={15} aria-hidden="true" /> Add account
+      <Plus size={16} aria-hidden="true" /> Add <span className="admin-acct-add-suffix">account</span>
     </button>
   );
 
   return (
-    <WorkspaceLayout role="ADMIN" breadcrumb={breadcrumb}>
-      <div className="admin-page" ref={directoryRef}>
+    <WorkspaceLayout role="ADMIN" breadcrumb={breadcrumb} mainClassName="dashboard-content admin-account-main" compactMobileHeader>
+      <div className="admin-page admin-account-directory" ref={directoryRef}>
         {isDemoMode ? (
           <>
-            <AdminPrototypeBanner onReset={handleResetDemoData} />
-
             <AdminPageHeader
-              title="Accounts"
+              title={<>Accounts<span className="admin-acct-title-period">.</span></>}
               subtitle="Manage student and teacher access, violations, and account lifecycle."
               actions={addAccountAction}
             />
+            <AccountOverview total={metrics.total} active={metrics.activeCount} suspended={metrics.suspendedCount}
+              flagged={metrics.flaggedCount} selectedStatus={statusTab} flaggedSelected={flaggedOnly}
+              onShowAll={() => { setStatusTab('ALL'); setFlaggedOnly(false); }}
+              onShowActive={() => { setStatusTab('ACTIVE'); setFlaggedOnly(false); }}
+              onShowFlagged={() => setFlaggedOnly((current) => !current)} />
             {createDrawerMode === 'demo' && (
               <AddAccountDrawer onClose={closeCreateDrawer} onCreate={handleCreateDemoAccount} />
-            )}
-
-            {demoFeedback && (
-              <div
-                role={demoFeedback.tone === 'error' ? 'alert' : 'status'}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  border: `1px solid ${demoFeedback.tone === 'error' ? '#eed2d8' : '#d6e2d1'}`,
-                  background:
-                    demoFeedback.tone === 'error'
-                      ? 'var(--admin-crimson-surface)'
-                      : 'var(--admin-sage-surface)',
-                  color:
-                    demoFeedback.tone === 'error' ? 'var(--admin-crimson)' : 'var(--admin-sage)',
-                  fontSize: 13,
-                  fontWeight: 600,
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  {demoFeedback.tone === 'error' ? (
-                    <AlertTriangle size={15} aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 size={15} aria-hidden="true" />
-                  )}
-                  {demoFeedback.message}
-                </span>
-                <button
-                  type="button"
-                  className="admin-icon-btn"
-                  aria-label="Dismiss status message"
-                  onClick={() => setDemoFeedback(null)}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
             )}
 
             <section
               className="admin-card admin-acct-card"
               aria-label="Account directory and moderation controls"
             >
-              <div className="admin-acct-tabbar">
-                <div
-                  className="admin-acct-tabs"
-                  role="tablist"
-                  aria-label="Filter accounts by status"
-                >
-                  <div className="admin-acct-tab-rail" role="none">
-                    {statusTabs.map((tab) => {
-                      const active = statusTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          title={tab.title}
-                          data-tone={tab.tone}
-                          className="admin-acct-tab"
-                          onClick={() => setStatusTab(tab.id)}
-                        >
-                          <span>{tab.label}</span>
-                          <span
-                            className={`admin-acct-tab-count${
-                              tab.count === 0 ? ' admin-acct-tab-count--zero' : ''
-                            }`}
-                          >
-                            {tab.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <span className="admin-acct-tab-divider" aria-hidden="true" />
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={statusTab === 'FLAGGED'}
-                    className="admin-acct-tab admin-acct-tab--flagged"
-                    onClick={() => setStatusTab('FLAGGED')}
-                  >
-                    <Flag size={12} aria-hidden="true" className="admin-acct-tab-flag-icon" />
-                    <span>Flagged</span>
-                    <span
-                      className={`admin-acct-tab-count${
-                        metrics.flaggedCount === 0 ? ' admin-acct-tab-count--zero' : ''
-                      }`}
-                    >
-                      {metrics.flaggedCount}
-                    </span>
-                  </button>
+              <div className="admin-acct-directory-heading">
+                <h2>Account directory</h2>
+                <span className="admin-acct-summary" aria-live="polite">{accountResultLabel(filteredDemoAccounts.length, demoAccounts.length, hasActiveFilters)}</span>
+                <div className="admin-acct-directory-utility">
+                  <AdminPrototypeBanner onReset={handleResetDemoData} dismissible={false} label="Demo · Backend offline · Saved locally" />
+                  <AccountEnvironmentIndicator onReset={handleResetDemoData} />
                 </div>
-
-                <span className="admin-acct-summary">
-                  {filteredDemoAccounts.length === demoAccounts.length
-                    ? `${demoAccounts.length} accounts`
-                    : `${filteredDemoAccounts.length} of ${demoAccounts.length}`}
-                </span>
+              </div>
+              <div className="admin-acct-tabbar">
+                <AccountStatusTabs tabs={statusTabs} active={statusTab} onSelect={setStatusTab} />
               </div>
 
               <div className="admin-acct-controls">
@@ -1202,12 +1389,19 @@ export function AdminAccountsPage() {
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
                   />
+                  {searchQuery && <button type="button" className="admin-acct-search-clear" aria-label="Clear account search" onClick={() => setSearchQuery('')}><X size={15} aria-hidden="true" /></button>}
                 </div>
+
+                <button type="button" className="admin-acct-mobile-filter-button" aria-label="Open account filters" aria-haspopup="dialog" aria-expanded={mobileFiltersOpen} data-active={roleFilter !== 'ALL' || statusTab !== 'ALL' || flaggedOnly} onClick={() => setMobileFiltersOpen(true)}>
+                  <SlidersHorizontal size={18} aria-hidden="true" />
+                  {(Number(roleFilter !== 'ALL') + Number(statusTab !== 'ALL') + Number(flaggedOnly)) > 0 && <span>{Number(roleFilter !== 'ALL') + Number(statusTab !== 'ALL') + Number(flaggedOnly)}</span>}
+                </button>
 
                 <Select
                   id={`${controlId}-role`}
                   size="sm"
                   className="form-select-trigger--inline"
+                  menuClassName="admin-acct-role-menu"
                   aria-label="Filter by role"
                   value={roleFilter}
                   onValueChange={(value) => setRoleFilter(value as RoleFilter)}
@@ -1217,19 +1411,21 @@ export function AdminAccountsPage() {
                   <option value="TEACHER">Teacher</option>
                 </Select>
 
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-ghost"
-                    onClick={() => {
-                      setStatusTab('ALL');
-                      setRoleFilter('ALL');
-                      setSearchQuery('');
-                    }}
-                  >
-                    Clear
-                  </button>
-                )}
+                <button type="button" className="admin-acct-flag-filter" aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((current) => !current)}>
+                  <Flag size={15} aria-hidden="true" />
+                  <span>Flagged</span>
+                  <Check size={14} className="admin-acct-flag-check" aria-hidden="true" />
+                </button>
+
+                <div className="admin-acct-toolbar-meta">
+                  <span className="admin-acct-reset-slot">
+                    {hasActiveFilters && (
+                      <button type="button" className="admin-acct-reset-filters" onClick={resetDemoFilters}>
+                        <RotateCcw size={13} aria-hidden="true" /> Reset filters
+                      </button>
+                    )}
+                  </span>
+                </div>
               </div>
 
               {filteredDemoAccounts.length === 0 ? (
@@ -1240,11 +1436,7 @@ export function AdminAccountsPage() {
                     <button
                       type="button"
                       className="admin-btn admin-btn-secondary"
-                      onClick={() => {
-                        setStatusTab('ALL');
-                        setRoleFilter('ALL');
-                        setSearchQuery('');
-                      }}
+                      onClick={resetDemoFilters}
                     >
                       Reset Filters
                     </button>
@@ -1374,6 +1566,7 @@ export function AdminAccountsPage() {
                             title={`Last login (UTC+7): ${lastLoginDisplay} · Updated: ${updatedDisplay}`}
                           >
                             <span className="sr-only">Last active: </span>
+                            <span className="admin-acct-mobile-time-label" aria-hidden="true">Last active</span>
                             {lastLoginDisplay}
                           </span>
 
@@ -1456,92 +1649,31 @@ export function AdminAccountsPage() {
         ) : (
           <>
             <AdminPageHeader
-              title="Accounts"
+              title={<>Accounts<span className="admin-acct-title-period">.</span></>}
               subtitle="Manage student and teacher access, violations, and account lifecycle."
               actions={addAccountAction}
             />
+            <AccountOverview total={liveOverviewQuery.data?.ALL ?? (liveStatusTab === 'ALL' && accountsQuery.data ? liveMetrics.totalElements : null)}
+              active={liveOverviewQuery.data?.ACTIVE ?? (liveStatusTab === 'ACTIVE' && accountsQuery.data ? liveMetrics.totalElements : null)}
+              suspended={liveOverviewQuery.data?.SUSPENDED ?? (liveStatusTab === 'SUSPENDED' && accountsQuery.data ? liveMetrics.totalElements : null)}
+              flagged={null} selectedStatus={liveStatusTab} flaggedSelected={false}
+              onShowAll={() => { setLiveStatusTab('ALL'); setPage(0); }}
+              onShowActive={() => { setLiveStatusTab('ACTIVE'); setPage(0); }} />
             {createDrawerMode === 'live' && (
               <AddAccountDrawer onClose={closeCreateDrawer} onCreate={handleCreateLiveAccount} />
             )}
 
-            {liveFeedback && (
-              <div
-                role={liveFeedback.tone === 'error' ? 'alert' : 'status'}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  border: `1px solid ${liveFeedback.tone === 'error' ? '#eed2d8' : '#d6e2d1'}`,
-                  background:
-                    liveFeedback.tone === 'error'
-                      ? 'var(--admin-crimson-surface)'
-                      : 'var(--admin-sage-surface)',
-                  color:
-                    liveFeedback.tone === 'error' ? 'var(--admin-crimson)' : 'var(--admin-sage)',
-                  fontSize: 13,
-                  fontWeight: 600,
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  {liveFeedback.tone === 'error' ? (
-                    <AlertTriangle size={15} aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 size={15} aria-hidden="true" />
-                  )}
-                  {liveFeedback.message}
-                </span>
-                <button
-                  type="button"
-                  className="admin-icon-btn"
-                  aria-label="Dismiss status message"
-                  onClick={() => setLiveFeedback(null)}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
             <section className="admin-card admin-acct-card" aria-label="Live accounts directory">
-              <div className="admin-acct-tabbar">
-                <div
-                  className="admin-acct-tabs"
-                  role="tablist"
-                  aria-label="Filter accounts by status"
-                >
-                  <div className="admin-acct-tab-rail" role="none">
-                    {LIVE_STATUS_TABS.map((tab) => {
-                      const active = liveStatusTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          title={tab.title}
-                          data-tone={tab.tone}
-                          className="admin-acct-tab"
-                          onClick={() => {
-                            setLiveStatusTab(tab.id);
-                            setPage(0);
-                          }}
-                        >
-                          {tab.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <span className="admin-acct-summary">
-                  {accountsQuery.isPending
-                    ? 'Loading…'
-                    : `${liveMetrics.totalElements} ${
-                        liveMetrics.totalElements === 1 ? 'account' : 'accounts'
-                      }`}
+              <div className="admin-acct-directory-heading">
+                <h2>Account directory</h2>
+                <span className="admin-acct-summary" aria-live="polite">
+                  {accountsQuery.isPending || liveSearchInput.trim() !== debouncedLiveSearch ? 'Updating accounts…'
+                    : accountsQuery.isError ? 'Unable to load accounts'
+                      : accountResultLabel(liveMetrics.totalElements, liveOverviewQuery.data?.ALL ?? null, liveHasActiveFilters)}
                 </span>
+              </div>
+              <div className="admin-acct-tabbar">
+                <AccountStatusTabs tabs={liveStatusTabs} active={liveStatusTab} onSelect={(status) => { setLiveStatusTab(status); setPage(0); }} />
               </div>
 
               <div className="admin-acct-controls">
@@ -1563,12 +1695,19 @@ export function AdminAccountsPage() {
                     value={liveSearchInput}
                     onChange={(event) => setLiveSearchInput(event.target.value)}
                   />
+                  {liveSearchInput && <button type="button" className="admin-acct-search-clear" aria-label="Clear account search" onClick={() => setLiveSearchInput('')}><X size={15} aria-hidden="true" /></button>}
                 </div>
+
+                <button type="button" className="admin-acct-mobile-filter-button" aria-label="Open account filters" aria-haspopup="dialog" aria-expanded={mobileFiltersOpen} data-active={liveRoleFilter !== 'ALL' || liveStatusTab !== 'ALL'} onClick={() => setMobileFiltersOpen(true)}>
+                  <SlidersHorizontal size={18} aria-hidden="true" />
+                  {(Number(liveRoleFilter !== 'ALL') + Number(liveStatusTab !== 'ALL')) > 0 && <span>{Number(liveRoleFilter !== 'ALL') + Number(liveStatusTab !== 'ALL')}</span>}
+                </button>
 
                 <Select
                   id={`${controlId}-live-role`}
                   size="sm"
                   className="form-select-trigger--inline"
+                  menuClassName="admin-acct-role-menu"
                   aria-label="Filter by role"
                   value={liveRoleFilter}
                   onValueChange={(value) => {
@@ -1582,15 +1721,21 @@ export function AdminAccountsPage() {
                   <option value="ADMIN">Admin</option>
                 </Select>
 
-                {liveHasActiveFilters && (
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-ghost"
-                    onClick={resetLiveFilters}
-                  >
-                    Clear
-                  </button>
-                )}
+                <button type="button" className="admin-acct-flag-filter" disabled title="Flagged filtering needs server support to cover all accounts" aria-label="Flagged filtering unavailable in live mode">
+                  <Flag size={15} aria-hidden="true" />
+                  <span>Flagged</span>
+                  <Check size={14} className="admin-acct-flag-check" aria-hidden="true" />
+                </button>
+
+                <div className="admin-acct-toolbar-meta">
+                  <span className="admin-acct-reset-slot">
+                    {liveHasActiveFilters && (
+                      <button type="button" className="admin-acct-reset-filters" onClick={resetLiveFilters}>
+                        <RotateCcw size={13} aria-hidden="true" /> Reset filters
+                      </button>
+                    )}
+                  </span>
+                </div>
               </div>
 
               {accountsQuery.isPending ? (
@@ -1744,6 +1889,7 @@ export function AdminAccountsPage() {
                               title={`Created (UTC+7): ${formatUtcToVn(account.createdAt)}`}
                             >
                               <span className="sr-only">Created: </span>
+                              <span className="admin-acct-mobile-time-label" aria-hidden="true">Created</span>
                               {formatUtcToVn(account.createdAt)}
                             </time>
 
@@ -1840,6 +1986,7 @@ export function AdminAccountsPage() {
               confirmLabel={
                 liveMutation.isPending ? 'Saving…' : (liveModalMeta?.confirmLabel ?? 'Confirm')
               }
+              isSubmitting={liveMutation.isPending}
               errorMessage={liveModalError}
             >
               {pendingLiveAction?.kind === 'suspend' && (
@@ -1875,6 +2022,33 @@ export function AdminAccountsPage() {
               )}
             </ReasonConfirmModal>
           </>
+        )}
+        <AccountFeedbackToast
+          feedback={isDemoMode ? demoFeedback : liveFeedback}
+          isDemo={isDemoMode}
+          onDismiss={() => isDemoMode ? setDemoFeedback(null) : setLiveFeedback(null)}
+        />
+        {mobileFiltersOpen && (
+          <AccountFiltersSheet
+            applied={{ role: isDemoMode ? roleFilter : liveRoleFilter, status: isDemoMode ? statusTab : liveStatusTab, flagged: isDemoMode ? flaggedOnly : false, search: isDemoMode ? searchQuery : liveSearchInput }}
+            isDemo={isDemoMode}
+            onClose={() => setMobileFiltersOpen(false)}
+            onApply={(selection) => {
+              if (isDemoMode) {
+                setRoleFilter(selection.role as RoleFilter);
+                setStatusTab(selection.status);
+                setFlaggedOnly(selection.flagged);
+                setSearchQuery(selection.search);
+              } else {
+                setLiveRoleFilter(selection.role as LiveRoleFilter);
+                setLiveStatusTab(selection.status);
+                setLiveSearchInput(selection.search);
+                if (!selection.search) setDebouncedLiveSearch('');
+                setPage(0);
+              }
+              setMobileFiltersOpen(false);
+            }}
+          />
         )}
       </div>
     </WorkspaceLayout>

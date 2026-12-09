@@ -179,7 +179,7 @@ export function PublicCoursesPage() {
                 <h3 className="text-base font-medium text-slate-900 dark:text-slate-100">
                   {hasFilters ? 'No courses match your filters' : 'No published courses available yet'}
                 </h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
                   {hasFilters
                     ? 'Try adjusting your search term, level, or topic filter.'
                     : 'Check back later for new public courses.'}
@@ -192,7 +192,7 @@ export function PublicCoursesPage() {
               </Card>
             ) : (
               <>
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
                   <span>
                     Showing {catalogQuery.data.items.length} of {catalogQuery.data.pagination.totalElements} courses
                   </span>
@@ -255,7 +255,7 @@ export function PublicCoursesPage() {
                 <h3 className="text-base font-medium text-slate-900 dark:text-slate-100">
                   You have not enrolled in any public courses yet
                 </h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
                   Browse the catalog to preview lessons and start learning.
                 </p>
                 <Button variant="primary" size="sm" onClick={() => setTab('catalog')}>
@@ -273,7 +273,7 @@ export function PublicCoursesPage() {
                         progressPercent={entry.progress.progressPercent}
                         hasUpdate={entry.progress.hasUpdate}
                       />
-                      <div className="px-1 text-xs text-slate-500 dark:text-slate-400 space-y-0.5">
+                      <div className="px-1 text-xs text-slate-600 dark:text-slate-400 space-y-0.5">
                         <div>Enrolled: {formatUtcToVn(entry.progress.enrolledAt)}</div>
                         {entry.progress.completedAt && (
                           <div>Completed: {formatUtcToVn(entry.progress.completedAt)}</div>

@@ -1,7 +1,9 @@
+@import '../../components/classroom-restore-confirmation.css';
+
 .admin-cls-page,
 .admin-cls-transfer-dialog {
   --dash-ink: #222427;
-  --dash-muted: #777b81;
+  --dash-muted: #55595f;
   --dash-line: #e7e7e5;
   --dash-hover: #efefec;
   --admin-paper: #f6f6f4;
@@ -117,7 +119,7 @@
 .admin-cls-actions .admin-cls-action-transfer:disabled {
   border-color: var(--dash-line, #e7e7e5);
   background: var(--admin-paper, #f6f6f4);
-  color: var(--dash-muted, #777b81);
+  color: var(--dash-muted, #55595f);
   box-shadow: none;
 }
 
@@ -179,4 +181,145 @@
   .admin-cls-page .admin-kpi-card, .admin-cls-list { padding: 12px; }
   .admin-cls-toolbar { gap: 10px; }
   .admin-cls-search { flex-basis: 100%; }
+}
+
+/* Classroom Command Center: scoped to the admin classroom list. */
+.admin-cls-page {
+  --cls-accent: #d64527;
+  --cls-ink: #191a1b;
+  --cls-line: #dddedA;
+  display: grid;
+  grid-template-columns: minmax(240px, .85fr) minmax(0, 2.5fr);
+  align-items: start;
+  gap: 24px 22px;
+  width: 100%;
+  max-width: none;
+  padding: 34px clamp(28px, 3vw, 42px) 52px;
+  background: #f3f3f1;
+  color: var(--cls-ink);
+}
+.admin-cls-page > .admin-page-header,
+.admin-cls-page > .admin-cls-feedback { grid-column: 1 / -1; }
+.admin-cls-page .admin-page-header { align-items: center; gap: 16px; }
+.admin-cls-page .admin-page-title { margin: 0; font-size: clamp(40px, 3.2vw, 48px); font-weight: 780; line-height: 1.08; letter-spacing: -.05em; color: var(--cls-ink); }
+.admin-cls-title-period { color: var(--cls-accent); }
+.admin-cls-page .admin-page-subtitle { margin-top: 8px; color: #666; font-size: 13px; }
+.admin-cls-page .admin-page-header > .admin-btn-primary { min-height: 43px; border: 1px solid var(--cls-accent); border-radius: 5px; background: var(--cls-accent); color: white; box-shadow: none; }
+.admin-cls-page .admin-page-header > .admin-btn-primary:hover:not(:disabled) { background: #bc3b20; border-color: #bc3b20; }
+.admin-cls-page :is(button, a, input):focus-visible { outline: 2px solid var(--cls-accent); outline-offset: 2px; }
+
+.admin-cls-page .admin-cls-overview { display: flex; flex-direction: column; gap: 0; min-width: 0; margin: 0; padding: 24px; border: 1px solid var(--cls-ink); border-radius: 5px; background: var(--cls-ink); color: white; box-shadow: none; animation: cls-enter 220ms ease-out both; }
+.admin-cls-overview-heading { margin-bottom: 32px; color: #c5c6c5; font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+.admin-cls-page .admin-cls-overview .admin-kpi-card { position: relative; display: flex; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.admin-cls-page .admin-cls-total { flex-direction: column; padding: 0; }
+.admin-cls-page .admin-cls-total .admin-kpi-value { order: -1; margin: 0; color: white; font-size: clamp(62px, 6vw, 76px); font-weight: 760; letter-spacing: -.07em; line-height: 1; font-variant-numeric: tabular-nums; }
+.admin-cls-page .admin-cls-total .admin-kpi-label { margin-top: 7px; color: #c5c6c5; font-size: 12px; text-transform: none; }
+.admin-cls-total small { margin-top: 8px; color: #aeb1b0; font-size: 11px; }
+.admin-cls-metric-shortcut { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; font-size: 0; }
+.admin-cls-metric-shortcut:focus-visible { outline-offset: 4px; }
+.admin-cls-page .admin-cls-total:hover .admin-kpi-value,
+.admin-cls-page .admin-cls-metric-row:hover .admin-kpi-value { color: #ffd4c9; }
+.admin-cls-activity { margin: 28px 0 20px; }
+.admin-cls-activity-track { height: 7px; background: #444647; }
+.admin-cls-activity-track span { display: block; height: 100%; background: var(--cls-accent); transition: width 300ms ease; }
+.admin-cls-activity small { display: block; margin-top: 9px; color: #c5c6c5; font-size: 11px; }
+.admin-cls-page .admin-cls-metric-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 13px 0; border-top: 1px solid #3b3c3d; }
+.admin-cls-page .admin-cls-metric-row .admin-kpi-label { color: #c5c6c5; font-size: 12px; font-weight: 500; text-transform: none; }
+.admin-cls-page .admin-cls-metric-row .admin-kpi-value { margin: 0; color: white; font-size: 25px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.admin-cls-roster-hint { position: absolute; right: 0; bottom: 1px; color: #aeb1b0; font-size: 10px; }
+
+.admin-cls-page .admin-cls-list { display: block; min-width: 0; padding: 0; border: 1px solid var(--cls-line); border-radius: 5px; background: white; box-shadow: none; overflow: visible; animation: cls-enter 240ms ease-out both; }
+.admin-cls-directory-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 20px 8px; }
+.admin-cls-directory-heading h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
+.admin-cls-directory-heading span { color: #666; font-size: 12px; white-space: nowrap; }
+.admin-cls-page .admin-cls-toolbar { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0 20px; }
+.admin-cls-page .admin-cls-search { flex: none; width: 100%; }
+.admin-cls-page .admin-cls-search > input { min-height: 43px; border: 1px solid #c9ceca; border-radius: 4px; background: #f7f7f5; color: var(--cls-ink); font-size: 12.5px; }
+.admin-cls-page .admin-cls-search > button { min-height: 38px; width: 38px; }
+.admin-cls-page .admin-cls-filters { position: relative; gap: 26px; margin-top: 11px; border-bottom: 1px solid var(--cls-line); }
+.admin-cls-page .admin-cls-filter-indicator { position: absolute; bottom: -1px; left: 0; height: 2px; background: var(--cls-accent); pointer-events: none; transition: transform 200ms ease, width 200ms ease; }
+.admin-cls-page .admin-cls-filter.admin-btn { min-height: 42px; padding: 0 0 9px; border: 0; border-radius: 0; background: transparent; color: #666; box-shadow: none; font-size: 12.5px; }
+.admin-cls-page .admin-cls-filter[aria-pressed='true'] { color: var(--cls-accent); font-weight: 700; }
+.admin-cls-page .admin-cls-filter > span { font: inherit; font-size: 11px; }
+.admin-cls-page .admin-cls-scope { margin: 8px 20px; }
+.admin-cls-page .admin-cls-list > .admin-cls-feedback { margin: 12px 20px; }
+.admin-cls-page .admin-cls-table-wrap { overflow: visible; }
+.admin-cls-page .admin-cls-table { display: block; width: 100%; min-width: 0; border: 0; }
+.admin-cls-page .admin-cls-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.admin-cls-page .admin-cls-table tbody { display: block; }
+.admin-cls-page .admin-cls-table tbody tr { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1.05fr) minmax(72px, .5fr) auto; grid-template-rows: auto auto; gap: 6px 14px; align-items: center; min-height: 126px; padding: 18px 20px; border-bottom: 1px solid var(--cls-line); background: white; transition: background-color 150ms ease; }
+.admin-cls-page .admin-cls-table tbody tr:hover { background: #f7f7f5; }
+.admin-cls-page .admin-cls-table :is(th, td) { display: block; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; vertical-align: initial; }
+.admin-cls-page .admin-cls-classroom { grid-column: 1 / 3; grid-row: 1; }
+.admin-cls-page .admin-cls-classroom .admin-cls-name { display: block; width: fit-content; color: var(--cls-ink); font-size: 16px; font-weight: 700; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
+.admin-cls-page .admin-cls-classroom .admin-cls-name:hover { color: var(--cls-accent); text-decoration: underline; }
+.admin-cls-page .admin-cls-classroom .admin-cls-code { display: block; margin: 4px 0 0; padding: 0; border: 0; background: none; color: #62676a; }
+.admin-cls-page .admin-cls-classroom .admin-cls-secondary { display: -webkit-box; max-width: 100%; margin-top: 5px; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.admin-cls-page .admin-cls-owner { grid-column: 1 / 3; grid-row: 2; }
+.admin-cls-page .admin-cls-owner strong { display: block; font-size: 12px; font-weight: 650; }
+.admin-cls-page .admin-cls-owner .admin-cls-secondary { white-space: normal; overflow-wrap: anywhere; }
+.admin-cls-page .admin-cls-table tbody tr > td:nth-of-type(2) { grid-column: 3; grid-row: 1; }
+.admin-cls-page .admin-cls-table .admin-pill { padding: 0; border: 0; border-radius: 0; background: none; color: #287d60; font-size: 11.5px; }
+.admin-cls-page .admin-cls-table .admin-pill--neutral { color: #666; }
+.admin-cls-page .admin-cls-table tbody tr > td:nth-of-type(3) { grid-column: 3; grid-row: 2; text-align: left; }
+.admin-cls-page .admin-cls-table .admin-cls-number { font-size: 24px; font-weight: 680; line-height: 1; }
+.admin-cls-page .admin-cls-table tbody tr > td:nth-of-type(3)::after { display: block; margin-top: 4px; color: #666; content: 'Students'; font-size: 11px; font-weight: 400; }
+.admin-cls-page .admin-cls-table tbody tr > td:nth-of-type(4) { grid-column: 4; grid-row: 1 / 3; align-self: center; }
+.admin-cls-page .admin-cls-actions { position: relative; display: flex; align-items: center; gap: 6px; }
+.admin-cls-page .admin-cls-action-inspect.admin-btn { min-height: 35px; border: 1px solid #c7ccc8; border-radius: 4px; background: white; color: var(--cls-ink); box-shadow: none; }
+.admin-cls-page .admin-cls-action-inspect:hover { background: #f0f1ef; border-color: #8f9690; }
+.admin-cls-more { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #424746; cursor: pointer; }
+.admin-cls-more:hover, .admin-cls-more[aria-expanded='true'] { border-color: #c7ccc8; background: #f0f1ef; }
+.admin-cls-action-menu { position: absolute; top: calc(100% + 5px); right: 0; z-index: 20; display: none; width: 185px; padding: 5px; border: 1px solid var(--cls-line); border-radius: 5px; background: white; box-shadow: 0 10px 26px #191a1b18; }
+.admin-cls-actions[data-up='true'] .admin-cls-action-menu { top: auto; bottom: calc(100% + 5px); }
+.admin-cls-actions[data-open='true'] .admin-cls-action-menu { display: grid; animation: cls-enter 150ms ease-out both; }
+.admin-cls-page .admin-cls-action-menu .admin-cls-action-btn.admin-btn { justify-content: flex-start; min-height: 38px; width: 100%; border: 0; border-radius: 3px; background: white; color: var(--cls-ink); box-shadow: none; }
+.admin-cls-page .admin-cls-action-menu .admin-cls-action-btn:hover:not(:disabled) { background: #f2f3f1; }
+.admin-cls-page .admin-cls-action-menu .admin-cls-archive { color: #a83227 !important; }
+.admin-cls-page .admin-cls-action-menu .admin-cls-action-btn:disabled { opacity: .55; }
+.admin-cls-page .admin-cls-loading { margin-top: 0; border: 0; border-radius: 0; }
+.admin-cls-page .admin-cls-loading-row { min-height: 126px; padding: 20px; }
+.admin-cls-page .admin-empty-state { min-height: 180px; border: 0; }
+.admin-cls-page .admin-cls-footer { padding: 12px 20px; }
+@keyframes cls-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 1180px) {
+  .admin-cls-page { grid-template-columns: minmax(0, 1fr); }
+  .admin-cls-page > .admin-page-header, .admin-cls-page > .admin-cls-feedback { grid-column: 1; }
+  .admin-cls-page .admin-cls-overview { display: grid; grid-template-columns: minmax(145px, .8fr) minmax(130px, 1fr) minmax(0, 1.5fr); gap: 8px 22px; align-items: center; }
+  .admin-cls-overview-heading { grid-column: 1 / -1; margin-bottom: 6px; }
+  .admin-cls-page .admin-cls-total { grid-column: 1; grid-row: 2 / 5; }
+  .admin-cls-activity { grid-column: 2; grid-row: 2 / 5; margin: 0; }
+  .admin-cls-page .admin-cls-metric-row { grid-column: 3; min-height: 44px; padding: 7px 0; }
+}
+@media (max-width: 700px) {
+  .admin-cls-page { padding: 18px 16px 42px; gap: 18px; }
+  .admin-cls-page .admin-page-header { display: flex; align-items: flex-start; flex-wrap: wrap; }
+  .admin-cls-page .admin-page-title { font-size: 34px; }
+  .admin-cls-page .admin-page-header > .admin-btn-primary { min-height: 44px; }
+  .admin-cls-page .admin-cls-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 18px; }
+  .admin-cls-overview-heading { grid-column: 1 / -1; }
+  .admin-cls-page .admin-cls-total { grid-column: 1 / -1; grid-row: auto; }
+  .admin-cls-page .admin-cls-total .admin-kpi-value { font-size: 58px; }
+  .admin-cls-activity { grid-column: 1 / -1; grid-row: auto; margin: 6px 0; }
+  .admin-cls-page .admin-cls-metric-row { grid-column: auto; display: block; border-top: 1px solid #3b3c3d; }
+  .admin-cls-page .admin-cls-metric-row .admin-kpi-label { min-height: 30px; }
+  .admin-cls-page .admin-cls-metric-row .admin-kpi-value { font-size: 22px; }
+  .admin-cls-page .admin-cls-metric-row:last-child { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .admin-cls-page .admin-cls-metric-row:last-child .admin-kpi-label { min-height: 0; }
+  .admin-cls-roster-hint { position: static; flex-basis: 100%; }
+  .admin-cls-page .admin-cls-table tbody tr { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 17px 15px; }
+  .admin-cls-page .admin-cls-classroom { grid-column: 1 / -1; grid-row: 1; }
+  .admin-cls-page .admin-cls-owner { grid-column: 1 / -1; grid-row: 2; }
+  .admin-cls-page .admin-cls-table tbody tr > td:nth-of-type(2) { grid-column: 1; grid-row: 3; }
+  .admin-cls-page .admin-cls-table tbody tr > td:nth-of-type(3) { grid-column: 2; grid-row: 3; }
+  .admin-cls-page .admin-cls-table tbody tr > td:nth-of-type(4) { grid-column: 1 / -1; grid-row: 4; justify-self: end; }
+  .admin-cls-page .admin-cls-toolbar { padding: 0 15px; }
+  .admin-cls-directory-heading { padding: 17px 15px 10px; }
+  .admin-cls-page .admin-cls-filters { gap: 20px; }
+  .admin-cls-more { width: 44px; height: 44px; }
+  .admin-cls-page .admin-cls-action-inspect.admin-btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-cls-page .admin-cls-overview, .admin-cls-page .admin-cls-list, .admin-cls-actions[data-open='true'] .admin-cls-action-menu { animation: none; }
+  .admin-cls-page .admin-cls-table tbody tr, .admin-cls-activity-track span, .admin-cls-page .admin-cls-filter-indicator { transition: none; }
 }

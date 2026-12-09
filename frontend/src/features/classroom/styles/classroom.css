@@ -4,7 +4,7 @@
 
 .classroom-workspace {
   --dash-ink: #222427;
-  --dash-muted: #777b81;
+  --dash-muted: #55595f;
   --dash-line: #e7e7e5;
   --dash-hover: #efefec;
   --dash-card-bg: #ffffff;
@@ -30,7 +30,7 @@
 }
 
 /* Action Button Layout Consistency & Wrap Prevention (FE 4.3 UI Refinement) */
-.classroom-workspace button:not(.role-chart-bar-btn, .grade-band-col, .admin-inspect-assignment-card),
+.classroom-workspace button:not(.role-chart-bar-btn, .grade-band-col, .admin-inspect-assignment-card, .open-textbook-index-item),
 .classroom-workspace a[role='button'] {
   display: inline-flex !important;
   flex-direction: row !important;
@@ -39,7 +39,7 @@
   white-space: nowrap !important;
 }
 
-.classroom-workspace button:not(.role-chart-bar-btn, .grade-band-col, .admin-inspect-assignment-card) > span,
+.classroom-workspace button:not(.role-chart-bar-btn, .grade-band-col, .admin-inspect-assignment-card, .open-textbook-index-item) > span,
 .classroom-workspace a[role='button'] > span {
   display: inline-flex;
   flex-direction: row;
@@ -189,7 +189,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #777b80;
+  color: #55595f;
   font-size: 11.5px;
 }
 

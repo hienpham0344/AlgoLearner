@@ -183,7 +183,7 @@ export function AdminClassroomGovernanceHeader({ model }: { model: ClassroomShel
               onClick={copyCode}
               className="classroom-code-copy-btn inline-flex items-center gap-1.5 font-bold text-[#FFFFFF] hover:text-[#E5E5E5] bg-white/10 hover:bg-white/15 border border-white/15 px-2.5 py-0.5 rounded transition-colors"
               title="Copy class code"
-              aria-label="Copy class code"
+              aria-label={`Copy class code ${classCode}`}
             >
               <span>{classCode}</span>
               {copyState === 'copied' ? (

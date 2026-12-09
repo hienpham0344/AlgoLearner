@@ -16,17 +16,24 @@ public class InternalSessionAccess {
     private final AuthSessionRepository sessions;
     private final Clock clock;
     private final AccountAdministrationService administration;
+    private final AdminMfaPolicy mfa;
 
     public InternalSessionAccess(AuthSessionRepository sessions, Clock clock) {
-        this(sessions, clock, null);
+        this(sessions, clock, null, null);
+    }
+
+    public InternalSessionAccess(AuthSessionRepository sessions, Clock clock,
+            @Autowired(required = false) AccountAdministrationService administration) {
+        this(sessions, clock, administration, null);
     }
 
     @Autowired
     public InternalSessionAccess(AuthSessionRepository sessions, Clock clock,
-            @Autowired(required = false) AccountAdministrationService administration) {
+            @Autowired(required = false) AccountAdministrationService administration, AdminMfaPolicy mfa) {
         this.sessions = sessions;
         this.clock = clock;
         this.administration = administration;
+        this.mfa = mfa;
     }
 
     /** Resolve a session without applying account maintenance during a read-only request. */
@@ -58,8 +65,11 @@ public class InternalSessionAccess {
         return activeRole(row);
     }
 
-    private static Optional<String> activeRole(AuthSessionRepository.ActiveSessionAccount row) {
+    private Optional<String> activeRole(AuthSessionRepository.ActiveSessionAccount row) {
         if (row == null || row.getStatus() != AccountStatus.ACTIVE || row.getRole() == null) {
+            return Optional.empty();
+        }
+        if (mfa != null && mfa.requires(row.getRole()) && row.getMfaVerifiedAt() == null) {
             return Optional.empty();
         }
         return Optional.of(row.getRole().name());

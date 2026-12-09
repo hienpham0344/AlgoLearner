@@ -48,7 +48,7 @@ test('LIVE LES: teacher authoring and lifecycle preserve student completion thro
     };
     await transition(page, 'Publish lesson');
     await studentPage.reload(); await expect(studentPage.getByRole('heading', { name: 'Live lesson: recursion' })).toBeVisible();
-    await studentPage.getByRole('button', { name: 'Mark as completed', exact: true }).click();
+    await studentPage.getByRole('button', { name: 'Complete lesson', exact: true }).first().click();
     await expect(studentPage.locator('.lesson-completion')).toContainText('Completed');
     await studentPage.reload(); await expect(studentPage.locator('.lesson-completion')).toContainText('Completed');
     await transition(page, 'Move to draft'); await studentPage.reload(); await expect(studentPage.getByRole('alert')).toBeVisible();

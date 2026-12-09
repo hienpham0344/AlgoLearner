@@ -21,14 +21,22 @@ public interface PracticeJudgePort {
     record JudgeCase(int index, String input, String expectedOutput) { }
 
     record RunRequest(UUID practiceId, PracticeProblemType problemType, PracticeLanguage language, String sourceCode,
-                      int timeLimitMs, int memoryLimitMb, List<JudgeCase> testcases) { }
+                      int timeLimitMs, int memoryLimitMb, List<JudgeCase> testcases, com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) {
+        public RunRequest(UUID practiceId, PracticeProblemType problemType, PracticeLanguage language, String sourceCode, int timeLimitMs, int memoryLimitMb, List<JudgeCase> testcases) {
+            this(practiceId,problemType,language,sourceCode,timeLimitMs,memoryLimitMb,testcases,null);
+        }
+    }
 
     record CaseResult(int index, PracticeVerdict verdict, String stdout, String stderr, Integer runtimeMs) { }
 
     record RunResult(List<CaseResult> cases) { }
 
     record SubmitRequest(UUID practiceId, PracticeProblemType problemType, PracticeLanguage language, String sourceCode,
-                         int timeLimitMs, int memoryLimitMb, int testcaseVersion, List<JudgeCase> testcases) { }
+                         int timeLimitMs, int memoryLimitMb, int testcaseVersion, List<JudgeCase> testcases, com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) {
+        public SubmitRequest(UUID practiceId, PracticeProblemType problemType, PracticeLanguage language, String sourceCode, int timeLimitMs, int memoryLimitMb, int testcaseVersion, List<JudgeCase> testcases) {
+            this(practiceId,problemType,language,sourceCode,timeLimitMs,memoryLimitMb,testcaseVersion,testcases,null);
+        }
+    }
 
     /**
      * Aggregate only: must never carry hidden testcase input or expected output. {@code testsPassed} is the number of

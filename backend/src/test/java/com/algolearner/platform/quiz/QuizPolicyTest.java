@@ -18,4 +18,26 @@ class QuizPolicyTest {
         assertThat(QuizPolicy.cutoff(start,60)).isEqualTo(start.plusSeconds(60));
         assertThat(QuizPolicy.cutoff(start,null)).isNull();
     }
+
+    @Test
+    void rejectsDuplicateTrimmedOptionTextsWithinSameQuestion() {
+        var qId = java.util.UUID.randomUUID();
+        var duplicateQuestion = new QuizDtos.Question(
+                qId,
+                "Pick one",
+                QuizDtos.QuestionType.SINGLE_CHOICE,
+                QuizDtos.Scoring.ALL_OR_NOTHING,
+                java.math.BigDecimal.TEN,
+                java.util.List.of(
+                        new QuizDtos.Option(java.util.UUID.randomUUID(), "Option A", true),
+                        new QuizDtos.Option(java.util.UUID.randomUUID(), "  Option A  ", false)));
+        var config = new QuizDtos.Configure(
+                "Quiz title", true, null, null, 300, 1, false, false, false,
+                QuizDtos.ReleasePolicy.IMMEDIATE, QuizDtos.TimeoutMode.AUTO_SUBMIT,
+                java.util.List.of(duplicateQuestion));
+        assertThatThrownBy(() -> QuizPolicy.validate(config))
+                .isInstanceOfSatisfying(com.algolearner.platform.common.exception.ApiException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(
+                                com.algolearner.platform.common.exception.ErrorCode.VALIDATION_FAILED.getCode()));
+    }
 }

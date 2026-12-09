@@ -104,7 +104,7 @@ export function useJudgeRun(options: UseJudgeRunOptions = {}) {
 
         options.onSuccess?.(data);
         return data;
-      } catch (err: any) {
+      } catch (err) {
         if (!isMountedRef.current) return null;
 
         const parsedError = parseJudgeError(err);

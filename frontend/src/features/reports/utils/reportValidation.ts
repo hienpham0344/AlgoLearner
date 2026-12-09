@@ -1,8 +1,10 @@
 import type {
+  AdminReportCategory,
   AdminReportFilters,
   ReportDateRange,
   ReportExportFormat,
   ReportValidationResult,
+  SystemReportType,
   TeacherReportFilters,
 } from '../types';
 
@@ -38,6 +40,7 @@ export function createDefaultTeacherFilters(
   return {
     classroomId,
     category: 'CLASSROOM_OVERVIEW',
+    search: '',
     fromDate: range.fromDate,
     toDate: range.toDate,
     page: 0,
@@ -48,12 +51,47 @@ export function createDefaultTeacherFilters(
 export function createDefaultAdminFilters(now: Date = new Date()): AdminReportFilters {
   const range = getDefaultReportDateRange(now);
   return {
-    category: 'PLATFORM_ACTIVITY',
+    category: 'USERS',
+    search: '',
     fromDate: range.fromDate,
     toDate: range.toDate,
     page: 0,
     size: 20,
   };
+}
+
+/**
+ * Resolves any AdminReportCategory (including legacy aliases) to an official Backend 4.15 SystemReportType.
+ */
+export function resolveSystemReportType(category: AdminReportCategory): SystemReportType {
+  switch (category) {
+    case 'USERS':
+    case 'CLASSROOMS':
+    case 'CONTENT':
+    case 'JUDGE':
+      return category;
+    case 'CLASSROOM_ENGAGEMENT':
+      return 'CLASSROOMS';
+    case 'PLATFORM_ACTIVITY':
+    default:
+      return 'JUDGE';
+  }
+}
+
+/**
+ * Converts an inclusive UI end date (YYYY-MM-DD in UTC+7) into Backend 4.15's
+ * exclusive `to` date parameter (`toDate + 1 calendar day`).
+ */
+export function dateOnlyUtc7ToExclusiveEndDate(dateOnly: string): string {
+  if (!DATE_ONLY_REGEX.test(dateOnly)) {
+    throw new Error(`Invalid date-only format: ${dateOnly}`);
+  }
+  const [y, m, d] = dateOnly.split('-').map(Number);
+  const nextDayUtc = new Date(Date.UTC(y, m - 1, d) + 24 * 60 * 60 * 1000);
+  const year = nextDayUtc.getUTCFullYear();
+  const month = String(nextDayUtc.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(nextDayUtc.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 /**

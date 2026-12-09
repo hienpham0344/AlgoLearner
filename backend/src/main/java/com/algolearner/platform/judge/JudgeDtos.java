@@ -52,13 +52,25 @@ public final class JudgeDtos {
             @NotNull JudgeFeedbackLevel feedbackLevel,
             @NotEmpty Set<JudgeLanguage> enabledLanguages,
             @Size(max = 100_000) String starterCodeJava,
-            @Size(max = 100_000) String starterCodePython) {}
+            @Size(max = 100_000) String starterCodePython, JudgeFunctionSpec functionSpec) {
+        public ProblemRequest(JudgeContextType contextType, UUID contextId, UUID classroomId, String title, JudgeProblemFormat format,
+                Integer timeLimitMs, Integer memoryLimitMb, JudgeFeedbackLevel feedbackLevel, Set<JudgeLanguage> enabledLanguages,
+                String starterCodeJava, String starterCodePython) {
+            this(contextType,contextId,classroomId,title,format,timeLimitMs,memoryLimitMb,feedbackLevel,enabledLanguages,starterCodeJava,starterCodePython,null);
+        }
+    }
 
     public record ProblemResponse(UUID id, UUID ownerId, JudgeContextType contextType, UUID contextId, UUID classroomId,
             String title, JudgeProblemFormat format, int timeLimitMs, int memoryLimitMb,
             JudgeFeedbackLevel feedbackLevel, Set<JudgeLanguage> enabledLanguages,
             String starterCodeJava, String starterCodePython, boolean active,
-            Instant createdAt, Instant updatedAt) {}
+            Instant createdAt, Instant updatedAt, JudgeFunctionSpec functionSpec) {
+        public ProblemResponse(UUID id, UUID ownerId, JudgeContextType contextType, UUID contextId, UUID classroomId, String title,
+                JudgeProblemFormat format,int timeLimitMs,int memoryLimitMb,JudgeFeedbackLevel feedbackLevel,Set<JudgeLanguage> enabledLanguages,
+                String starterCodeJava,String starterCodePython,boolean active,Instant createdAt,Instant updatedAt) {
+            this(id,ownerId,contextType,contextId,classroomId,title,format,timeLimitMs,memoryLimitMb,feedbackLevel,enabledLanguages,starterCodeJava,starterCodePython,active,createdAt,updatedAt,null);
+        }
+    }
 
     public record ProblemUpdateRequest(
             @Size(min = 1, max = 255) String title,
@@ -69,7 +81,12 @@ public final class JudgeDtos {
             @Size(min = 1) Set<JudgeLanguage> enabledLanguages,
             @Size(max = 100_000) String starterCodeJava,
             @Size(max = 100_000) String starterCodePython,
-            Boolean active) {}
+            Boolean active, JudgeFunctionSpec functionSpec) {
+        public ProblemUpdateRequest(String title, JudgeProblemFormat format, Integer timeLimitMs, Integer memoryLimitMb,
+                JudgeFeedbackLevel feedbackLevel, Set<JudgeLanguage> enabledLanguages, String starterCodeJava, String starterCodePython, Boolean active) {
+            this(title,format,timeLimitMs,memoryLimitMb,feedbackLevel,enabledLanguages,starterCodeJava,starterCodePython,active,null);
+        }
+    }
 
     public record TestCaseInput(
             @NotNull TestCaseVisibility visibility,

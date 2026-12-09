@@ -12,24 +12,44 @@ import org.springframework.data.domain.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Service
 @Profile("!mock")
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ProblemCatalogService {
+    private static final List<String> TEST_PREFIXES = List.of(
+            "e2e_", "e2e-", "qa_", "qa-", "test_", "[test]", "[e2e]");
+    private static final String DASHES = "‐‑‒–—―−";
+    private static final Pattern COMBINING_MARKS = Pattern.compile("[\u0300-\u036f]");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern SPACED_DASH = Pattern.compile(" *- *");
+    private static final String NORMALIZED_TITLE = """
+            regexp_replace(
+                btrim(regexp_replace(
+                    regexp_replace(lower(translate(normalize(r.title, NFD), 'đĐ%s', 'dd-------')),
+                        '[\u0300-\u036f]', '', 'g'),
+                    '[[:space:]\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+', ' ', 'g')),
+                ' *- *', '-', 'g')
+            """.formatted(DASHES).strip();
+
     private final NamedParameterJdbcTemplate jdbc;
     private final ProblemService problems;
     private final AuditService audit;
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<CatalogItem> browse(
             UUID actor, String q, Difficulty difficulty, String tag, Order order, Pageable page) {
         return list(actor, q, difficulty, tag, order, false, page);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<CatalogItem> saved(UUID actor, Pageable page) {
         return list(actor, null, null, null, Order.NEWEST, true, page);
     }
@@ -56,9 +76,20 @@ public class ProblemCatalogService {
                         : " WHERE p.status='PUBLISHED'";
         var params = new HashMap<String, Object>();
         params.put("actor", actor);
-        if (q != null) {
-            where += " AND strpos(lower(r.title),lower(:q))>0";
-            params.put("q", q.trim());
+        if (!saved) {
+            String explicitQuery = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+            for (int index = 0; index < TEST_PREFIXES.size(); index++) {
+                String prefix = TEST_PREFIXES.get(index);
+                if (explicitQuery.startsWith(prefix)) continue;
+                String key = "testPrefix" + index;
+                where += " AND NOT starts_with(lower(ltrim(r.title)), :" + key + ")";
+                params.put(key, prefix);
+            }
+        }
+        String normalizedQuery = normalizeTitleQuery(q);
+        if (!normalizedQuery.isEmpty()) {
+            where += " AND strpos(" + NORMALIZED_TITLE + ", :q)>0";
+            params.put("q", normalizedQuery);
         }
         if (difficulty != null) {
             where += " AND r.difficulty=:difficulty";
@@ -107,6 +138,15 @@ FROM vw_public_submission_outcome WHERE resource_id=p.id AND status='ACCEPTED') 
                                         rs.getBoolean("solved")));
         return PageResponse.fromPage(
                 new PageImpl<>(rows, PageRequest.of(page.getPageNumber(), size), count));
+    }
+
+    static String normalizeTitleQuery(String value) {
+        if (value == null) return "";
+        String decomposed = Normalizer.normalize(value.toLowerCase(Locale.ROOT), Normalizer.Form.NFD);
+        String plain = COMBINING_MARKS.matcher(decomposed).replaceAll("").replace('đ', 'd');
+        for (char dash : DASHES.toCharArray()) plain = plain.replace(dash, '-');
+        String spaced = WHITESPACE.matcher(plain).replaceAll(" ").trim();
+        return SPACED_DASH.matcher(spaced).replaceAll("-");
     }
 
     @Transactional

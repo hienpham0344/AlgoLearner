@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Archive, ArchiveRestore, ArrowLeftRight, Eye, Plus, Search, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Archive, ArchiveRestore, ArrowLeftRight, Eye, MoreHorizontal, Plus, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ClassroomStatus } from '../../types';
 import '@/features/admin/styles/admin-editorial.css';
@@ -59,7 +59,6 @@ export function filterAdminClassroomRows(
 }
 
 const numberFormat = new Intl.NumberFormat('en-US');
-const percentageFormat = new Intl.NumberFormat('en-US', { style: 'percent' });
 
 export function AdminClassroomTable({
   base, rows, metrics, onCreateForTeacher, onTransfer, onToggleArchive,
@@ -68,7 +67,11 @@ export function AdminClassroomTable({
 }: AdminClassroomTableProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<AdminClassroomStatusFilter>('ALL');
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [upMenuId, setUpMenuId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const [filterIndicator, setFilterIndicator] = useState<{ left: number; width: number } | null>(null);
   const scopeId = useId();
   const visibleRows = filterAdminClassroomRows(rows, search, statusFilter);
   const hasFilters = search.trim() !== '' || statusFilter !== 'ALL';
@@ -78,14 +81,31 @@ export function AdminClassroomTable({
     { value: 'ACTIVE', label: 'Active', count: activeClassrooms },
     { value: 'ARCHIVED', label: 'Archived', count: archivedClassrooms },
   ] as const;
-  const metricCards = [
-    { label: 'Total Classrooms', value: totalClassrooms, meta: pageScopeNote },
-    { label: 'Active', value: activeClassrooms, meta: pageScopeNote ?? (
-      totalClassrooms ? `${percentageFormat.format(activeClassrooms / totalClassrooms)} of classrooms` : undefined
-    ) },
-    { label: 'Archived', value: archivedClassrooms, meta: pageScopeNote ?? 'Archived classrooms' },
-    { label: 'Active Enrolled Students', value: totalActiveStudents, meta: totalActiveStudents === null ? 'Open classroom for roster' : 'Active roster seats' },
-  ];
+  const knownDistribution = !pageScopeNote && !isLoading && !isError;
+  const activePercent = knownDistribution && totalClassrooms > 0 ? Math.round(activeClassrooms / totalClassrooms * 100) : 0;
+
+  useLayoutEffect(() => {
+    const rail = filtersRef.current;
+    if (!rail) return;
+    const update = () => {
+      const selected = rail.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+      if (selected) setFilterIndicator({ left: selected.offsetLeft, width: selected.offsetWidth });
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [statusFilter, rows.length]);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.admin-cls-actions')) setOpenMenuId(null);
+    };
+    document.addEventListener('pointerdown', closeOnOutside);
+    return () => document.removeEventListener('pointerdown', closeOnOutside);
+  }, [openMenuId]);
 
   useEffect(() => {
     if (dialogOpen) return;
@@ -104,26 +124,13 @@ export function AdminClassroomTable({
     <div className="admin-page admin-cls-page">
       <header className="admin-page-header">
         <div className="admin-header-heading">
-          <p className="admin-eyebrow">Admin Governance</p>
-          <h1 className="admin-page-title">Classrooms</h1>
+          <h1 className="admin-page-title">Classrooms<span className="admin-cls-title-period">.</span></h1>
           <p className="admin-page-subtitle">Manage classrooms, teacher ownership, and archive status across the platform.</p>
         </div>
         <button type="button" className="admin-btn admin-btn-primary" disabled={actionsDisabled} onClick={onCreateForTeacher}>
           <Plus size={16} aria-hidden="true" /> Create for Teacher
         </button>
       </header>
-
-      <dl className="admin-kpi-strip" aria-label="Classroom summary">
-        {metricCards.map(({ label, value, meta }) => (
-          <div className="admin-kpi-card" key={label}>
-            <dt className="admin-kpi-label">{label}</dt>
-            <dd className="admin-kpi-value">
-              {value === null || isLoading || (isError && !totalClassrooms) ? '—' : numberFormat.format(value)}
-            </dd>
-            {meta && <dd className="admin-kpi-meta">{meta}</dd>}
-          </div>
-        ))}
-      </dl>
 
       {(notice || error) && (
         <div className={`admin-cls-feedback${error ? ' admin-cls-feedback--error' : ''}`}>
@@ -137,7 +144,24 @@ export function AdminClassroomTable({
         </div>
       )}
 
+      <dl className="admin-kpi-strip admin-cls-overview" aria-label="Classroom summary">
+        <div className="admin-cls-overview-heading">Classroom overview</div>
+        <div className="admin-kpi-card admin-cls-total">
+          <dt className="admin-kpi-label">Total Classrooms</dt>
+          <dd className="admin-kpi-value">{isLoading || (isError && !totalClassrooms) ? '—' : numberFormat.format(totalClassrooms)}</dd>
+          <button type="button" className="admin-cls-metric-shortcut" onClick={() => setStatusFilter('ALL')}>Show all classrooms</button>
+        </div>
+        <div className="admin-cls-activity" role="img" aria-label={knownDistribution ? `${activeClassrooms} active and ${archivedClassrooms} archived classrooms` : 'Classroom activity distribution unavailable for this page'}>
+          <div className="admin-cls-activity-track"><span style={{ width: `${activePercent}%` }} /></div>
+          <small>{knownDistribution ? totalClassrooms ? `${activePercent}% active classrooms` : 'No classrooms yet' : `${pageScopeNote ?? 'Current page'} · status counts only`}</small>
+        </div>
+        <div className="admin-kpi-card admin-cls-metric-row"><dt className="admin-kpi-label">Active</dt><dd className="admin-kpi-value">{isLoading ? '—' : numberFormat.format(activeClassrooms)}</dd><button type="button" className="admin-cls-metric-shortcut" onClick={() => setStatusFilter('ACTIVE')}>Show active classrooms</button></div>
+        <div className="admin-kpi-card admin-cls-metric-row"><dt className="admin-kpi-label">Archived</dt><dd className="admin-kpi-value">{isLoading ? '—' : numberFormat.format(archivedClassrooms)}</dd><button type="button" className="admin-cls-metric-shortcut" onClick={() => setStatusFilter('ARCHIVED')}>Show archived classrooms</button></div>
+        <div className="admin-kpi-card admin-cls-metric-row"><dt className="admin-kpi-label">Active Enrolled Students</dt><dd className="admin-kpi-value">{totalActiveStudents === null || isLoading ? '—' : numberFormat.format(totalActiveStudents)}</dd>{totalActiveStudents === null && <small className="admin-cls-roster-hint">Open classroom for roster</small>}</div>
+      </dl>
+
       <section className="admin-card admin-cls-list" aria-label="Manage classrooms">
+        <div className="admin-cls-directory-heading"><h2>Classroom directory</h2><span aria-live="polite">{isLoading ? 'Loading…' : `${visibleRows.length} ${visibleRows.length === 1 ? 'result' : 'results'}`}</span></div>
         <div className="admin-cls-toolbar">
           <div className="admin-cls-search">
             <Search size={16} aria-hidden="true" />
@@ -145,7 +169,7 @@ export function AdminClassroomTable({
               aria-label="Search classrooms by name, class code, or owner teacher"
               aria-describedby={pageScopeNote ? scopeId : undefined}
               aria-keyshortcuts="/"
-              placeholder="Search by classroom name, code, or owner teacher..."
+              placeholder="Search classroom name, code, or owner teacher..."
               value={search} onChange={event => setSearch(event.target.value)} />
             {search && (
               <button type="button" className="admin-btn admin-btn-ghost admin-cls-icon" aria-label="Clear search" onClick={() => {
@@ -154,13 +178,14 @@ export function AdminClassroomTable({
               }}><X size={15} aria-hidden="true" /></button>
             )}
           </div>
-          <div className="admin-cls-filters" role="group" aria-label="Classroom status filter">
+          <div className="admin-cls-filters" ref={filtersRef} role="group" aria-label="Classroom status filter">
             {statusOptions.map(({ value, label, count }) => (
               <button type="button" className="admin-btn admin-btn-secondary admin-cls-filter" key={value}
                 aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}>
                 {label} <span>{isLoading || (isError && !totalClassrooms) ? '—' : numberFormat.format(count)}</span>
               </button>
             ))}
+            {filterIndicator && <span className="admin-cls-filter-indicator" aria-hidden="true" style={{ transform: `translateX(${filterIndicator.left}px)`, width: filterIndicator.width }} />}
           </div>
         </div>
         {pageScopeNote && <p className="admin-cls-scope" id={scopeId}>Search and status filters apply to this page.</p>}
@@ -176,7 +201,7 @@ export function AdminClassroomTable({
             {[0, 1, 2].map(row => <div key={row} aria-hidden="true" className="admin-cls-loading-row"><span /><span /><span /><span /></div>)}
           </div>
         ) : visibleRows.length > 0 ? (
-          <div className="admin-table-wrap admin-cls-table-wrap" role="region" aria-label="Classroom table" tabIndex={0}>
+          <div className="admin-table-wrap admin-cls-table-wrap" role="region" aria-label="Classroom table">
             <table className="admin-table admin-cls-table">
               <thead><tr>
                 <th scope="col">Classroom</th>
@@ -210,7 +235,7 @@ export function AdminClassroomTable({
                         ? <span aria-label="Enrolled count available in classroom detail">—</span>
                         : numberFormat.format(row.activeStudentCount)}</td>
                       <td className="admin-cls-action-cell">
-                        <div className="admin-cls-actions">
+                        <div className="admin-cls-actions" data-open={openMenuId === row.id} data-up={upMenuId === row.id}>
                           <Link
                             to={`${href}?tab=inspect`}
                             className="admin-btn admin-btn-secondary admin-cls-action-btn admin-cls-action-inspect"
@@ -219,12 +244,26 @@ export function AdminClassroomTable({
                             <Eye size={13} aria-hidden="true" />
                             Inspect
                           </Link>
+                          <button type="button" className="admin-cls-more" aria-label={`More actions for ${row.name}`} aria-haspopup="menu" aria-expanded={openMenuId === row.id} onClick={event => { setUpMenuId(window.innerHeight - event.currentTarget.getBoundingClientRect().bottom < 120 ? row.id : null); setOpenMenuId(current => current === row.id ? null : row.id); }} onKeyDown={event => {
+                            if (event.key === 'Escape') { setOpenMenuId(null); event.currentTarget.focus(); }
+                            if (event.key === 'ArrowDown') { event.preventDefault(); setOpenMenuId(row.id); requestAnimationFrame(() => event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()); }
+                          }}><MoreHorizontal size={18} aria-hidden="true" /></button>
+                          <div className="admin-cls-action-menu" role="menu" aria-label={`Classroom actions for ${row.name}`} onKeyDown={event => {
+                            if (event.key === 'Escape') { setOpenMenuId(null); event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('.admin-cls-more')?.focus(); }
+                            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                              event.preventDefault();
+                              const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+                              const index = items.indexOf(document.activeElement as HTMLButtonElement);
+                              items[(index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+                            }
+                          }}>
                           <button
                             type="button"
                             className="admin-btn admin-btn-secondary admin-cls-action-btn admin-cls-action-transfer"
+                            role="menuitem"
                             disabled={actionsDisabled || !active}
                             title={!active ? 'Unarchive this classroom before transferring ownership' : undefined}
-                            onClick={() => onTransfer(row)}
+                            onClick={() => { setOpenMenuId(null); onTransfer(row); }}
                             aria-label={!active
                               ? `Transfer owner for ${row.name} (unarchive classroom first)`
                               : `Transfer owner for ${row.name}`}
@@ -235,13 +274,15 @@ export function AdminClassroomTable({
                           <button
                             type="button"
                             className={`admin-btn admin-btn-secondary admin-cls-action-btn ${active ? 'admin-cls-archive' : 'admin-cls-unarchive'}`}
+                            role="menuitem"
                             disabled={actionsDisabled}
-                            onClick={() => onToggleArchive(row)}
+                            onClick={() => { setOpenMenuId(null); onToggleArchive(row); }}
                             aria-label={`${archiveAction} ${row.name}`}
                           >
                             {active ? <Archive size={13} aria-hidden="true" /> : <ArchiveRestore size={13} aria-hidden="true" />}
                             {archiveAction}
                           </button>
+                          </div>
                         </div>
                       </td>
                     </tr>

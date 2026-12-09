@@ -666,7 +666,7 @@ function BackendAdminOverview({ classId, activeMembersCount }: { classId: string
   return <div className="classroom-content-reveal space-y-4">
     <ClassroomPolicyOverview canHardDelete={(activeMembersCount ?? 0) > 0 ? false : undefined} />
     <RecentClassroomAuditTrail
-      href={`/admin/audit-logs?q=${encodeURIComponent(classId)}`}
+      href={`/admin/security-audit?q=${encodeURIComponent(classId)}`}
       loading={trail.isPending}
       onRetry={trail.isError ? () => void trail.refetch() : undefined}
       entries={(trail.data ?? []).map(entry => ({

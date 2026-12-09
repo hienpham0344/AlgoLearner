@@ -22,6 +22,7 @@ import { LessonEditor } from '../components/LessonEditor';
 import { LessonContent } from '../components/LessonContent';
 import { LessonAttachments } from '../components/LessonAttachments';
 import { LessonProgress } from '../components/LessonProgress';
+import { StudentLessonNotebook } from '../components/StudentLessonNotebook';
 import { LessonStatusAction } from '../components/LessonStatusAction';
 import { LessonConfirm, LessonErrorState, LessonPagination } from '../components/LessonState';
 import { InteractiveCourseBackground } from '@/features/dashboard/components/InteractiveCourseBackground';
@@ -29,6 +30,7 @@ import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import { LessonDetailSkeleton, LessonListRow, LessonListRowSkeleton, LessonReadingPanel, LessonValue } from '../components/LessonLoading';
 import 'katex/dist/katex.min.css';
 import '../styles/lessons.css';
+import '../styles/study-notebook.css';
 
 export function LessonWorkspacePage({ role }: { role: LessonRole }) {
   const outletModel = useClassroomPrimaryOutlet();
@@ -50,8 +52,11 @@ function LessonScope({ role, outletModel }: { role: LessonRole; outletModel: Cla
     return <LessonWorkspaceContent model={outletModel} authRole={role} lessonId={lessonId} />;
   }
 
+  const isNotebookDetail = Boolean(lessonId) && lessonId !== 'new';
   return <ClassroomShell classId={id} role={role} level={lessonId ? 'detail' : 'primary'} section="lessons"
-    className="lesson-shell" breadcrumbChild={lessonId === 'new' ? 'New lesson' : 'Lesson detail'}>
+    hideBackBar={isNotebookDetail}
+    className={isNotebookDetail ? 'lesson-shell lesson-shell--notebook' : 'lesson-shell'}
+    breadcrumbChild={lessonId === 'new' ? 'New lesson' : 'Lesson detail'}>
     {model => <LessonWorkspaceContent model={model} authRole={role} lessonId={lessonId} />}
   </ClassroomShell>;
 }
@@ -83,7 +88,7 @@ function LessonWorkspaceContent({ model, authRole, lessonId }: {
         ? <LessonDetail key="new" classId={model.classId} classroomName={classroomName} userId={model.persona.id} role={authRole} writable create />
         : <LessonErrorState error={new Error('You cannot create lessons in this classroom.')} />
       : <LessonDetail key={`${model.classId}-${lessonId}-${source.isPreview}`} classId={model.classId}
-        classroomName={classroomName} userId={model.persona.id} role={authRole} lessonId={lessonId} writable={writable} />}
+        classroomName={classroomName} classroomCode={classroom.classCode} userId={model.persona.id} role={authRole} lessonId={lessonId} writable={writable} />}
   </div>;
 }
 
@@ -387,6 +392,7 @@ type Action = keyof typeof lifecycle;
 function LessonDetail({
   classId,
   classroomName,
+  classroomCode,
   userId,
   role,
   lessonId = '',
@@ -395,6 +401,7 @@ function LessonDetail({
 }: {
   classId: string;
   classroomName: string;
+  classroomCode?: string | null;
   userId: string;
   role: LessonRole;
   lessonId?: string;
@@ -692,6 +699,67 @@ function LessonDetail({
       )}
     </div>
   );
+
+  if (!create && !editing && lesson) {
+    return (
+      <>
+        <StudentLessonNotebook
+          lesson={lesson}
+          classroomName={classroomName}
+          classroomCode={classroomCode}
+          classId={classId}
+          authRole={authRole}
+          base={base}
+          preview={preview}
+          writable={writable}
+          displayPercent={displayPercent}
+          totalMinutes={totalMinutes}
+          remainingMinutes={remainingMinutes}
+          isCompleted={isCompleted}
+          outline={outline}
+          activeSectionId={activeSectionId}
+          onSelectSection={setActiveSectionId}
+          orderedLessons={orderedLessons}
+          currentIdx={currentIdx}
+          prevLesson={prevLesson}
+          nextLesson={nextLesson}
+          readingRef={readingRef}
+          policy={policy.data || null}
+          completing={mutation.isPending}
+          refreshingCompletion={detail.isFetching}
+          mutationError={mutation.isError ? lessonError(mutation.error) : null}
+          notice={notice}
+          onComplete={complete}
+          onRefreshCompletion={async () => { await detail.refetch(); }}
+          onAttachmentsChanged={refresh}
+          viewRole={viewRole}
+          editable={editable}
+          userId={userId}
+          mutationPending={mutation.isPending}
+          serviceDependencyError={viewRole === 'TEACHER' && (policy.isError || options.isError)}
+          onRetryServices={() => {
+            void policy.refetch();
+            if (policy.data?.activityLinkingAvailable) void options.refetch();
+          }}
+          onPreviewAsStudent={() => setPreview(true)}
+          onEditLesson={() => {
+            mutation.reset();
+            setNotice('');
+            setEditing(true);
+          }}
+          onLifecycleAction={nextAction => setAction(nextAction)}
+        />
+        {action && (
+          <LessonConfirm
+            {...lifecycle[action]}
+            pending={mutation.isPending}
+            onConfirm={() => void transition()}
+            onCancel={() => setAction(null)}
+          />
+        )}
+      </>
+    );
+  }
 
   return <>
     {compactBar}

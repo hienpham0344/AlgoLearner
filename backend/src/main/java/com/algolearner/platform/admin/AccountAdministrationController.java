@@ -84,5 +84,11 @@ public class AccountAdministrationController {
                 .path(request.getRequestURI()).errors(List.of(field)).build();
     }
 
+    @PostMapping("/{id}/deactivate")
+    @Operation(summary = "Deactivate a Student or Teacher account")
+    public ApiResponse<AccountView> deactivate(Authentication auth, @PathVariable UUID id) {
+        return ApiResponse.success(service.deactivateByAdmin(actor(auth), id));
+    }
+
     private UUID actor(Authentication auth) { return UUID.fromString(auth.getName()); }
 }

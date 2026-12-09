@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -144,33 +144,6 @@ function getPublicationLabel(status: PublicationStatus): string {
   }
 }
 
-function getEditorialStatusDisplay(
-  reviewStatus: BackendCourseReviewStatus | BackendProblemReviewStatus,
-  publicationStatus: PublicationStatus,
-): { tone: PillTone; primary: string; secondary: string | null } {
-  if (publicationStatus === 'ARCHIVED') {
-    return reviewStatus === 'PENDING_REVIEW'
-      ? { tone: 'amber', primary: 'Pending Review', secondary: 'Archived' }
-      : { tone: 'ink', primary: 'Archived', secondary: null };
-  }
-  if (reviewStatus === 'APPROVED' && publicationStatus === 'PUBLISHED') {
-    return { tone: 'sage', primary: 'Published', secondary: null };
-  }
-  if (reviewStatus === 'APPROVED' && publicationStatus === 'UNPUBLISHED') {
-    return { tone: 'neutral', primary: 'Unpublished', secondary: 'Approved' };
-  }
-  if (reviewStatus === 'APPROVED') {
-    return { tone: 'neutral', primary: 'Approved', secondary: getPublicationLabel(publicationStatus) };
-  }
-  return {
-    tone: getReviewTone(reviewStatus),
-    primary: getReviewLabel(reviewStatus),
-    secondary: reviewStatus === 'DRAFT' && publicationStatus === 'DRAFT'
-      ? null
-      : publicationStatus === 'PUBLISHED' ? 'Live' : getPublicationLabel(publicationStatus),
-  };
-}
-
 function getContentPriority({ reviewStatus, publicationStatus }: ContentStatus): number {
   if (reviewStatus === 'PENDING_REVIEW') return 0;
   if (reviewStatus === 'REJECTED' || publicationStatus === 'PUBLISHED' || publicationStatus === 'ARCHIVED') {
@@ -241,6 +214,7 @@ function toReviewStatusFallback(status: BackendCourseReviewStatus | BackendProbl
 function mapCourseSummaryToLiveRow(
   summary: BackendCourseSummary,
   pendingContribution?: BackendCourseContributionSummary,
+  revisionLessonCount?: number,
 ): LiveCourseRow {
   const reviewStatus: BackendCourseReviewStatus = pendingContribution
     ? pendingContribution.status
@@ -248,13 +222,15 @@ function mapCourseSummaryToLiveRow(
       ? 'APPROVED'
       : 'DRAFT';
   const mappedPolicy = mapUnpublishPolicyFromBackend(summary.unpublishPolicy);
+  const resolvedLessonCount =
+    revisionLessonCount ?? pendingContribution?.lessonCount ?? summary.lessonCount;
 
   return {
     id: summary.id,
     title: summary.title,
     authorLabel: summary.authorName || 'Unknown author',
     revisionNumber: pendingContribution?.revisionNo ?? null,
-    lessonCount: summary.lessonCount,
+    lessonCount: resolvedLessonCount,
     reviewStatus,
     publicationStatus: summary.status,
     updatedAt: summary.updatedAt,
@@ -264,7 +240,7 @@ function mapCourseSummaryToLiveRow(
       slug: summary.id,
       authorUsername: summary.authorName || 'author',
       revisionNumber: pendingContribution?.revisionNo ?? 1,
-      lessonCount: summary.lessonCount,
+      lessonCount: resolvedLessonCount,
       linkedProblemCount: 0,
       enrolledCount: 0,
       summary: summary.description ?? '',
@@ -278,13 +254,17 @@ function mapCourseSummaryToLiveRow(
   };
 }
 
-function mapCourseReviewToLiveRow(contribution: BackendCourseContributionSummary): LiveCourseRow {
+function mapCourseReviewToLiveRow(
+  contribution: BackendCourseContributionSummary,
+  revisionLessonCount?: number,
+): LiveCourseRow {
+  const resolvedLessonCount = revisionLessonCount ?? contribution.lessonCount ?? null;
   return {
     id: contribution.courseId,
     title: contribution.title,
     authorLabel: contribution.authorName || 'Unknown author',
     revisionNumber: contribution.revisionNo,
-    lessonCount: null,
+    lessonCount: resolvedLessonCount,
     reviewStatus: contribution.status,
     publicationStatus: contribution.publicationStatus,
     updatedAt: contribution.updatedAt,
@@ -294,7 +274,7 @@ function mapCourseReviewToLiveRow(contribution: BackendCourseContributionSummary
       slug: contribution.courseId,
       authorUsername: contribution.authorName || 'author',
       revisionNumber: contribution.revisionNo,
-      lessonCount: 0,
+      lessonCount: resolvedLessonCount ?? 0,
       linkedProblemCount: 0,
       enrolledCount: 0,
       summary: '',
@@ -384,20 +364,42 @@ const ledgerListStyle = {
   padding: 0,
 };
 
-function ModerationQueueHeader({
-  itemLabel,
-  timeLabel = 'Updated',
+function TicketDate({ value, meaning }: { value: string; meaning: 'Updated' | 'Reported' }) {
+  const parsed = new Date(value);
+  const valid = !Number.isNaN(parsed.getTime());
+  const parts = valid
+    ? new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: 'short', year: 'numeric' }).formatToParts(parsed)
+    : [];
+  const day = parts.find((part) => part.type === 'day')?.value ?? '—';
+  const month = parts.find((part) => part.type === 'month')?.value ?? '';
+  const year = parts.find((part) => part.type === 'year')?.value ?? '';
+  return (
+    <time className="admin-ticket-date" dateTime={value} title={`${meaning}: ${formatUtcToVn(value)} (UTC+7)`}>
+      <span className="admin-ticket-day">{day}</span>
+      <span className="admin-ticket-month">{month}</span>
+      <span className="admin-ticket-year">{year}</span>
+    </time>
+  );
+}
+
+function ModerationTicket({
+  date, dateMeaning, attention, action, label, statusText, onClick, children,
 }: {
-  itemLabel: string;
-  timeLabel?: string;
+  date: string;
+  dateMeaning: 'Updated' | 'Reported';
+  attention: boolean;
+  action: 'Review' | 'Inspect';
+  label: string;
+  statusText: string;
+  onClick: () => void;
+  children: ReactNode;
 }) {
   return (
-    <div className="admin-mod-head-bar" aria-hidden="true">
-      <span>{itemLabel}</span>
-      <span>Status</span>
-      <span className="admin-mod-head-time" title="UTC+7 (Asia/Ho_Chi_Minh)">{timeLabel}</span>
-      <span />
-    </div>
+    <button type="button" className="admin-ticket" data-attention={attention ? 'true' : undefined} onClick={onClick} aria-label={`${label}. ${statusText}. ${dateMeaning} ${formatUtcToVn(date)} UTC+7`}>
+      <TicketDate value={date} meaning={dateMeaning} />
+      <div className="admin-ticket-content">{children}</div>
+      <span className={`admin-ticket-action admin-ticket-action--${action.toLowerCase()}`} aria-hidden="true">{action}</span>
+    </button>
   );
 }
 
@@ -405,79 +407,38 @@ function ModerationStatusCell({
   reviewStatus,
   publicationStatus,
 }: ContentStatus) {
-  const { tone, primary, secondary } = getEditorialStatusDisplay(reviewStatus, publicationStatus);
   return (
-    <div className="admin-mod-status">
+    <span className="admin-mod-status">
       <span className="admin-mod-status-primary">
-        <span className={`admin-mod-dot admin-mod-dot--${tone}`} aria-hidden="true" />
-        <span>{primary}</span>
+        <span className={`admin-mod-dot admin-mod-dot--${getReviewTone(reviewStatus)}`} aria-hidden="true" />
+        <span>{getReviewLabel(reviewStatus)}</span>
       </span>
-      {secondary && <span className="admin-mod-status-sub">{secondary}</span>}
-    </div>
+      <span className="admin-mod-status-separator" aria-hidden="true">·</span>
+      <span className="admin-mod-status-publication">{getPublicationLabel(publicationStatus)}</span>
+    </span>
   );
 }
 
 function ReportStatusCell({ status }: { status: ProblemReportStatus }) {
   const tone = getReportTone(status);
   return (
-    <div className="admin-mod-status">
+    <span className="admin-mod-status">
       <span className="admin-mod-status-primary">
         <span className={`admin-mod-dot admin-mod-dot--${tone}`} aria-hidden="true" />
         <span>{getReportLabel(status)}</span>
       </span>
-    </div>
-  );
-}
-
-function ModerationRowAction() {
-  return (
-    <span className="admin-mod-action" aria-hidden="true">
-      <span className="admin-mod-review-label">Review</span>
-      <span className="admin-mod-inspect-label">Inspect</span>
-      <ChevronRight size={15} className="admin-mod-chevron" />
     </span>
   );
 }
 
 function ModerationListSkeleton({ label }: { label: string }) {
   return (
-    <div role="status" aria-label={label} style={{ display: 'grid', gap: 10, padding: '8px 0' }}>
+    <div role="status" aria-label={label} className="admin-ticket-skeleton-list">
       {[0, 1, 2, 3].map((row) => (
-        <div
-          key={row}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-            padding: '14px 16px',
-            borderRadius: 9,
-            border: '1px solid var(--dash-line)',
-            background: 'var(--admin-paper)',
-          }}
-        >
-          <div style={{ display: 'grid', gap: 8, flex: 1 }}>
-            <div
-              style={{
-                height: 14,
-                width: `${52 + (row % 3) * 14}%`,
-                borderRadius: 4,
-                background: 'var(--dash-line)',
-              }}
-            />
-            <div
-              style={{
-                height: 11,
-                width: `${34 + (row % 2) * 16}%`,
-                borderRadius: 4,
-                background: 'var(--dash-hover)',
-              }}
-            />
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <div style={{ height: 22, width: 78, borderRadius: 999, background: 'var(--dash-line)' }} />
-            <div style={{ height: 22, width: 64, borderRadius: 999, background: 'var(--dash-hover)' }} />
-          </div>
+        <div key={row} className="admin-ticket-skeleton">
+          <span className="admin-ticket-skeleton-stub" />
+          <span className="admin-ticket-skeleton-lines"><i /><i /><i /></span>
+          <span className="admin-ticket-skeleton-action" />
         </div>
       ))}
     </div>
@@ -748,16 +709,66 @@ export function AdminContentModerationPage() {
     return map;
   }, [livePendingCourseReviewsQuery.data]);
 
+  const visibleRevisionIds = useMemo(() => {
+    if (isDemoMode || activeTab !== 'courses') return [];
+    const ids = new Set<string>();
+    if (courseReviewFilter === 'ALL') {
+      for (const item of liveCoursesListQuery.data?.items ?? []) {
+        const pending = pendingCourseReviewByCourseId.get(item.id);
+        if (pending?.revisionId) ids.add(pending.revisionId);
+      }
+    } else {
+      for (const item of liveCourseReviewsTabQuery.data?.items ?? []) {
+        if (item.revisionId) ids.add(item.revisionId);
+      }
+    }
+    return Array.from(ids);
+  }, [
+    isDemoMode,
+    activeTab,
+    courseReviewFilter,
+    liveCoursesListQuery.data,
+    liveCourseReviewsTabQuery.data,
+    pendingCourseReviewByCourseId,
+  ]);
+
+  const liveCourseRevisionQueries = useQueries({
+    queries: visibleRevisionIds.map((revisionId) => ({
+      queryKey: adminModerationKeys.courseRevision(revisionId),
+      queryFn: () => adminModerationApi.getCourseRevision(revisionId),
+      staleTime: 30_000,
+    })),
+  });
+
+  const revisionLessonCountById = useMemo(() => {
+    const map = new Map<string, number>();
+    visibleRevisionIds.forEach((revisionId, index) => {
+      const lessons = liveCourseRevisionQueries[index]?.data?.content?.lessons;
+      if (Array.isArray(lessons)) {
+        map.set(revisionId, lessons.length);
+      }
+    });
+    return map;
+  }, [visibleRevisionIds, liveCourseRevisionQueries]);
+
   const liveCourseRows = useMemo<LiveCourseRow[]>(() => {
     if (isDemoMode) return [];
     if (courseReviewFilter === 'ALL') {
       return (liveCoursesListQuery.data?.items ?? [])
-        .map((item) => mapCourseSummaryToLiveRow(item, pendingCourseReviewByCourseId.get(item.id)))
+        .map((item) => {
+          const pending = pendingCourseReviewByCourseId.get(item.id);
+          const revCount = pending?.revisionId
+            ? revisionLessonCountById.get(pending.revisionId)
+            : undefined;
+          return mapCourseSummaryToLiveRow(item, pending, revCount);
+        })
         .sort(compareContentRows);
     }
     const needle = courseQuery.trim().toLowerCase();
     return (liveCourseReviewsTabQuery.data?.items ?? [])
-      .map(mapCourseReviewToLiveRow)
+      .map((item) =>
+        mapCourseReviewToLiveRow(item, revisionLessonCountById.get(item.revisionId)),
+      )
       .filter((row) => {
         if (coursePubFilter !== 'ALL' && row.publicationStatus !== coursePubFilter) return false;
         if (!needle) return true;
@@ -776,6 +787,7 @@ export function AdminContentModerationPage() {
     liveCoursesListQuery.data,
     liveCourseReviewsTabQuery.data,
     pendingCourseReviewByCourseId,
+    revisionLessonCountById,
   ]);
 
   const liveProblemRows = useMemo<LiveProblemRow[]>(() => {
@@ -966,7 +978,6 @@ export function AdminContentModerationPage() {
       {isDemoMode && <AdminPrototypeBanner onReset={handleResetDemo} />}
 
       <AdminPageHeader
-        eyebrow="PUBLIC CONTENT / MODERATION"
         title="Content & Reviews"
         subtitle="Review course revisions, problem proposals, and reported problems."
         actions={(
@@ -1009,7 +1020,7 @@ export function AdminContentModerationPage() {
 
       <section aria-label="Content moderation queues" className="admin-content-reviews-workspace">
         <div className="admin-content-reviews-nav">
-          <div className="classroom-tabs admin-content-reviews-tabs" role="tablist" aria-label="Moderation categories">
+          <div className="classroom-tabs admin-content-reviews-tabs" role="tablist" aria-label="Moderation categories" data-active-tab={activeTab}>
             <button
               type="button"
               role="tab"
@@ -1155,17 +1166,15 @@ export function AdminContentModerationPage() {
                 </div>
               ) : (
                 <div className="admin-mod-queue">
-                  <ModerationQueueHeader itemLabel="Course" />
+
                   <ul style={ledgerListStyle}>
                     {filteredDemoCourses.map((course) => (
                       <li key={course.id}>
-                        <button
-                          type="button"
-                          className="admin-mod-row"
-                          data-priority={getContentPriority(course)}
-                          onClick={() => setSelectedCourseId(course.id)}
-                          aria-label={`Review course ${course.title}, Revision ${course.revisionNumber}`}
-                        >
+                        <ModerationTicket date={course.updatedAt} dateMeaning="Updated" attention={getContentPriority(course) === 0}
+                          action={course.reviewStatus === 'PENDING_REVIEW' ? 'Review' : 'Inspect'}
+                          label={`${course.reviewStatus === 'PENDING_REVIEW' ? 'Review' : 'Inspect'} course ${course.title}, Revision ${course.revisionNumber}`}
+                          statusText={`${getReviewLabel(course.reviewStatus)}, ${getPublicationLabel(course.publicationStatus)}`}
+                          onClick={() => setSelectedCourseId(course.id)}>
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
                               <strong className="admin-mod-title">{course.title}</strong>
@@ -1183,17 +1192,7 @@ export function AdminContentModerationPage() {
                             reviewStatus={course.reviewStatus}
                             publicationStatus={course.publicationStatus}
                           />
-
-                          <time
-                            className="admin-mod-time"
-                            dateTime={course.updatedAt}
-                            title={course.updatedAt}
-                          >
-                            {formatUtcToVn(course.updatedAt)}
-                          </time>
-
-                          <ModerationRowAction />
-                        </button>
+                        </ModerationTicket>
                       </li>
                     ))}
                   </ul>
@@ -1215,20 +1214,15 @@ export function AdminContentModerationPage() {
             ) : (
               <>
                 <div className="admin-mod-queue">
-                  <ModerationQueueHeader itemLabel="Course" />
+
                   <ul style={ledgerListStyle}>
                     {liveCourseRows.map((row) => (
                       <li key={`${row.id}-${row.revisionNumber ?? 'course'}`}>
-                        <button
-                          type="button"
-                          className="admin-mod-row"
-                          data-priority={getContentPriority(row)}
-                          onClick={() => {
-                            setSelectedCourseId(row.id);
-                            setSelectedLiveCourseSnapshot(row.drawerCourse);
-                          }}
-                          aria-label={`Review course ${row.title}`}
-                        >
+                        <ModerationTicket date={row.updatedAt} dateMeaning="Updated" attention={getContentPriority(row) === 0}
+                          action={row.reviewStatus === 'PENDING_REVIEW' ? 'Review' : 'Inspect'}
+                          label={`${row.reviewStatus === 'PENDING_REVIEW' ? 'Review' : 'Inspect'} course ${row.title}`}
+                          statusText={`${getReviewLabel(row.reviewStatus)}, ${getPublicationLabel(row.publicationStatus)}`}
+                          onClick={() => { setSelectedCourseId(row.id); setSelectedLiveCourseSnapshot(row.drawerCourse); }}>
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
                               <strong className="admin-mod-title">{row.title}</strong>
@@ -1248,17 +1242,7 @@ export function AdminContentModerationPage() {
                             reviewStatus={row.reviewStatus}
                             publicationStatus={row.publicationStatus}
                           />
-
-                          <time
-                            className="admin-mod-time"
-                            dateTime={row.updatedAt}
-                            title={row.updatedAt}
-                          >
-                            {formatUtcToVn(row.updatedAt)}
-                          </time>
-
-                          <ModerationRowAction />
-                        </button>
+                        </ModerationTicket>
                       </li>
                     ))}
                   </ul>
@@ -1362,17 +1346,15 @@ export function AdminContentModerationPage() {
                 </div>
               ) : (
                 <div className="admin-mod-queue">
-                  <ModerationQueueHeader itemLabel="Problem" />
+
                   <ul style={ledgerListStyle}>
                     {filteredDemoProblems.map((problem) => (
                       <li key={problem.id}>
-                        <button
-                          type="button"
-                          className="admin-mod-row"
-                          data-priority={getContentPriority(problem)}
-                          onClick={() => setSelectedProblemId(problem.id)}
-                          aria-label={`Review problem ${problem.title}, difficulty ${problem.difficulty}`}
-                        >
+                        <ModerationTicket date={problem.updatedAt} dateMeaning="Updated" attention={getContentPriority(problem) === 0}
+                          action={problem.reviewStatus === 'PENDING_REVIEW' ? 'Review' : 'Inspect'}
+                          label={`${problem.reviewStatus === 'PENDING_REVIEW' ? 'Review' : 'Inspect'} problem ${problem.title}, difficulty ${problem.difficulty}`}
+                          statusText={`${getReviewLabel(problem.reviewStatus)}, ${getPublicationLabel(problem.publicationStatus)}`}
+                          onClick={() => setSelectedProblemId(problem.id)}>
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
                               <strong className="admin-mod-title">{problem.title}</strong>
@@ -1390,17 +1372,7 @@ export function AdminContentModerationPage() {
                             reviewStatus={problem.reviewStatus}
                             publicationStatus={problem.publicationStatus}
                           />
-
-                          <time
-                            className="admin-mod-time"
-                            dateTime={problem.updatedAt}
-                            title={problem.updatedAt}
-                          >
-                            {formatUtcToVn(problem.updatedAt)}
-                          </time>
-
-                          <ModerationRowAction />
-                        </button>
+                        </ModerationTicket>
                       </li>
                     ))}
                   </ul>
@@ -1422,23 +1394,15 @@ export function AdminContentModerationPage() {
             ) : (
               <>
                 <div className="admin-mod-queue">
-                  <ModerationQueueHeader itemLabel="Problem" />
+
                   <ul style={ledgerListStyle}>
                     {liveProblemRows.map((row) => (
                       <li key={row.id}>
-                        <button
-                          type="button"
-                          className="admin-mod-row"
-                          data-priority={getContentPriority(row)}
-                          onClick={() => {
-                            setSelectedProblemId(row.id);
-                            setSelectedLiveProblemSnapshot({
-                              item: row.drawerProblem,
-                              reviewStatus: row.reviewStatus,
-                            });
-                          }}
-                          aria-label={`Review problem ${row.title}, difficulty ${row.difficulty}`}
-                        >
+                        <ModerationTicket date={row.updatedAt} dateMeaning="Updated" attention={getContentPriority(row) === 0}
+                          action={row.reviewStatus === 'PENDING_REVIEW' ? 'Review' : 'Inspect'}
+                          label={`${row.reviewStatus === 'PENDING_REVIEW' ? 'Review' : 'Inspect'} problem ${row.title}, difficulty ${row.difficulty}`}
+                          statusText={`${getReviewLabel(row.reviewStatus)}, ${getPublicationLabel(row.publicationStatus)}`}
+                          onClick={() => { setSelectedProblemId(row.id); setSelectedLiveProblemSnapshot({ item: row.drawerProblem, reviewStatus: row.reviewStatus }); }}>
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
                               <strong className="admin-mod-title">{row.title}</strong>
@@ -1456,17 +1420,7 @@ export function AdminContentModerationPage() {
                             reviewStatus={row.reviewStatus}
                             publicationStatus={row.publicationStatus}
                           />
-
-                          <time
-                            className="admin-mod-time"
-                            dateTime={row.updatedAt}
-                            title={row.updatedAt}
-                          >
-                            {formatUtcToVn(row.updatedAt)}
-                          </time>
-
-                          <ModerationRowAction />
-                        </button>
+                        </ModerationTicket>
                       </li>
                     ))}
                   </ul>
@@ -1549,17 +1503,15 @@ export function AdminContentModerationPage() {
                 </div>
               ) : (
                 <div className="admin-mod-queue">
-                  <ModerationQueueHeader itemLabel="Report" timeLabel="Reported" />
+
                   <ul style={ledgerListStyle}>
                     {filteredDemoReports.map((report) => (
                       <li key={report.id}>
-                        <button
-                          type="button"
-                          className="admin-mod-row admin-mod-row--report"
-                          data-priority={getReportPriority(report.status)}
-                          onClick={() => setSelectedReportId(report.id)}
-                          aria-label={`Inspect report ${report.code} for ${report.problemTitle}`}
-                        >
+                        <ModerationTicket date={report.createdAt} dateMeaning="Reported" attention={getReportPriority(report.status) <= 1}
+                          action="Inspect"
+                          label={`Inspect report ${report.code} for ${report.problemTitle}`}
+                          statusText={getReportLabel(report.status)}
+                          onClick={() => setSelectedReportId(report.id)}>
                           <div className="admin-mod-main">
                             <div className="admin-mod-title-line">
                               <span className="role-ledger-tag" data-emphasis="true">
@@ -1582,17 +1534,7 @@ export function AdminContentModerationPage() {
                           </div>
 
                           <ReportStatusCell status={report.status} />
-
-                          <time
-                            className="admin-mod-time"
-                            dateTime={report.createdAt}
-                            title={report.createdAt}
-                          >
-                            {formatUtcToVn(report.createdAt)}
-                          </time>
-
-                          <ModerationRowAction />
-                        </button>
+                        </ModerationTicket>
                       </li>
                     ))}
                   </ul>
@@ -1614,22 +1556,17 @@ export function AdminContentModerationPage() {
             ) : (
               <>
                 <div className="admin-mod-queue">
-                  <ModerationQueueHeader itemLabel="Report" timeLabel="Reported" />
+
                   <ul style={ledgerListStyle}>
                     {liveFilteredReportRows.map((row) => {
                       const report = row.drawerReport;
                       return (
                         <li key={report.id}>
-                          <button
-                            type="button"
-                            className="admin-mod-row admin-mod-row--report"
-                            data-priority={getReportPriority(report.status)}
-                            onClick={() => {
-                              setSelectedReportId(report.id);
-                              setSelectedLiveReportSnapshot(row);
-                            }}
-                            aria-label={`Inspect report ${row.code} for ${report.problemTitle}`}
-                          >
+                          <ModerationTicket date={report.createdAt} dateMeaning="Reported" attention={getReportPriority(report.status) <= 1}
+                          action="Inspect"
+                          label={`Inspect report ${row.code} for ${report.problemTitle}`}
+                          statusText={getReportLabel(report.status)}
+                          onClick={() => { setSelectedReportId(report.id); setSelectedLiveReportSnapshot(row); }}>
                             <div className="admin-mod-main">
                               <div className="admin-mod-title-line">
                                 <span className="role-ledger-tag" data-emphasis="true">
@@ -1652,17 +1589,7 @@ export function AdminContentModerationPage() {
                             </div>
 
                             <ReportStatusCell status={report.status} />
-
-                            <time
-                              className="admin-mod-time"
-                              dateTime={report.createdAt}
-                              title={report.createdAt}
-                            >
-                              {formatUtcToVn(report.createdAt)}
-                            </time>
-
-                            <ModerationRowAction />
-                          </button>
+                          </ModerationTicket>
                         </li>
                       );
                     })}

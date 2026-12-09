@@ -39,6 +39,9 @@ public class ClassroomPracticeEntity extends BaseAuditableEntity {
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) private PracticeStatus status;
     @Column(name = "testcase_version", nullable = false) private int testcaseVersion = 1;
 
+    @Convert(converter = com.algolearner.platform.judge.JudgeFunctionSpecConverter.class)
+    @Column(name="function_spec",columnDefinition="TEXT") private com.algolearner.platform.judge.JudgeFunctionSpec functionSpec;
+
     @Override public boolean equals(Object o) { return o instanceof ClassroomPracticeEntity other && id != null && id.equals(other.id); }
     @Override public int hashCode() { return getClass().hashCode(); }
 }

@@ -4,11 +4,12 @@ import { ArrowRight, Bell, Check, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import { LoadingValue } from '@/components/ui/LoadingScreen';
-import { dashboardDemoData } from '@/features/dashboard/dashboardDemoData';
 import {
+  useDemoNotifications,
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useNotifications,
+  useNotificationUnreadCount,
 } from '../hooks/useNotifications';
 import { notificationHref } from '../notificationLinks';
 import './notification-dropdown.css';
@@ -35,37 +36,37 @@ export function NotificationDropdown({ unreadCount = 0 }: { unreadCount?: number
   const [rendered, setRendered] = useState(false);
   const [openCycle, setOpenCycle] = useState(0);
   const [placement, setPlacement] = useState<DropdownStyle>({});
-  const [demoReadIds, setDemoReadIds] = useState<Set<string>>(() => new Set());
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<number | null>(null);
-  // Warms the shared notification feed cache for both students and teachers before the bell opens.
   const query = useNotifications();
+  const unread = useNotificationUnreadCount();
+  const { demoItems, markDemoRead } = useDemoNotifications();
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
   const role = user?.role ?? 'STUDENT';
-  const canReceiveNotifications = role === 'STUDENT' || role === 'TEACHER';
+  const canReceiveNotifications = Boolean(user);
   const items = isDemo && canReceiveNotifications
-    ? dashboardDemoData.notifications.map(item => ({ ...item, read: item.read || demoReadIds.has(item.id) }))
+    ? demoItems
     : canReceiveNotifications
       ? (query.data?.items ?? []).map(item => ({
           id: item.id, title: item.title, createdAt: item.createdAt,
-          read: item.readAt !== null, href: notificationHref(item.actionUrl, role),
+          read: item.readAt !== null, href: item.actionUrl,
         }))
       : [];
   const loading = !isDemo && canReceiveNotifications && query.isPending;
   const failed = !isDemo && canReceiveNotifications && query.isError && !query.data;
-  const hasFeed = isDemo || Boolean(query.data);
-  const count = hasFeed ? items.filter(item => !item.read).length : unreadCount;
-  const partialFeed = !isDemo && canReceiveNotifications && (query.data?.pagination.totalPages ?? 0) > 1;
+  const visibleUnread = items.filter(item => !item.read).length;
+  const count = isDemo ? visibleUnread : unread.data?.unreadCount ?? (query.data ? visibleUnread : unreadCount);
+  const partialFeed = !isDemo && !unread.data && canReceiveNotifications && (query.data?.pagination.totalPages ?? 0) > 1;
   const canMarkRead = canReceiveNotifications;
 
   function read(id: string) {
     if (!canMarkRead || markAllRead.isPending) return;
     markAllRead.reset();
-    if (isDemo) setDemoReadIds(previous => new Set([...previous, id]));
+    if (isDemo) markDemoRead([id]);
     else markRead.mutate(id);
   }
 
@@ -73,7 +74,7 @@ export function NotificationDropdown({ unreadCount = 0 }: { unreadCount?: number
     if (!canMarkRead || count === 0 || markAllRead.isPending) return;
     markRead.reset();
     if (isDemo) {
-      setDemoReadIds(previous => new Set([...previous, ...items.map(item => item.id)]));
+      markDemoRead(items.map(item => item.id));
     } else {
       markAllRead.mutate();
     }
@@ -178,6 +179,7 @@ export function NotificationDropdown({ unreadCount = 0 }: { unreadCount?: number
           {canMarkRead && (
             <button
               type="button"
+              aria-label="Mark all as read"
               className="whitespace-nowrap rounded px-2 py-1 text-[11px] font-semibold text-[#3e4933] transition-colors hover:bg-[#eaede4] disabled:cursor-not-allowed disabled:opacity-45"
               disabled={count === 0 || markAllRead.isPending}
               onClick={readAll}
@@ -199,7 +201,7 @@ export function NotificationDropdown({ unreadCount = 0 }: { unreadCount?: number
         {loading ? <ul className="notification-menu-list" role="status">
           <li className="sr-only">Loading notifications…</li>
           {[0, 1, 2].map(index => <li className="notification-menu-item" key={index} aria-hidden="true" style={{ '--idx': index } as DropdownStyle}><div className="notification-menu-link"><span className="notification-menu-dot" /><div className="notification-menu-copy"><strong><LoadingValue width="85%" /></strong><span className="notification-menu-date"><LoadingValue width="6ch" /></span></div></div><span /></li>)}
-        </ul> : failed ? <div className="notification-dropdown-message" role="alert"><p>Could not load notifications.</p><button type="button" onClick={() => void query.refetch()}>Try again</button></div>
+        </ul> : failed ? <div className="notification-dropdown-message" role="alert"><p>Could not load notifications.</p><button type="button" aria-label="Retry loading notifications" onClick={() => void query.refetch()}>Try again</button></div>
           : items.length ? <ul className="notification-menu-list">
             {items.slice(0, 5).map((item, index) => <li key={item.id} className="notification-menu-item" data-notification-id={item.id} data-unread={!item.read} style={{ '--idx': index } as DropdownStyle}>
               <Link className="notification-menu-link" to={notificationHref(item.href, role)} onClick={() => { if (!item.read) read(item.id); setOpen(false); }}>

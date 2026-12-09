@@ -60,6 +60,10 @@ import java.util.stream.IntStream;
 @Profile("!mock | (mock & integration)")
 @Transactional(readOnly = true)
 public class PracticeService {
+    private com.algolearner.platform.admin.CodeLanguagePolicyService languagePolicy;
+    @org.springframework.beans.factory.annotation.Autowired
+    void languagePolicy(com.algolearner.platform.admin.CodeLanguagePolicyService policy) { this.languagePolicy = policy; }
+
     private static final Logger log = LoggerFactory.getLogger(PracticeService.class);
     static final int MAX_CUSTOM_INPUT_BYTES = 64 * 1024;
 
@@ -70,11 +74,15 @@ public class PracticeService {
     private final PracticeTestcaseRepository testcases;
     private final PracticeSubmissionRepository submissions;
     private final PracticeCompletionRepository completions;
+    private final PracticeEvaluationRepository evaluations;
     private final PracticeJudgePort judge;
     private final LessonStatusPort lessons;
     private final RunRateLimiter runLimiter;
     private final Clock clock;
     private final ObjectProvider<AuditService> audit;
+    private org.springframework.context.ApplicationEventPublisher events;
+    @org.springframework.beans.factory.annotation.Autowired
+    void eventPublisher(org.springframework.context.ApplicationEventPublisher publisher) { this.events = publisher; }
     private final TransactionTemplate readTx;
     private final TransactionTemplate writeTx;
 
@@ -83,11 +91,11 @@ public class PracticeService {
                            PracticeTestcaseRepository testcases, PracticeSubmissionRepository submissions,
                            PracticeCompletionRepository completions, PracticeJudgePort judge,
                            LessonStatusPort lessons, RunRateLimiter runLimiter, Clock clock,
-                           PlatformTransactionManager transactionManager, ObjectProvider<AuditService> audit) {
+                           PlatformTransactionManager transactionManager, ObjectProvider<AuditService> audit, PracticeEvaluationRepository evaluations) {
         this.classrooms = classrooms; this.memberships = memberships; this.accounts = accounts;
         this.practices = practices; this.testcases = testcases; this.submissions = submissions;
         this.completions = completions; this.judge = judge; this.lessons = lessons;
-        this.runLimiter = runLimiter; this.clock = clock; this.audit = audit;
+        this.runLimiter = runLimiter; this.clock = clock; this.audit = audit; this.evaluations = evaluations;
         this.readTx = new TransactionTemplate(transactionManager);
         this.readTx.setReadOnly(true);
         this.writeTx = new TransactionTemplate(transactionManager);
@@ -110,6 +118,7 @@ public class PracticeService {
         practice.setTitle(input.title().strip());
         practice.setDescription(clean(input.description()));
         practice.setProblemType(input.problemType() == null ? PracticeProblemType.STANDARD_IO : input.problemType());
+        practice.setFunctionSpec(practice.getProblemType() == PracticeProblemType.FUNCTION_METHOD ? (input.functionSpec()==null?com.algolearner.platform.judge.JudgeFunctionSpec.DEFAULT:input.functionSpec()) : null);
         practice.setAllowedLanguages(languages);
         practice.setStarterCode(starterCode(input.starterCode(), languages));
         practice.setTimeLimitMs(input.timeLimitMs() == null ? 2000 : input.timeLimitMs());
@@ -148,6 +157,10 @@ public class PracticeService {
         }
         if (input.description() != null) practice.setDescription(clean(input.description()));
         if (input.problemType() != null) practice.setProblemType(input.problemType());
+        if(practice.getProblemType()==PracticeProblemType.FUNCTION_METHOD) {
+            if(input.functionSpec()!=null)practice.setFunctionSpec(input.functionSpec());
+            if(practice.getFunctionSpec()==null)practice.setFunctionSpec(com.algolearner.platform.judge.JudgeFunctionSpec.DEFAULT);
+        } else practice.setFunctionSpec(null);
         boolean clearLesson = Boolean.TRUE.equals(input.clearLessonId());
         if (clearLesson && input.lessonId() != null) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "lessonId and clearLessonId cannot be combined");
@@ -236,6 +249,7 @@ public class PracticeService {
         var original = currentTestcase(practice, testcaseId);
         var copies = openEditableVersion(actorId, practice, rejudge);
         var target = copies == null ? original : copies.get(original.getId());
+        validateFunctionCase(practice.getFunctionSpec(), input.input(), input.expectedOutput());
         target.setInput(input.input());
         target.setExpectedOutput(input.expectedOutput());
         target.setSample(input.sample());
@@ -322,7 +336,8 @@ public class PracticeService {
 
     /** What REJUDGE needs from the database, captured in a short read-only transaction before calling the judge. */
     private record RejudgePlan(UUID studentId, PracticeLanguage language, String sourceCode, int version,
-                               PracticeProblemType problemType, int timeLimitMs, int memoryLimitMb, List<JudgeCase> cases) { }
+                               PracticeProblemType problemType, int timeLimitMs, int memoryLimitMb, List<JudgeCase> cases,
+                               UUID token, int previousSequence, com.algolearner.platform.judge.JudgeFunctionSpec functionSpec, UUID requestedBy, String requestedAt) { }
 
     /**
      * Rejudge one submission against the practice's current testcase version (active owning Teacher only).
@@ -330,24 +345,55 @@ public class PracticeService {
      */
     @Transactional(propagation = Propagation.SUPPORTS)
     public SubmissionView rejudgeSubmission(UUID actorId, UUID classroomId, UUID practiceId, UUID submissionId) {
-        var plan = readTx.execute(tx -> {
+        var plan = writeTx.execute(tx -> {
             var ctx = teacher(actorId, classroomId);
             requireActiveClassroom(ctx.classroom());
-            var practice = practice(classroomId, practiceId);
+            var practice = lockedPractice(classroomId, practiceId);
             requireNotArchived(practice);
             var submission = submissions.findByIdAndPracticeId(submissionId, practiceId)
                     .orElseThrow(() -> new ResourceNotFoundException("Submission", submissionId));
             int version = practice.getTestcaseVersion();
             var all = testcases.findByPracticeIdAndVersionOrderByOrderIndexAsc(practiceId, version);
             if (all.isEmpty()) throw new ApiException(ErrorCode.PRACTICE_NOT_READY);
-            return new RejudgePlan(submission.getStudent().getId(), submission.getLanguage(), submission.getCode(),
-                    version, practice.getProblemType(), practice.getTimeLimitMs(), practice.getMemoryLimitMb(), judgeCases(all));
+            for(var testcase:all)validateFunctionCase(practice.getFunctionSpec(),testcase.getInput(),testcase.getExpectedOutput());
+            if (submission.getRejudgeToken() != null && submission.getRejudgeLeaseUntil() != null
+                    && submission.getRejudgeLeaseUntil().isAfter(clock.instant())) {
+                throw rejudgeConflict();
+            }
+            if(submission.getRejudgeToken()!=null)recoverAbandonedRejudge(submission,practiceId);
+            UUID token = UUID.randomUUID();
+            submission.setRejudgeToken(token);
+            submission.setRejudgeLeaseUntil(clock.instant().plusSeconds(3600));
+            audit(actorId,"PRACTICE_REJUDGE_STARTED",practiceId,null,"submission="+submissionId+",version="+version);
+            var reserved = new RejudgePlan(submission.getStudent().getId(), submission.getLanguage(), submission.getCode(),
+                    version, practice.getProblemType(), practice.getTimeLimitMs(), practice.getMemoryLimitMb(), judgeCases(all),
+                    token, submission.getEvaluationSequence(), practice.getFunctionSpec(),actorId,clock.instant().toString());
+            submission.setRejudgeContext(json(reserved));
+            return reserved;
         });
-        var result = callJudge(practiceId, plan.studentId(), () -> judge.submit(new PracticeJudgePort.SubmitRequest(
-                practiceId, plan.problemType(), plan.language(), plan.sourceCode(), plan.timeLimitMs(), plan.memoryLimitMb(),
-                plan.version(), plan.cases())));
-        requireUsableSubmit(practiceId, plan.studentId(), result, plan.cases().size());
-        return writeTx.execute(tx -> applyRejudge(actorId, classroomId, practiceId, submissionId, plan, result));
+        try {
+            var result = callJudge(practiceId, plan.studentId(), () -> judge.submit(new PracticeJudgePort.SubmitRequest(
+                    practiceId, plan.problemType(), plan.language(), plan.sourceCode(), plan.timeLimitMs(), plan.memoryLimitMb(),
+                    plan.version(), plan.cases(), plan.functionSpec())));
+            requireUsableSubmit(practiceId, plan.studentId(), result, plan.cases().size());
+            return writeTx.execute(tx -> applyRejudge(actorId, classroomId, practiceId, submissionId, plan, result));
+        } catch (RuntimeException error) {
+            writeTx.executeWithoutResult(tx -> {
+                lockedPractice(classroomId, practiceId);
+                submissions.findByIdAndPracticeId(submissionId, practiceId).ifPresent(submission -> {
+                    if (plan.token().equals(submission.getRejudgeToken())) {
+                        recordEvaluation(submission, actorId, "REJUDGE", "FAILED", plan.version(), plan.cases(),
+                                executionConfig(plan.problemType(), plan.timeLimitMs(), plan.memoryLimitMb(), plan.functionSpec()), null,plan.requestedAt());
+                        submission.setRejudgeToken(null);
+                        submission.setRejudgeLeaseUntil(null);
+                        submission.setRejudgeContext(null);
+                        auditFailure(actorId, "PRACTICE_REJUDGE_FAILED", practiceId,
+                                "submission=" + submissionId + ",version=" + plan.version());
+                    }
+                });
+            });
+            throw error;
+        }
     }
 
     private SubmissionView applyRejudge(UUID actorId, UUID classroomId, UUID practiceId, UUID submissionId,
@@ -362,6 +408,16 @@ public class PracticeService {
         }
         var submission = submissions.findByIdAndPracticeId(submissionId, practiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Submission", submissionId));
+        if (!plan.token().equals(submission.getRejudgeToken()) || submission.getEvaluationSequence() != plan.previousSequence()) {
+            throw rejudgeConflict();
+        }
+        PracticeVerdict previousVerdict = submission.getVerdict();
+        int previousPassed = submission.getTestsPassed();
+        UUID evaluationId = recordEvaluation(submission, actorId, "REJUDGE", "SUCCEEDED", plan.version(), plan.cases(),
+                executionConfig(plan.problemType(), plan.timeLimitMs(), plan.memoryLimitMb(), plan.functionSpec()), result,plan.requestedAt());
+        submission.setRejudgeToken(null);
+        submission.setRejudgeLeaseUntil(null);
+        submission.setRejudgeContext(null);
         String before = "submission=" + submission.getId()
                 + ",v" + submission.getTestcaseVersion()
                 + "," + submission.getVerdict()
@@ -377,15 +433,102 @@ public class PracticeService {
         submission.setRejudgeStatus(null);
         submissions.saveAndFlush(submission);
 
-        if (result.verdict() == PracticeVerdict.ACCEPTED) {
-            completions.insertIfAbsent(submission.getStudent().getId(), practiceId, submission.getId(), clock.instant());
-        }
+        completions.deleteWhenNoOfficialAccepted(submission.getStudent().getId(),practiceId);
+        completions.reconcileFromOfficialAccepted(submission.getStudent().getId(),practiceId,clock.instant());
         String after = "submission=" + submission.getId()
                 + ",v" + submission.getTestcaseVersion()
                 + "," + submission.getVerdict()
                 + "," + submission.getTestsPassed() + "/" + submission.getTotalTests();
         audit(actorId, "PRACTICE_SUBMISSION_REJUDGED", practiceId, before, after);
+        if(events != null && (previousVerdict != result.verdict() || previousPassed != result.testsPassed())) {
+            events.publishEvent(new PracticeSubmissionResultChangedEvent(submissionId, submission.getStudent().getId(),
+                    practiceId,classroomId,evaluationId,previousVerdict,result.verdict(),previousPassed,result.testsPassed()));
+        }
         return PracticeMapper.submission(submission);
+    }
+
+    /** Scheduler recovery uses the persisted request, never the mutable current practice configuration. */
+    @Transactional(propagation=Propagation.SUPPORTS)
+    public void recoverExpiredRejudges(int batchSize) {
+        var expired=readTx.execute(tx->submissions.findExpiredRejudges(clock.instant(),
+                org.springframework.data.domain.PageRequest.of(0,Math.max(1,Math.min(100,batchSize)))));
+        for(var entry:expired)writeTx.executeWithoutResult(tx->{
+            lockedPractice(entry.getClassroomId(),entry.getPracticeId());
+            submissions.findByIdAndPracticeId(entry.getId(),entry.getPracticeId()).ifPresent(submission->{
+                if(submission.getRejudgeToken()!=null && submission.getRejudgeLeaseUntil()!=null
+                        && !submission.getRejudgeLeaseUntil().isAfter(clock.instant()))recoverAbandonedRejudge(submission,entry.getPracticeId());
+            });
+        });
+    }
+
+    private void recoverAbandonedRejudge(PracticeSubmissionEntity submission,UUID practiceId) {
+        final RejudgePlan abandoned;
+        try { abandoned=new com.fasterxml.jackson.databind.ObjectMapper().readValue(submission.getRejudgeContext(),RejudgePlan.class); }
+        catch(Exception error) { throw new IllegalStateException("Stored rejudge context is unavailable",error); }
+        if(!submission.getRejudgeToken().equals(abandoned.token()))throw new IllegalStateException("Stored rejudge token mismatch");
+        recordEvaluation(submission,abandoned.requestedBy(),"REJUDGE","FAILED",abandoned.version(),abandoned.cases(),
+                executionConfig(abandoned.problemType(),abandoned.timeLimitMs(),abandoned.memoryLimitMb(),abandoned.functionSpec()),null,abandoned.requestedAt());
+        submission.setRejudgeToken(null);submission.setRejudgeLeaseUntil(null);submission.setRejudgeContext(null);
+        auditFailure(abandoned.requestedBy(), "PRACTICE_REJUDGE_ABANDONED", practiceId, "submission=" + submission.getId());
+    }
+
+    public PageResponse<EvaluationView> evaluationHistory(UUID actorId, UUID classroomId, UUID practiceId, UUID submissionId, Pageable pageable) {
+        var ctx = participant(actorId, classroomId);
+        var practice = practice(classroomId, practiceId);
+        if (!ctx.staff()) requireHistoryVisible(practice);
+        var submission = submissions.findByIdAndPracticeId(submissionId, practiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Submission", submissionId));
+        if (!ctx.staff() && !submission.getStudent().getId().equals(actorId)) throw forbidden("Submission belongs to another student");
+        return PageResponse.fromPage(evaluations.findBySubmissionIdOrderBySequenceNumberDesc(submissionId, pageable)
+                .map(e -> new EvaluationView(e.getId(), e.getSequenceNumber(), e.getTriggerType(), e.getStatus(),
+                        e.getTestcaseVersion(), e.getVerdict(), e.getTestsPassed(), e.getTotalTests(), e.getRuntimeMs(), e.getMemoryKb(),
+                        e.getRequestedBy(), e.getRequestedAt(), e.getEvaluatedAt(), ctx.staff() ? e.getTestcaseSnapshot() : null,
+                        ctx.staff() ? e.getExecutionConfig() : null, ctx.staff() ? e.getJudgeDetails() : null)));
+    }
+
+    private static ApiException rejudgeConflict() {
+        return new ApiException(ErrorCode.PRACTICE_TESTCASES_CHANGED, "Another rejudge is pending or the official result has changed");
+    }
+
+    private String executionConfig(PracticeProblemType type, int timeLimitMs, int memoryLimitMb, com.algolearner.platform.judge.JudgeFunctionSpec spec) {
+        var values = new HashMap<String,Object>();
+        values.put("problemType",type.name()); values.put("timeLimitMs",timeLimitMs); values.put("memoryLimitMb",memoryLimitMb);
+        if(spec!=null)values.put("functionSpec",spec);
+        return json(values);
+    }
+
+    private UUID recordEvaluation(PracticeSubmissionEntity submission, UUID actor, String trigger, String status, int version,
+                                  List<JudgeCase> cases, String config, PracticeJudgePort.SubmitResult result) {
+        return recordEvaluation(submission,actor,trigger,status,version,cases,config,result,null);
+    }
+
+    private UUID recordEvaluation(PracticeSubmissionEntity submission, UUID actor, String trigger, String status, int version,
+                                  List<JudgeCase> cases, String config, PracticeJudgePort.SubmitResult result,String requestedAt) {
+        var evaluation = new PracticeEvaluationEntity();
+        evaluation.setId(UUID.randomUUID());
+        evaluation.setSubmission(submission);
+        evaluation.setSequenceNumber(submission.getEvaluationSequence() + 1);
+        evaluation.setTestcaseVersion(version);
+        evaluation.setTestcaseSnapshot(json(cases));
+        evaluation.setExecutionConfig(config);
+        evaluation.setTriggerType(trigger);
+        evaluation.setRequestedBy(actor);
+        evaluation.setStatus(status);
+        evaluation.setEvaluatedAt(clock.instant());
+        if(requestedAt!=null)evaluation.setRequestedAt(java.time.Instant.parse(requestedAt));
+        if (result != null) {
+            evaluation.setVerdict(result.verdict()); evaluation.setTestsPassed(result.testsPassed());
+            evaluation.setTotalTests(cases.size()); evaluation.setRuntimeMs(result.runtimeMs());
+            evaluation.setMemoryKb(result.memoryKb()); evaluation.setJudgeDetails(result.details());
+        }
+        evaluations.saveAndFlush(evaluation);
+        submission.setEvaluationSequence(evaluation.getSequenceNumber());
+        return evaluation.getId();
+    }
+
+    private static String json(Object value) {
+        try { return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException error) { throw new IllegalStateException("Cannot snapshot evaluation configuration", error); }
     }
 
     // ------------------------------------------------------------------ shared reads
@@ -419,10 +562,10 @@ public class PracticeService {
     // ------------------------------------------------------------------ student: RUN / SUBMIT
 
     /** What RUN needs from the database, captured in a short read-only transaction before the judge is called. */
-    private record RunPlan(PracticeProblemType problemType, int timeLimitMs, int memoryLimitMb, List<JudgeCase> cases, boolean custom) { }
+    private record RunPlan(PracticeProblemType problemType, int timeLimitMs, int memoryLimitMb, List<JudgeCase> cases, boolean custom, com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) { }
 
     /** What SUBMIT judged: the testcase snapshot, kept to verify it is still current when the result is stored. */
-    private record SubmitPlan(int version, PracticeProblemType problemType, int timeLimitMs, int memoryLimitMb, List<JudgeCase> cases) { }
+    private record SubmitPlan(int version, PracticeProblemType problemType, int timeLimitMs, int memoryLimitMb, List<JudgeCase> cases, com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) { }
 
     /**
      * RUN: sample testcases or one custom input; nothing is persisted and completion is untouched. SUPPORTS (not the
@@ -436,6 +579,7 @@ public class PracticeService {
             requireAvailable(practice);
             requireStudentCanWrite(ctx);
             requireLanguage(practice, input.language());
+            if (languagePolicy != null) languagePolicy.requireEnabled(input.language().name());
             boolean custom = input.customInput() != null;
             List<JudgeCase> cases;
             if (custom) {
@@ -448,12 +592,13 @@ public class PracticeService {
                 if (samples.isEmpty()) throw new ApiException(ErrorCode.PRACTICE_NOT_READY, "Practice has no sample testcases");
                 cases = judgeCases(samples);
             }
-            return new RunPlan(practice.getProblemType(), practice.getTimeLimitMs(), practice.getMemoryLimitMb(), cases, custom);
+            for(var testcase:cases)validateFunctionCase(practice.getFunctionSpec(),testcase.input(),testcase.expectedOutput());
+            return new RunPlan(practice.getProblemType(), practice.getTimeLimitMs(), practice.getMemoryLimitMb(), cases, custom, practice.getFunctionSpec());
         });
         runLimiter.acquire(actorId);
         var cases = plan.cases();
         var result = callJudge(practiceId, actorId, () -> judge.run(new PracticeJudgePort.RunRequest(practiceId,
-                plan.problemType(), input.language(), input.sourceCode(), plan.timeLimitMs(), plan.memoryLimitMb(), cases)));
+                plan.problemType(), input.language(), input.sourceCode(), plan.timeLimitMs(), plan.memoryLimitMb(), cases, plan.functionSpec())));
         requireCompleteRun(practiceId, actorId, result, cases.size());
         var views = result.cases().stream()
                 .sorted(Comparator.comparingInt(PracticeJudgePort.CaseResult::index))
@@ -496,14 +641,16 @@ public class PracticeService {
             requireAvailable(practice);
             requireStudentCanWrite(ctx);
             requireLanguage(practice, input.language());
+            if (languagePolicy != null) languagePolicy.requireEnabled(input.language().name());
             int version = practice.getTestcaseVersion();
             var all = testcases.findByPracticeIdAndVersionOrderByOrderIndexAsc(practiceId, version);
             if (all.isEmpty()) throw new ApiException(ErrorCode.PRACTICE_NOT_READY);
-            return new SubmitPlan(version, practice.getProblemType(), practice.getTimeLimitMs(), practice.getMemoryLimitMb(), judgeCases(all));
+            for(var testcase:all)validateFunctionCase(practice.getFunctionSpec(),testcase.getInput(),testcase.getExpectedOutput());
+            return new SubmitPlan(version, practice.getProblemType(), practice.getTimeLimitMs(), practice.getMemoryLimitMb(), judgeCases(all), practice.getFunctionSpec());
         });
         var result = callJudge(practiceId, actorId, () -> judge.submit(new PracticeJudgePort.SubmitRequest(practiceId,
                 plan.problemType(), input.language(), input.sourceCode(), plan.timeLimitMs(), plan.memoryLimitMb(),
-                plan.version(), plan.cases())));
+                plan.version(), plan.cases(), plan.functionSpec())));
         requireUsableSubmit(practiceId, actorId, result, plan.cases().size());
         return writeTx.execute(tx -> storeSubmission(actorId, classroomId, practiceId, input, plan, result));
     }
@@ -545,6 +692,9 @@ public class PracticeService {
         submission.setJudgeDetails(result.details());
         submission.setSubmittedAt(clock.instant());
         submissions.saveAndFlush(submission);
+        submission.setEvaluationSequence(0);
+        recordEvaluation(submission, actorId, "INITIAL", "SUCCEEDED", plan.version(), plan.cases(),
+                executionConfig(plan.problemType(), plan.timeLimitMs(), plan.memoryLimitMb(), plan.functionSpec()), result);
 
         // Atomic first-ACCEPTED-wins: a parallel ACCEPTED for the same student cannot turn into a 500.
         if (result.verdict() == PracticeVerdict.ACCEPTED) {
@@ -579,6 +729,11 @@ public class PracticeService {
     private void audit(UUID actorId, String action, UUID practiceId, String before, String after) {
         audit.ifAvailable(log -> log.record(actorId, AccountRole.TEACHER.name(), "CLASSROOM_PRACTICE",
                 practiceId.toString(), action, before, after, null, null));
+    }
+
+    private void auditFailure(UUID actorId, String action, UUID practiceId, String after) {
+        audit.ifAvailable(log -> log.record(actorId, AccountRole.TEACHER.name(), "CLASSROOM_PRACTICE",
+                practiceId.toString(), action, "FAILURE", null, after, null, null, AuditService.RequestContext.EMPTY));
     }
 
     // ------------------------------------------------------------------ judge boundary
@@ -710,6 +865,10 @@ public class PracticeService {
 
     private void requireReady(ClassroomPracticeEntity practice, String message) {
         int v = practice.getTestcaseVersion();
+        if(practice.getFunctionSpec()!=null) {
+            for(var testcase:testcases.findByPracticeIdAndVersionOrderByOrderIndexAsc(practice.getId(),v))
+                validateFunctionCase(practice.getFunctionSpec(),testcase.getInput(),testcase.getExpectedOutput());
+        }
         if (testcases.countByPracticeIdAndVersionAndSample(practice.getId(), v, true) == 0
                 || testcases.countByPracticeIdAndVersionAndSample(practice.getId(), v, false) == 0) {
             throw new ApiException(ErrorCode.PRACTICE_NOT_READY, message);
@@ -747,6 +906,7 @@ public class PracticeService {
     }
 
     private static PracticeTestcaseEntity newTestcase(ClassroomPracticeEntity practice, int version, TestcaseInput in, int order) {
+        validateFunctionCase(practice.getFunctionSpec(), in.input(), in.expectedOutput());
         var t = new PracticeTestcaseEntity();
         t.setId(UUID.randomUUID());
         t.setPractice(practice);
@@ -756,6 +916,12 @@ public class PracticeService {
         t.setSample(in.sample());
         t.setOrderIndex(order);
         return t;
+    }
+
+    private static void validateFunctionCase(com.algolearner.platform.judge.JudgeFunctionSpec spec, String input, String expected) {
+        if(spec==null)return;
+        try { spec.validateTestCase(input,expected); }
+        catch(IllegalArgumentException error) { throw new ApiException(ErrorCode.VALIDATION_FAILED, "Function testcase does not match the configured signature"); }
     }
 
     private static ApiException forbidden(String message) { return new ApiException(ErrorCode.FORBIDDEN_OPERATION, message); }

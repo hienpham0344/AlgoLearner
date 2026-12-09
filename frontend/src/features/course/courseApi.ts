@@ -49,14 +49,20 @@ export function extractCourseError(error: unknown, fallback = 'An unexpected err
 
 export const courseApi = {
   // ---- Learner ----
-  async getCatalog(filters: CatalogFilters = {}): Promise<PaginatedData<CatalogItem>> {
+  async getCatalog(
+    filters: CatalogFilters = {},
+    options?: { signal?: AbortSignal },
+  ): Promise<PaginatedData<CatalogItem>> {
     const params: Record<string, string | number> = {};
     if (filters.q?.trim()) params.q = filters.q.trim();
     if (filters.level) params.level = filters.level;
     if (filters.topic?.trim()) params.topic = filters.topic.trim();
     if (filters.page !== undefined) params.page = filters.page;
     if (filters.size !== undefined) params.size = filters.size;
-    const res = await apiClient.get<PageResponse<CatalogItem>>('/courses', { params });
+    const res = await apiClient.get<PageResponse<CatalogItem>>('/courses', {
+      params,
+      signal: options?.signal,
+    });
     return res.data.data;
   },
 

@@ -39,6 +39,24 @@ class AvatarRemoteStorageTest {
         var order=inOrder(scanner,objects);order.verify(scanner,times(2)).requireClean(bytes);order.verify(objects).upload(eq(key),eq("image/png"),eq(bytes));
         try(var files=Files.list(directory)){assertThat(files).isEmpty();}
     }
+    @Test void policyCapAppliesAfterNormalizingAValidJpeg() throws Exception {
+        var image = new BufferedImage(96, 96, BufferedImage.TYPE_INT_RGB);
+        var random = new java.util.Random(42);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) image.setRGB(x, y, random.nextInt());
+        }
+        var jpeg = new ByteArrayOutputStream();
+        assertThat(ImageIO.write(image, "jpeg", jpeg)).isTrue();
+        var policy = mock(FilePolicyService.class);
+        when(policy.current()).thenReturn(new FilePolicyService.Policy(jpeg.size(), java.util.Set.of(FileKind.IMAGE)));
+        var storage = storage(objects, scanner, 100_000);
+        storage.useUploadPolicy(policy);
+
+        assertThatThrownBy(() -> storage.store(new MockMultipartFile("file", "avatar.jpg", "image/jpeg", jpeg.toByteArray())))
+                .isInstanceOfSatisfying(ApiException.class, failure -> assertThat(failure.getHttpStatus().value()).isEqualTo(413));
+        verify(scanner).requireClean(jpeg.toByteArray());
+        verifyNoInteractions(objects);
+    }
     @Test void missingRemoteOrScannerFailsClosedWhileLegacyReadStillWorks() throws Exception {
         String key=java.util.UUID.randomUUID()+".png";Files.write(directory.resolve(key),png());
         for(var storage:java.util.List.of(storage(null,scanner,1000),storage(objects,null,1000))) {

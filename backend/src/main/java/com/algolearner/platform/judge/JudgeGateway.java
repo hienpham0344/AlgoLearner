@@ -6,14 +6,27 @@ import java.util.UUID;
 /** Trusted server port. Calling modules must authorize owner/question/attempt before constructing a request. */
 public interface JudgeGateway {
     enum SubmissionScope { CLASS_ASSIGNMENT, CLASS_PRACTICE, PUBLIC_PROBLEM }
-    record Limits(int compileSeconds, int runtimeMillis, int outputBytes) { }
+    record Limits(int compileSeconds, int runtimeMillis, int outputBytes, int memoryLimitMb) {
+        public Limits(int compileSeconds,int runtimeMillis,int outputBytes) { this(compileSeconds,runtimeMillis,outputBytes,256); }
+        public Limits { if(memoryLimitMb==0)memoryLimitMb=256; }
+    }
     enum Language { JAVA, PYTHON }
     enum Feedback { PASS_FAIL, TESTCASE_STATUS, FULL_DETAILS }
     enum Verdict { QUEUED, RUNNING, ACCEPTED, WRONG_ANSWER, COMPILE_ERROR, RUNTIME_ERROR, MEMORY_LIMIT_EXCEEDED, TIME_LIMIT_EXCEEDED, OUTPUT_LIMIT_EXCEEDED, INFRASTRUCTURE_ERROR }
     record TestCaseSnapshot(String input, String expectedOutput, boolean sample, boolean allowDetails) { }
     record CodeEvaluationRequest(UUID ownerId, UUID questionId, UUID attemptId, String source,
             Language language, List<TestCaseSnapshot> testCases, String requestKey, long generation, Feedback feedback,
-            SubmissionScope scope, UUID resourceId, UUID revisionId, Limits limits) {
+            SubmissionScope scope, UUID resourceId, UUID revisionId, Limits limits, JudgeFunctionSpec functionSpec, boolean customRun) {
+        public CodeEvaluationRequest(UUID ownerId, UUID questionId, UUID attemptId, String source, Language language,
+                List<TestCaseSnapshot> testCases, String requestKey, long generation, Feedback feedback, SubmissionScope scope,
+                UUID resourceId, UUID revisionId, Limits limits) {
+            this(ownerId,questionId,attemptId,source,language,testCases,requestKey,generation,feedback,scope,resourceId,revisionId,limits,null,false);
+        }
+        public CodeEvaluationRequest(UUID ownerId, UUID questionId, UUID attemptId, String source, Language language,
+                List<TestCaseSnapshot> testCases, String requestKey, long generation, Feedback feedback, SubmissionScope scope,
+                UUID resourceId, UUID revisionId, Limits limits, JudgeFunctionSpec functionSpec) {
+            this(ownerId,questionId,attemptId,source,language,testCases,requestKey,generation,feedback,scope,resourceId,revisionId,limits,functionSpec,false);
+        }
         public CodeEvaluationRequest { testCases = List.copyOf(testCases); }
     }
     record CaseResult(int index, Verdict verdict, String input, String expectedOutput, String actualOutput) { }

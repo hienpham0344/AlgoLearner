@@ -11,20 +11,13 @@ import org.springframework.context.annotation.Profile;
 public class JudgeExecutionConfiguration {
 
     @Bean
-    @Profile("mock")
+    @Profile("(mock | test) & !prod & !production")
     JudgeExecutionPort mockProfileJudgeExecutionPort() {
         return new MockJudgeExecutionPort();
     }
 
     @Bean
-    @Profile("!mock")
-    @ConditionalOnProperty(name = "app.judge.provider", havingValue = "mock")
-    JudgeExecutionPort mockJudgeExecutionPort() {
-        return new MockJudgeExecutionPort();
-    }
-
-    @Bean
-    @Profile("!mock")
+    @Profile("!mock & !test")
     @ConditionalOnProperty(name = "app.judge.provider", havingValue = "docker")
     JudgeExecutionPort dockerJudgeExecutionPort(
             @Value("${app.judge.docker.image-java:eclipse-temurin:21-alpine}") String imageJava,

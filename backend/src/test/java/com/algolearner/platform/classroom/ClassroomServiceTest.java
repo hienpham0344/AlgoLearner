@@ -20,6 +20,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.algolearner.platform.common.exception.ApiExceptionHandler;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 class ClassroomServiceTest {
     private final ClassroomRepository classrooms = mock(ClassroomRepository.class);
@@ -36,6 +42,62 @@ class ClassroomServiceTest {
     private final GradebookRepository gradebooks = mock(GradebookRepository.class);
     private final GradeSchemeRevisionRepository revisions = mock(GradeSchemeRevisionRepository.class);
     private final ClassroomService service = new ClassroomService(classrooms, memberships, requests, invitations, notifications, accounts, clock, pairLock, entityManager, mock(com.algolearner.platform.audit.AuditService.class), new AccountIdentityResolver(accounts), practices, publisher, gradebooks, revisions);
+
+    @Test
+    void classmatesUseActiveMembershipAndExposeOnlyPrivacySafeFields() throws Exception {
+        var teacher = account(AccountRole.TEACHER);
+        var student = account(AccountRole.STUDENT);
+        var admin = account(AccountRole.ADMIN);
+        var outsider = account(AccountRole.STUDENT);
+        var removed = account(AccountRole.STUDENT);
+        var classroom = classroom(teacher);
+        var id = classroom.getId();
+        for (var actor : List.of(teacher, student, admin, outsider, removed))
+            when(accounts.findById(actor.getId())).thenReturn(Optional.of(actor));
+        student.setShortBio("private bio");
+        student.setAvatarKey("private-object-key.png");
+        var enrolled = new ClassroomMembershipEntity();
+        enrolled.setStudent(student);
+        enrolled.setStatus(MembershipStatus.ACTIVE);
+        enrolled.setJoinedAt(clock.instant());
+        var former = new ClassroomMembershipEntity();
+        former.setStudent(removed);
+        former.setStatus(MembershipStatus.REMOVED);
+        when(memberships.findByClassroomIdAndStudentId(id, student.getId())).thenReturn(Optional.of(enrolled));
+        when(memberships.findByClassroomIdAndStudentId(id, removed.getId())).thenReturn(Optional.of(former));
+        var page = PageRequest.of(0, 100);
+        when(memberships.findClassmates(id, MembershipStatus.ACTIVE, AccountStatus.ACTIVE, "Sample", page))
+                .thenReturn(new PageImpl<>(List.of(enrolled), page, 1));
+
+        var mvc = MockMvcBuilders
+                .standaloneSetup(new ClassroomController(service))
+                .setControllerAdvice(new ApiExceptionHandler())
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
+                .build();
+        String url = "/api/v1/classrooms/{id}/classmates";
+        for (var viewer : List.of(student, teacher, admin)) {
+            mvc.perform(get(url, id)
+                            .param("q", " Sample ").param("size", "500").principal(new UsernamePasswordAuthenticationToken(viewer.getId().toString(), null, List.of())))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.pagination.size").value(100))
+                    .andExpect(jsonPath("$.data.items[0].email").doesNotHaveJsonPath())
+                    .andExpect(jsonPath("$.data.items[0].bio").doesNotExist())
+                    .andExpect(jsonPath("$.data.items[0].displayName").value(student.getUsername()))
+                    .andExpect(jsonPath("$.data.items[0].avatarUrl")
+                            .value("/api/v1/users/" + student.getUsername() + "/profile/avatar"));
+        }
+        for (var viewer : List.of(outsider, removed)) {
+            mvc.perform(get(url, id)
+                            .principal(new UsernamePasswordAuthenticationToken(viewer.getId().toString(), null, List.of())))
+                    .andExpect(status().isForbidden());
+        }
+        student.setProfilePublic(true);
+        student.setFullName("Sample Name");
+        var item = service.classmates(admin.getId(), id, "Sample", page).getData().getItems().getFirst();
+        assertThat(item.bio()).isEqualTo("private bio");
+        assertThat(item.displayName()).isEqualTo("Sample Name");
+        assertThat(item.joinedAt()).isEqualTo(clock.instant());
+    }
 
     @Test
     void ownerCanUnarchiveWithoutChangingClassroomDataOrJoinConfiguration() {
@@ -527,6 +589,26 @@ class ClassroomServiceTest {
                 .extracting(e -> ((AppException) e).getErrorCode())
                 .isEqualTo("JOIN_REQUEST_NOT_FOUND");
         verifyNoInteractions(memberships);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "  ", "a", "ab", "  ab  "})
+    void createAndUpdateRejectClassroomNamesShorterThanThreeTrimmedCharacters(String shortName) {
+        var teacher = account(AccountRole.TEACHER);
+        var existing = classroom(teacher);
+        when(accounts.findById(teacher.getId())).thenReturn(Optional.of(teacher));
+
+        assertThatThrownBy(() -> service.create(teacher.getId(),
+                new ClassroomDtos.Create(shortName, "desc", JoinMode.AUTO_JOIN, null, null)))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode())
+                .isEqualTo("VALIDATION_FAILED");
+
+        assertThatThrownBy(() -> service.update(teacher.getId(), existing.getId(),
+                new ClassroomDtos.Update(shortName, "desc")))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode())
+                .isEqualTo("VALIDATION_FAILED");
     }
 
     private AccountEntity account(AccountRole role) { var a = new AccountEntity(); a.setId(UUID.randomUUID()); a.setRole(role); a.setStatus(AccountStatus.ACTIVE); a.setUsername(UUID.randomUUID().toString()); a.setEmail(UUID.randomUUID()+"@example.test"); return a; }

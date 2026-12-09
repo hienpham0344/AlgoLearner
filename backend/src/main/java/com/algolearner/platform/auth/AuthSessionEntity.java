@@ -19,4 +19,5 @@ public class AuthSessionEntity extends BaseAuditableEntity {
     @Column(name = "remember_me", nullable = false) private boolean rememberMe;
     @Column(name = "user_agent", length = 255) private String userAgent;
     @Column(name = "revoked_at") private Instant revokedAt;
+    @Column(name = "mfa_verified_at") private Instant mfaVerifiedAt;
 }

@@ -48,6 +48,13 @@ public class NotificationController {
         service.markRead(actor(auth), notificationId);
     }
 
+    @PatchMapping("/{notificationId}/read")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Mark one of the current account's notifications as read (idempotent)")
+    public void patchRead(Authentication auth, @PathVariable UUID notificationId) {
+        service.markRead(actor(auth), notificationId);
+    }
+
     @PostMapping("/read-all")
     @Operation(summary = "Mark all current notifications of the current account as read")
     public ApiResponse<NotificationDtos.ReadAllResult> markAllRead(Authentication auth) {

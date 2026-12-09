@@ -84,7 +84,7 @@ export function CourseLearningPage() {
                   Outline
                 </h2>
                 {progress && (
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-600 dark:text-slate-400">
                     {Math.round(progress.progressPercent)}%
                   </span>
                 )}
@@ -116,7 +116,7 @@ export function CourseLearningPage() {
                           )}
                         </Link>
                       ) : (
-                        <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-500">
+                        <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-600 dark:text-slate-400">
                           <span className="truncate">
                             {idx + 1}. {item.title}
                           </span>
@@ -173,7 +173,7 @@ export function CourseLearningPage() {
                       <span className="text-xs text-[#A1A1AA]">· Preview</span>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-4 text-xs text-slate-400">
+                  <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-400">
                     {lessonQuery.data.estimatedMinutes && (
                       <span>Estimated: {formatDurationMinutes(lessonQuery.data.estimatedMinutes)}</span>
                     )}

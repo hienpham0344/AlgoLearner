@@ -27,6 +27,11 @@ test('student taskbar excludes Class lessons, Notifications and Profile and keep
   const onClassroomLessons = getWorkspaceNavItems('STUDENT', '/student/classrooms/cls-algo-2026/lessons');
   const lessonsMap = Object.fromEntries(onClassroomLessons.map((item) => [item.label, item]));
   assert.equal(lessonsMap['My classes'].isCurrent, true);
+
+  const onClassroomPractice = getWorkspaceNavItems('STUDENT', '/student/classrooms/cls-algo-2026/practice');
+  const practiceMap = Object.fromEntries(onClassroomPractice.map((item) => [item.label, item]));
+  assert.equal(practiceMap['My classes'].isCurrent, true);
+  assert.equal(practiceMap['Coding practice'].isCurrent, false);
 });
 
 test('teacher taskbar exposes public practice and proposals while admin keeps its separate workspace', () => {
@@ -96,4 +101,12 @@ test('admin taskbar exposes the exact 7 SRS-aligned items and active states', ()
       `expected only "${expectedActiveLabel}" active on ${pathname}`,
     );
   }
+});
+
+test('teacher Problem proposals navigation marks only the proposals section current', () => {
+  for (const [path, active] of [['/teacher/problems', true], ['/teacher/problems/draft-1', true], ['/teacher/problems-extra', false], ['/dashboard', false]]) {
+    const item = getWorkspaceNavItems('TEACHER', path).find(entry => entry.label === 'Problem proposals');
+    assert.deepEqual(item, { label: 'Problem proposals', href: '/teacher/problems', iconKey: 'practice', isCurrent: active });
+  }
+  assert.equal(getWorkspaceNavItems('STUDENT', '/teacher/problems').some(item => item.label === 'Problem proposals'), false);
 });

@@ -13,6 +13,8 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -36,11 +38,20 @@ public class AuthService {
     private final AuthSessionService sessions;
     private final AccountAdministrationService administration;
     private final Clock clock;
+    private final AdminMfaPolicy mfa;
+    private final AdminMfaRepository mfaRepository;
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(AccountRepository accounts, RegistrationOtpRepository otps, RegistrationMailer mailer,
             PasswordEncoder passwords, OtpCodeHasher otpHasher, AuthSessionService sessions,
             AccountAdministrationService administration, Clock clock) {
+        this(accounts, otps, mailer, passwords, otpHasher, sessions, administration, clock, null, null);
+    }
+
+    @Autowired
+    public AuthService(AccountRepository accounts, RegistrationOtpRepository otps, RegistrationMailer mailer,
+            PasswordEncoder passwords, OtpCodeHasher otpHasher, AuthSessionService sessions,
+            AccountAdministrationService administration, Clock clock, AdminMfaPolicy mfa, AdminMfaRepository mfaRepository) {
         this.accounts = accounts;
         this.identities = new AccountIdentityResolver(accounts);
         this.otps = otps;
@@ -50,6 +61,8 @@ public class AuthService {
         this.sessions = sessions;
         this.administration = administration;
         this.clock = clock;
+        this.mfa = mfa;
+        this.mfaRepository = mfaRepository;
     }
 
     @Transactional
@@ -107,7 +120,7 @@ public class AuthService {
     @Transactional
     public Message forgotPassword(ForgotPasswordRequest request) {
         String lookup = identity(request.identity());
-        identities.resolve(lookup, request.namespace()).filter(a -> a.getStatus() == AccountStatus.ACTIVE)
+        identities.resolve(lookup, request.namespace()).filter(a -> a.getStatus() == AccountStatus.ACTIVE && a.getRole() != AccountRole.ADMIN)
                 .ifPresent(account -> sendCode(account, "RESET_PASSWORD"));
         return resetRequestMessage(request);
     }
@@ -145,7 +158,7 @@ public class AuthService {
     public ResendResult resetPassword(ResetPasswordRequest request) {
         validatePassword(request.newPassword(), request.confirmPassword());
         var account = identities.resolve(identity(request.identity()), request.namespace())
-                .filter(a -> a.getStatus() == AccountStatus.ACTIVE)
+                .filter(a -> a.getStatus() == AccountStatus.ACTIVE && a.getRole() != AccountRole.ADMIN)
                 .orElseThrow(() -> new ApiException(ErrorCode.INVALID_OTP));
         var grant = otps.findByAccountIdAndResetTokenHash(account.getId(), SecretTokens.hash(request.resetToken()))
                 .orElseThrow(() -> new ApiException(ErrorCode.INVALID_OTP));
@@ -178,7 +191,8 @@ public class AuthService {
         if (!purpose.equals(request.purpose()) || !request.code().matches("[0-9]{6}"))
             throw new ApiException(ErrorCode.INVALID_OTP);
         var account = identities.resolve(identity(request.identity()), request.namespace())
-                .filter(a -> a.getStatus() == status).orElseThrow(() -> new ApiException(ErrorCode.INVALID_OTP));
+                .filter(a -> a.getStatus() == status && (!"RESET_PASSWORD".equals(purpose) || a.getRole() != AccountRole.ADMIN))
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_OTP));
         var otp = otps.findFirstByAccountIdAndPurposeOrderBySentAtDesc(account.getId(), purpose)
                 .orElseThrow(() -> new ApiException(ErrorCode.INVALID_OTP));
         if (otp.getUsedAt() != null || !otp.getExpiresAt().isAfter(clock.instant()) || otp.getFailedAttempts() >= 5)
@@ -194,6 +208,7 @@ public class AuthService {
     private void invalidatePasswordCodes(UUID accountId) {
         otps.findByAccountId(accountId).stream().filter(o -> "RESET_PASSWORD".equals(o.getPurpose()))
                 .forEach(o -> { o.setUsedAt(clock.instant()); o.setResetUsedAt(clock.instant()); });
+        if (mfaRepository != null) mfaRepository.invalidateChallenges(accountId, clock.instant());
     }
 
     private String identity(String value) {
@@ -202,7 +217,10 @@ public class AuthService {
     }
 
     private void validatePassword(String password, String confirm) {
-        if (!password.equals(confirm)) throw new ApiException(ErrorCode.VALIDATION_FAILED, "Passwords do not match.");
+        if (password == null || !password.equals(confirm))
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Passwords do not match.");
+        if (!password.equals(password.trim()))
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, "Password cannot start or end with whitespace.");
         if (password.length() < 8 || !password.matches("(?s)(?=.*[A-Za-z])(?=.*[0-9]).*"))
             throw new ApiException(ErrorCode.VALIDATION_FAILED, "Use at least 8 characters, including a letter and a number.");
         if (password.getBytes(StandardCharsets.UTF_8).length > 72)
@@ -216,6 +234,24 @@ public class AuthService {
 
     @Transactional(noRollbackFor = ApiException.class)
     public AuthResult login(LoginRequest request, String userAgent) {
+        var account = authenticate(request);
+        var factor = (account.getRole() == AccountRole.ADMIN && mfaRepository != null)
+                ? mfaRepository.factor(account.getId())
+                : null;
+        if ((mfa != null && mfa.requires(account.getRole())) || (factor != null && factor.encryptedSeed() != null))
+            throw new AdminMfaException("MFA_REQUIRED", HttpStatus.FORBIDDEN,
+                    "Admin multi-factor authentication is required. Start an MFA challenge.");
+        return sessions.issue(account, request.rememberMe(), userAgent);
+    }
+
+    @Transactional(noRollbackFor = ApiException.class)
+    public UUID verifyAdminCredentials(LoginRequest request) {
+        var account = authenticate(request);
+        if (account.getRole() != AccountRole.ADMIN) throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
+        return account.getId();
+    }
+
+    private AccountEntity authenticate(LoginRequest request) {
         String identity = request.usernameOrEmail().trim();
         AccountEntity account = identities.resolve(identity, request.identityType())
                 .orElseThrow(() -> new ApiException(ErrorCode.INVALID_CREDENTIALS));
@@ -247,7 +283,7 @@ public class AuthService {
             throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
         }
         account.setFailedLoginAttempts(0);
-        return sessions.issue(account, request.rememberMe(), userAgent);
+        return account;
     }
 
     public AuthUser me(UUID id) {

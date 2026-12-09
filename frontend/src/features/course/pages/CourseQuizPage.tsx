@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, RefreshCw, XCircle } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '@/components/ui/Badge';
+import { Badge } from '../components/CourseBadge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { courseApi, extractCourseError } from '../courseApi';
@@ -213,7 +213,7 @@ export function CourseQuizPage() {
                 <h2 className="text-base font-semibold text-slate-100">
                   Attempt #{activeAttempt.attemptNo}
                 </h2>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   {saveState === 'saving' && 'Saving answers...'}
                   {saveState === 'saved' && 'All changes saved'}
                   {saveState === 'error' && (
@@ -246,7 +246,7 @@ export function CourseQuizPage() {
                   >
                     <legend className="text-sm font-medium text-slate-100">
                       {qIdx + 1}. {q.prompt}{' '}
-                      <span className="text-xs font-normal text-slate-400">({q.points} pts)</span>
+                      <span className="text-xs font-normal text-slate-600">({q.points} pts)</span>
                     </legend>
                     <div className="space-y-2">
                       {q.options.map((opt) => {
@@ -317,7 +317,7 @@ export function CourseQuizPage() {
                 <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   Attempt #{activeAttempt.attemptNo} Result
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Submitted: {formatUtcToVn(activeAttempt.submittedAt)}
                 </p>
               </div>
@@ -422,24 +422,24 @@ export function CourseQuizPage() {
 
               <div className="grid grid-cols-2 gap-4 border-y border-slate-800 py-4 text-sm sm:grid-cols-4">
                 <div>
-                  <div className="text-xs text-slate-400">Attempts used</div>
-                  <div className="mt-1 font-semibold text-slate-100">{attemptsUsed}</div>
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Attempts used</div>
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">{attemptsUsed}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-400">Remaining</div>
-                  <div className="mt-1 font-semibold text-slate-100">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Remaining</div>
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {attemptsRemaining === null ? 'Unlimited' : attemptsRemaining}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-400">Time limit</div>
-                  <div className="mt-1 font-semibold text-slate-100">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Time limit</div>
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {quiz.timeLimitSeconds ? formatTimerSeconds(quiz.timeLimitSeconds) : 'No limit'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-400">Official score</div>
-                  <div className="mt-1 font-semibold text-slate-100">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Official score</div>
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {officialScore !== null ? `${officialScore}%` : '—'}
                   </div>
                 </div>
@@ -473,7 +473,7 @@ export function CourseQuizPage() {
                         <div className="font-medium text-slate-100">
                           Attempt #{att.attemptNo} · {att.status === 'IN_PROGRESS' ? 'In progress' : 'Submitted'}
                         </div>
-                        <div className="text-xs text-slate-400">
+                        <div className="text-xs text-slate-600 dark:text-slate-400">
                           Started: {formatUtcToVn(att.startedAt)}
                         </div>
                       </div>

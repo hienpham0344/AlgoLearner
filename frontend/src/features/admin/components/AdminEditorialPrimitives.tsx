@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { RotateCcw, X } from 'lucide-react';
 import { resetAdminMockStore } from '../store/adminMockStore';
@@ -93,18 +93,25 @@ type AdminPillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
 export interface AdminSlideDrawerProps {
   open: boolean;
   onClose: () => void;
-  panelClassName?: string;
   eyebrow?: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
   headerBadge?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
-  width?: 'md' | 'lg' | 'xl';
+  width?: 'md' | 'lg' | 'xl' | 'mobile-sheet';
+  closeLabel?: string;
+  panelClassName?: string;
+  backdropClassName?: string;
+  headerContent?: ReactNode;
+  navigation?: ReactNode;
+  bodyRef?: RefObject<HTMLDivElement | null>;
+  closeDisabled?: boolean;
 }
 
 export function AdminSlideDrawer({
-  open, onClose, panelClassName, eyebrow, title, subtitle, headerBadge, children, footer, width = 'lg',
+  open, onClose, eyebrow, title, subtitle, headerBadge, children, footer, width = 'lg', closeLabel = 'Close details',
+  panelClassName, backdropClassName, headerContent, navigation, bodyRef, closeDisabled = false,
 }: AdminSlideDrawerProps) {
   const titleId = useId();
   const subtitleId = useId();
@@ -112,7 +119,7 @@ export function AdminSlideDrawer({
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="admin-drawer-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={`admin-drawer-backdrop${backdropClassName ? ` ${backdropClassName}` : ''}`} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div
         className={`admin-drawer admin-drawer--${width}${panelClassName ? ` ${panelClassName}` : ''}`}
         ref={panelRef}
@@ -123,7 +130,10 @@ export function AdminSlideDrawer({
         tabIndex={-1}
       >
         <header className="admin-drawer-header">
-          <div className="admin-drawer-heading">
+          {headerContent ? <>
+            <h2 id={titleId} className="sr-only">{title}</h2>
+            {headerContent}
+          </> : <div className="admin-drawer-heading">
             {(eyebrow || headerBadge) && (
               <div className="admin-drawer-kicker">
                 {eyebrow && <span className="admin-eyebrow">{eyebrow}</span>}
@@ -132,12 +142,13 @@ export function AdminSlideDrawer({
             )}
             <h2 id={titleId} className="admin-drawer-title">{title}</h2>
             {subtitle && <p id={subtitleId} className="admin-drawer-subtitle">{subtitle}</p>}
-          </div>
-          <button type="button" className="admin-icon-btn admin-drawer-close" onClick={onClose} aria-label="Close details">
+          </div>}
+          <button type="button" className="admin-icon-btn admin-drawer-close" onClick={onClose} aria-label={closeLabel} disabled={closeDisabled}>
             <X size={16} aria-hidden="true" />
           </button>
         </header>
-        <div className="admin-drawer-body">{children}</div>
+        {navigation && <div className="admin-drawer-navigation">{navigation}</div>}
+        <div className="admin-drawer-body" ref={bodyRef}>{children}</div>
         {footer && <footer className="admin-drawer-footer">{footer}</footer>}
       </div>
     </div>,
@@ -156,11 +167,15 @@ export interface ReasonConfirmModalProps {
   confirmLabel?: string;
   cancelLabel?: string;
   errorMessage?: string | null;
+  isSubmitting?: boolean;
+  confirmDisabled?: boolean;
+  requireReason?: boolean;
 }
 
 function ReasonConfirmDialog({
   onClose, onConfirm, title, description, children, tone = 'ink',
   confirmLabel = 'Confirm', cancelLabel = 'Cancel', errorMessage,
+  isSubmitting = false, confirmDisabled = false, requireReason = true,
 }: Omit<ReasonConfirmModalProps, 'open'>) {
   const baseId = useId();
   const panelRef = useAdminDialog(true, onClose);
@@ -171,8 +186,9 @@ function ReasonConfirmDialog({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting || confirmDisabled) return;
     const trimmed = reason.trim();
-    if (!trimmed) {
+    if (requireReason && !trimmed) {
       setMissingReason(true);
       reasonRef.current?.focus();
       return;
@@ -183,7 +199,7 @@ function ReasonConfirmDialog({
   return (
     <div
       className="classroom-modal-backdrop admin-modal-backdrop"
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onClick={(event) => { if (!isSubmitting && event.target === event.currentTarget) onClose(); }}
     >
       <div
         className="classroom-modal-content admin-modal-content"
@@ -199,34 +215,45 @@ function ReasonConfirmDialog({
             <h2 id={`${baseId}-title`} className="classroom-modal-title admin-modal-title">{title}</h2>
             {description && <p id={`${baseId}-description`} className="admin-modal-description">{description}</p>}
           </div>
-          <button type="button" className="admin-icon-btn" aria-label="Close confirmation" onClick={onClose}>
+          <button type="button" className="admin-icon-btn" aria-label="Close confirmation" disabled={isSubmitting} onClick={onClose}>
             <X size={16} aria-hidden="true" />
           </button>
         </header>
         <form onSubmit={handleSubmit}>
           <div className="admin-modal-fields">
             {children}
-            <label htmlFor={`${baseId}-reason`} className="admin-field-label">Reason</label>
-            <textarea
-              ref={reasonRef}
-              id={`${baseId}-reason`}
-              className="admin-input admin-reason-input"
-              rows={4}
-              aria-required="true"
-              data-admin-initial-focus
-              aria-invalid={missingReason || undefined}
-              aria-describedby={error ? `${baseId}-error` : undefined}
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                if (missingReason && event.target.value.trim()) setMissingReason(false);
-              }}
-            />
+            {requireReason && (
+              <>
+                <label htmlFor={`${baseId}-reason`} className="admin-field-label">Reason</label>
+                <textarea
+                  ref={reasonRef}
+                  id={`${baseId}-reason`}
+                  className="admin-input admin-reason-input"
+                  rows={4}
+                  aria-required="true"
+                  data-admin-initial-focus
+                  aria-invalid={missingReason || undefined}
+                  aria-describedby={error ? `${baseId}-error` : undefined}
+                  disabled={isSubmitting}
+                  value={reason}
+                  onChange={(event) => {
+                    setReason(event.target.value);
+                    if (missingReason && event.target.value.trim()) setMissingReason(false);
+                  }}
+                />
+              </>
+            )}
             {error && <p className="admin-field-error" id={`${baseId}-error`} role="alert">{error}</p>}
           </div>
           <footer className="classroom-modal-footer admin-modal-footer">
-            <button type="button" className="admin-btn admin-btn-secondary" onClick={onClose}>{cancelLabel}</button>
-            <button type="submit" className={`admin-btn admin-btn-${tone === 'crimson' ? 'danger' : tone === 'ink' ? 'primary' : tone}`}>
+            <button type="button" className="admin-btn admin-btn-secondary" aria-label={cancelLabel} disabled={isSubmitting} onClick={onClose}>{cancelLabel}</button>
+            <button
+              type="submit"
+              disabled={Boolean(isSubmitting || confirmDisabled)}
+              aria-label={confirmLabel}
+              data-admin-initial-focus={!requireReason ? true : undefined}
+              className={`admin-btn admin-btn-${tone === 'crimson' ? 'danger' : tone === 'ink' ? 'primary' : tone}`}
+            >
               {confirmLabel}
             </button>
           </footer>
@@ -321,9 +348,10 @@ export function AdminKpiStrip({ items, columns = 4, className }: AdminKpiStripPr
 export interface AdminPrototypeBannerProps {
   onReset?: () => void;
   dismissible?: boolean;
+  label?: ReactNode;
 }
 
-export function AdminPrototypeBanner({ onReset = resetAdminMockStore, dismissible = true }: AdminPrototypeBannerProps) {
+export function AdminPrototypeBanner({ onReset = resetAdminMockStore, dismissible = true, label = 'Frontend Prototype Mode · Local Storage' }: AdminPrototypeBannerProps) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
 
@@ -331,7 +359,7 @@ export function AdminPrototypeBanner({ onReset = resetAdminMockStore, dismissibl
     <aside className="admin-prototype-banner" aria-label="Frontend prototype">
       <span className="admin-prototype-label">
         <span className="admin-prototype-dot" aria-hidden="true" />
-        Frontend Prototype Mode · Local Storage
+        {label}
       </span>
       <div className="admin-prototype-actions">
         <button type="button" className="admin-btn admin-btn-ghost" onClick={onReset}>

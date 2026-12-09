@@ -15,6 +15,11 @@ public interface RejudgeHistoryRepository extends JpaRepository<RejudgeHistoryEn
     @Query("select h from RejudgeHistoryEntity h where h.id = :id")
     Optional<RejudgeHistoryEntity> findByIdForUpdate(@Param("id") long id);
 
+    boolean existsBySubmissionIdAndStatusIn(java.util.UUID submissionId, java.util.Collection<JudgeTypes.RejudgeStatus> statuses);
+
+    @Query("select h.id from RejudgeHistoryEntity h where h.status='RUNNING' and h.newEvaluation.startedAt < :before order by h.requestedAt")
+    List<Long> findStaleRunningIds(@Param("before") java.time.Instant before, Pageable pageable);
+
     @Query("select h.id from RejudgeHistoryEntity h where h.status = 'QUEUED' order by h.requestedAt")
     List<Long> findQueuedIds(Pageable pageable);
 }
