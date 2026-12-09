@@ -362,11 +362,11 @@ function BackendRoleClassroomList({
         eyebrow={role === 'TEACHER' ? 'INSTRUCTOR WORKSPACE' : 'STUDENT WORKSPACE'}
         title={role === 'TEACHER' ? 'Classrooms & Teaching Spaces' : 'My Classrooms & Learning Spaces'}
         description={role === 'TEACHER' ? 'Manage your courses, enrolled student rosters, and join settings.' : 'Access your enrolled courses, view lessons, and track your learning progress.'}
-        primaryAction={<Button size="sm" disabled={pending} onClick={() => {
+        primaryAction={<Button size="lg" disabled={pending} onClick={() => {
           onClearFeedback();
           if (role === 'STUDENT') setIsJoinOpen(true); else setIsCreateOpen(true);
-        }} className="h-10 px-4 bg-slate-900 text-white hover:bg-slate-800 rounded-xl font-semibold text-xs shadow-xs">
-          <Plus size={15} className="mr-1.5 shrink-0" aria-hidden="true" />
+        }} className="h-11 px-5 rounded-lg font-semibold text-[15px]">
+          <Plus size={18} className="mr-2 shrink-0" aria-hidden="true" />
           {role === 'STUDENT' ? 'Join Class' : 'Create Class'}
         </Button>}
       />

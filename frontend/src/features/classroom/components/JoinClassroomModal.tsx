@@ -322,7 +322,6 @@ export const JoinClassroomModal: React.FC<JoinClassroomModalProps> = ({
               type="submit"
               size="sm"
               disabled={busy || !isCodeComplete || Boolean(result)}
-              className="bg-slate-900 text-white hover:bg-slate-800"
             >
               {busy ? 'Joining…' : 'Join Class'}
             </Button>

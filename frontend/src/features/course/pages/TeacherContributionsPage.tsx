@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '../components/CourseBadge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { extractCourseError } from '../courseApi';
@@ -73,7 +72,7 @@ export function TeacherContributionsPage() {
               setPage(0);
             }}
             aria-label="Filter by review status"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-800 focus:outline-none"
           >
             {REVIEW_FILTERS.map((opt) => (
               <option key={opt.value || 'ALL'} value={opt.value}>
@@ -88,9 +87,9 @@ export function TeacherContributionsPage() {
         </div>
 
         {showCreate && (
-          <Card className="p-5">
+          <Card className="bg-white border-slate-200 shadow-none p-5">
             <form onSubmit={handleCreate} className="space-y-4">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="text-base font-semibold text-slate-900">
                 Create Public Course Draft
               </h2>
               {createError && (
@@ -185,7 +184,7 @@ export function TeacherContributionsPage() {
                 </div>
               </div>
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="ghost" onClick={() => setShowCreate(false)}>
+                <Button type="button" variant="outline" onClick={() => setShowCreate(false)}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={createMutation.isPending}>
@@ -214,25 +213,33 @@ export function TeacherContributionsPage() {
         ) : (
           <div className="space-y-3">
             {contributionsQuery.data.items.map((item) => (
-              <Card key={item.revisionId} className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <Card key={item.revisionId} className="bg-white border-slate-200 shadow-none p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="font-semibold text-slate-900">
                       {item.title}
                     </span>
-                    <Badge variant="default">Rev #{item.revisionNo}</Badge>
-                    <Badge variant="primary">{formatPublicationLabel(item.publicationStatus)}</Badge>
-                    <Badge
-                      variant={
-                        item.status === 'APPROVED'
-                          ? 'success'
-                          : item.status === 'REJECTED' || item.status === 'CHANGES_REQUESTED'
-                            ? 'warning'
-                            : 'default'
-                      }
-                    >
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    <span>Rev #{item.revisionNo}</span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span>{formatPublicationLabel(item.publicationStatus)}</span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          item.status === 'APPROVED'
+                            ? 'bg-emerald-500'
+                            : item.status === 'REJECTED' || item.status === 'CHANGES_REQUESTED'
+                              ? 'bg-amber-500'
+                              : item.status === 'PENDING_REVIEW'
+                                ? 'bg-sky-500'
+                                : 'bg-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
                       {formatReviewLabel(item.status)}
-                    </Badge>
+                    </span>
                   </div>
                   {item.reason && (
                     <p className="text-xs text-amber-800 dark:text-amber-300">
@@ -245,7 +252,7 @@ export function TeacherContributionsPage() {
                 </div>
                 <Link
                   to={`/teacher/courses/${item.courseId}/edit`}
-                  className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
                 >
                   {item.status === 'PENDING_REVIEW' ? 'View' : 'Edit'}
                 </Link>

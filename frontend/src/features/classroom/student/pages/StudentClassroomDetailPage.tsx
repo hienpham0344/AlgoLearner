@@ -46,20 +46,20 @@ function StudentAnnouncementNotification({ classId }: { classId: string }) {
       {unreadAnnouncementNotif && (
         <aside
           aria-label="New Course Announcement Alert"
-          className="mb-5 p-4 rounded-xl bg-blue-50/90 border border-blue-200/90 text-blue-900 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in"
+          className="mb-5 p-4 rounded-xl bg-[#d64527]/5 border border-[#d64527]/20 text-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in"
         >
           <div className="flex items-start sm:items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-8 h-8 rounded-lg bg-[#d64527]/10 text-[#d64527] flex items-center justify-center shrink-0">
               <Bell size={16} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-blue-900 uppercase tracking-wider">
+                <span className="text-xs font-semibold text-slate-900">
                   New Course Announcement
                 </span>
-                <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-[#d64527]" />
               </div>
-              <p className="text-xs text-blue-800 font-medium mt-0.5">
+              <p className="text-xs text-slate-700 mt-0.5">
                 {unreadAnnouncementNotif.message}
               </p>
             </div>
@@ -72,14 +72,14 @@ function StudentAnnouncementNotification({ classId }: { classId: string }) {
                 markNotificationRead(unreadAnnouncementNotif.id);
                 setSearchParams({ tab: 'announcements', announcementId: unreadAnnouncementNotif.announcementId });
               }}
-              className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl h-8 px-3"
+              className="text-xs font-medium rounded-lg h-8 px-3"
             >
               View Announcement →
             </Button>
             <button
               type="button"
               onClick={() => markNotificationRead(unreadAnnouncementNotif.id)}
-              className="text-xs font-medium text-blue-600 hover:text-blue-900 px-2 py-1"
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1"
             >
               Dismiss
             </button>

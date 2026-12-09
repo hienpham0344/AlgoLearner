@@ -9,9 +9,6 @@ import { classroomHref } from '@/features/classroom/navigation/classroomNavigati
 import { assignmentError } from '../api/assignmentApi';
 import type { AssignmentSummaryView } from '../types';
 import { useAssignmentList } from '../hooks/useAssignments';
-import { AssignmentStatusBadge } from '../components/shared/AssignmentStatusBadge';
-import { AssignmentTypeBadge } from '../components/shared/AssignmentTypeBadge';
-import { DeadlineBadge } from '../components/shared/DeadlineBadge';
 import { ScoreDisplay } from '../components/shared/ScoreDisplay';
 
 export interface StudentAssignmentsContentProps {
@@ -92,22 +89,44 @@ export function StudentAssignmentsContent({ items, pending, error, onRetry, item
                 inert={!assignment}
                 aria-hidden={!assignment || undefined}
                 to={assignment ? itemHref(assignment) : '#'}
-                className={`p-5 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 block group${assignment ? ' classroom-content-reveal' : ''}`}
+                className={`p-5 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4 block group${assignment ? ' classroom-content-reveal' : ''}`}
               >
                 <div className="space-y-1.5 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {assignment ? <>
-                    <AssignmentTypeBadge type={assignment.type} />
-                    <AssignmentStatusBadge
-                      status={assignment.status}
-                      startTime={assignment.startTime}
-                      deadline={assignment.deadline}
-                    />
-                    <DeadlineBadge deadline={assignment.deadline} />
-                    </> : <AssignmentPendingBadge className="w-40" />}
+                  <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600">
+                    {assignment ? (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              assignment.status === 'PUBLISHED'
+                                ? 'bg-emerald-500'
+                                : assignment.status === 'CLOSED'
+                                  ? 'bg-slate-400'
+                                  : 'bg-amber-500'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          {assignment.status === 'PUBLISHED'
+                            ? 'Published'
+                            : assignment.status === 'CLOSED'
+                              ? 'Closed'
+                              : 'Draft'}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span>{String(assignment.type).replace(/_/g, ' ')}</span>
+                        {assignment.deadline && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>Due {new Date(assignment.deadline).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</span>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <AssignmentPendingBadge className="w-40" />
+                    )}
                   </div>
 
-                  <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600 group-hover:underline truncate">
+                  <h3 className="text-base font-semibold text-slate-900 group-hover:underline truncate">
                     {assignment ? assignment.title : <AssignmentPendingValue className="w-56" />}
                   </h3>
 
@@ -131,8 +150,8 @@ export function StudentAssignmentsContent({ items, pending, error, onRetry, item
                     {assignment ? <ScoreDisplay score={isPreview ? null : assignment.myBestScore} /> : <AssignmentPendingValue className="w-12" />}
                   </div>
 
-                  <span className="p-2 rounded-xl bg-slate-50 text-slate-400 group-hover:bg-slate-900 group-hover:text-white transition-colors">
-                    <ArrowRight size={16} />
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-transparent text-[#d64527] transition-colors group-hover:bg-[#d64527] group-hover:text-white group-focus-visible:ring-2 group-focus-visible:ring-[#d64527] group-focus-visible:ring-offset-2">
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </span>
                 </div>
               </Link>

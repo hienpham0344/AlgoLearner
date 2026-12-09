@@ -228,20 +228,21 @@ function TeacherQuizCreateContent() {
             )}
           </div>
 
-          {/* Quick config summary pill bar */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
-            <span className="font-semibold text-slate-900">Current Configuration:</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">{config.kind}</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">Max {config.maxAttempts} attempt(s)</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">
-              {config.timeLimitSeconds ? `${Math.round(config.timeLimitSeconds / 60)} mins` : 'Untimed'}
-            </span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">Scoring: {config.scoring}</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">Publication: {config.publication}</span>
+          {/* Quick config summary */}
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
+            <span>{config.kind === 'GRADED' ? 'Graded' : 'Ungraded'}</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>Max {config.maxAttempts} {config.maxAttempts === 1 ? 'attempt' : 'attempts'}</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>{config.timeLimitSeconds ? `${Math.round(config.timeLimitSeconds / 60)} min` : 'Untimed'}</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>Scoring: {String(config.scoring).toLowerCase().replace(/_/g, ' ')}</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>Release: {String(config.publication).toLowerCase().replace(/_/g, ' ')}</span>
             <button
               type="button"
               onClick={() => setIsSettingsModalOpen(true)}
-              className="ml-auto text-xs font-bold text-indigo-600 hover:underline"
+              className="ml-auto rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
             >
               Edit all settings →
             </button>

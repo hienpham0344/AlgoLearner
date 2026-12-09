@@ -2,7 +2,7 @@ import { QuizBadgeLoading } from '../components/shared/QuizLoading';
 import { LoadingValue } from '@/components/ui/LoadingScreen';
 import React, { useState } from 'react';
 import { useParams, useNavigate, Navigate } from 'react-router-dom';
-import { Clock, AlertTriangle, Award, CheckCircle2 } from 'lucide-react';
+import { Clock, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ClassroomShell } from '@/features/classroom/components/ClassroomShell';
 import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
@@ -11,8 +11,6 @@ import { useAuth } from '@/hooks/useAuth';
 import { useQuizDetail } from '../hooks/useQuizDetail';
 import { useStartOrResumeAttempt } from '../hooks/useQuizAttempt';
 import { useQuizAttemptList, useQuizResult } from '../hooks/useQuizResult';
-import { QuizStatusBadge } from '../components/shared/QuizStatusBadge';
-import { QuizKindBadge } from '../components/shared/QuizKindBadge';
 import { AttemptHistoryCard } from '../components/student/AttemptHistoryCard';
 import { formatVietnamDateTime, formatDurationHuman, isPastDeadline } from '../utils/timeUtils';
 import { canStudentStartAttempt } from '../utils/quizValidation';
@@ -85,9 +83,34 @@ function StudentQuizDetailContent({ model }: { model: ClassroomShellModel }) {
         {isQuizLoading && <span className="sr-only" role="status">Loading quiz briefing…</span>}
         {/* Header */}
         <div>
-          <div className="mt-2 flex items-center gap-2">
-            {quiz ? <QuizStatusBadge status={quiz.status} /> : <QuizBadgeLoading />}
-            {quiz ? <QuizKindBadge kind={quiz.kind} /> : <QuizBadgeLoading />}
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] font-normal text-slate-600">
+            {quiz ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-slate-700">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      quiz.status === 'PUBLISHED'
+                        ? 'bg-emerald-600/80'
+                        : quiz.status === 'CLOSED'
+                          ? 'bg-slate-400'
+                          : 'bg-amber-500'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {quiz.status === 'PUBLISHED' ? 'Published' : quiz.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                </span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span>{quiz.kind === 'GRADED' ? 'Graded' : 'Ungraded'}</span>
+                {quiz.timeLimitSeconds ? (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span>{formatDurationHuman(quiz.timeLimitSeconds)}</span>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <QuizBadgeLoading />
+            )}
           </div>
           <h1 className="mt-1 text-2xl font-bold text-slate-900" aria-hidden={isQuizLoading || undefined}>{quiz?.title ?? <LoadingValue width="24ch" />}</h1>
         </div>
@@ -147,30 +170,28 @@ function StudentQuizDetailContent({ model }: { model: ClassroomShellModel }) {
 
         {/* Official Score Card if available */}
         {result?.finalScore != null && (
-          <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-white">
-                <Award size={20} />
-              </div>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">
-                  Your Official Score
-                </p>
-                <p className="text-xl font-extrabold text-slate-900">
-                  {Number(result.finalScore).toFixed(2)}%
-                </p>
-              </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-5 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500">
+                Your official score
+              </p>
+              <p className="text-xl font-semibold text-slate-900">
+                {Number(result.finalScore).toFixed(2)}%
+              </p>
             </div>
 
             {result.completed != null && (
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
-                  result.completed
-                    ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border border-rose-200 bg-rose-50 text-rose-800'
+                className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                  result.completed ? 'text-emerald-700' : 'text-rose-700'
                 }`}
               >
-                <CheckCircle2 size={13} />
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    result.completed ? 'bg-emerald-500' : 'bg-rose-500'
+                  }`}
+                  aria-hidden="true"
+                />
                 {result.completed ? 'Passed' : 'Not completed'}
               </span>
             )}
@@ -198,14 +219,14 @@ function StudentQuizDetailContent({ model }: { model: ClassroomShellModel }) {
               <p className="text-xs text-slate-500 mb-3">
                 When you start, the server timer will begin counting down. Ensure you have a stable connection.
               </p>
-              <Button
+              <button
                 type="button"
                 onClick={handleStartOrResume}
                 disabled={startMutation.isPending}
-                className="w-full sm:w-auto px-8 font-bold"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-[#d64527] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#b8381d] active:bg-[#9f2f18] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {startMutation.isPending ? 'Starting…' : 'Start Quiz Attempt →'}
-              </Button>
+              </button>
             </div>
           ) : (
             <div className="flex items-center justify-center gap-2 text-xs font-semibold text-rose-700 bg-rose-50 p-3 rounded-lg border border-rose-200">

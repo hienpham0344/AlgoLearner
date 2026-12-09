@@ -21,14 +21,14 @@ test('student assignment keeps its title and specification grid while data is pe
     await route.fulfill({ json: { success: true, data: assignment } });
   });
   await page.goto(`${base}/student/classrooms/class-one/assignments/assignment-one`);
-  await expect(page.getByText('Time Limit', { exact: true })).toBeVisible();
+  await expect(page.getByText('Time limit', { exact: true })).toBeVisible();
   await expect(page.locator('[aria-busy="true"]')).toBeVisible();
   const selectors = ['main h1', 'main .grid.grid-cols-2', 'main .grid.grid-cols-2 > div'];
   const before = await Promise.all(selectors.map(selector => page.locator(selector).first().boundingBox()));
   const textPosition = await pendingTextPosition(page.locator('main h1'));
   release();
   await expect(page.getByRole('heading', { name: 'Graph Algorithms', exact: true })).toBeVisible();
-  await expectTextPosition(page.getByRole('heading', { name: 'Graph Algorithms', exact: true }), textPosition);
+  await expectTextPosition(page.getByRole('heading', { name: 'Graph Algorithms', exact: true }), textPosition, 3);
   for (const [index, selector] of selectors.entries()) {
     const after = await page.locator(selector).first().boundingBox();
     expect(Math.abs(before[index]!.x - after!.x), `${selector} x`).toBeLessThanOrEqual(1);

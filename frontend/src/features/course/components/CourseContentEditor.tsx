@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import type {
   AnswerVisibility,
   BlockType,
@@ -150,7 +149,7 @@ export function CourseContentEditor({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 ">
         <div className="flex flex-wrap gap-2" role="tablist">
           {(['metadata', 'lessons', 'quizzes'] as const).map((tab) => (
             <button
@@ -162,7 +161,7 @@ export function CourseContentEditor({
               className={`rounded-lg px-3.5 py-2 text-sm font-medium capitalize transition ${
                 activeTab === tab
                   ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                  : 'text-slate-600 hover:bg-slate-100  '
               }`}
             >
               {tab === 'lessons'
@@ -175,14 +174,14 @@ export function CourseContentEditor({
         </div>
 
         {!readOnly && (
-          <Button type="submit" variant="primary" disabled={saving}>
+          <Button type="submit" variant="outline" disabled={saving}>
             {saving ? 'Saving...' : saveLabel}
           </Button>
         )}
       </div>
 
       {activeTab === 'metadata' && (
-        <Card className="p-5 space-y-4">
+        <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
           <div>
             <label
               htmlFor="course-meta-title"
@@ -277,15 +276,15 @@ export function CourseContentEditor({
               />
             </div>
           </div>
-        </Card>
+        </div>
       )}
 
       {activeTab === 'lessons' && (
         <div className="space-y-4">
           {content.lessons.map((lesson, lIdx) => (
-            <Card key={lesson.id ?? `new-lesson-${lIdx}`} className="p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
-                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <div key={lesson.id ?? `new-lesson-${lIdx}`} className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 ">
+                <span className="text-sm font-semibold text-slate-900 ">
                   Lesson {lIdx + 1} {lesson.id ? '' : '(New)'}
                 </span>
                 {!readOnly && (
@@ -370,7 +369,7 @@ export function CourseContentEditor({
               </div>
 
               <div className="flex flex-wrap items-center gap-4">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 ">
                   <input
                     type="checkbox"
                     disabled={readOnly}
@@ -397,7 +396,7 @@ export function CourseContentEditor({
                 {lesson.blocks.map((block, bIdx) => (
                   <div
                     key={bIdx}
-                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2 dark:border-slate-800 dark:bg-slate-900/40"
+                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2  "
                   >
                     <div className="flex items-center justify-between gap-2">
                       <select
@@ -522,23 +521,23 @@ export function CourseContentEditor({
                 {!readOnly && (
                   <Button
                     type="button"
-                    variant="secondary"
+                    variant="outline" className="bg-white text-slate-800 border border-slate-300 rounded-[6px] text-sm font-medium px-3 py-2 hover:bg-slate-50 shadow-none"
                     size="sm"
                     onClick={() =>
                       updateLesson(lIdx, { blocks: [...lesson.blocks, emptyBlock('TEXT')] })
                     }
                   >
-                    <Plus className="mr-1 h-3.5 w-3.5" /> Add block
+                    <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add block
                   </Button>
                 )}
               </div>
-            </Card>
+            </div>
           ))}
 
           {!readOnly && (
             <Button
               type="button"
-              variant="secondary"
+              variant="outline" className="bg-white text-slate-800 border border-slate-300 rounded-[6px] text-sm font-medium px-3 py-2 hover:bg-slate-50 shadow-none"
               onClick={() => updateField('lessons', [...content.lessons, emptyLesson()])}
             >
               <Plus className="mr-1.5 h-4 w-4" /> Add lesson
@@ -550,9 +549,9 @@ export function CourseContentEditor({
       {activeTab === 'quizzes' && (
         <div className="space-y-4">
           {content.quizzes.map((quiz, qzIdx) => (
-            <Card key={quiz.id ?? `new-quiz-${qzIdx}`} className="p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
-                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <div key={quiz.id ?? `new-quiz-${qzIdx}`} className="p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3 ">
+                <span className="text-sm font-semibold text-slate-900 ">
                   Quiz {qzIdx + 1}: {quiz.title}
                 </span>
                 {!readOnly && (
@@ -702,7 +701,7 @@ export function CourseContentEditor({
                 </div>
               </div>
 
-              <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 ">
                 <input
                   type="checkbox"
                   disabled={readOnly}
@@ -719,7 +718,7 @@ export function CourseContentEditor({
                 {quiz.questions.map((q, qIdx) => (
                   <div
                     key={q.id ?? `new-q-${qIdx}`}
-                    className="rounded border border-slate-200 p-3 space-y-2 dark:border-slate-800"
+                    className="rounded border border-slate-200 p-3 space-y-2 "
                   >
                     <div className="flex items-center justify-between gap-2">
                       <select
@@ -800,23 +799,23 @@ export function CourseContentEditor({
                 {!readOnly && (
                   <Button
                     type="button"
-                    variant="secondary"
+                    variant="outline" className="bg-white text-slate-800 border border-slate-300 rounded-[6px] text-sm font-medium px-3 py-2 hover:bg-slate-50 shadow-none"
                     size="sm"
                     onClick={() =>
                       updateQuiz(qzIdx, { questions: [...quiz.questions, emptyQuestion()] })
                     }
                   >
-                    <Plus className="mr-1 h-3.5 w-3.5" /> Add question
+                    <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add question
                   </Button>
                 )}
               </div>
-            </Card>
+            </div>
           ))}
 
           {!readOnly && (
             <Button
               type="button"
-              variant="secondary"
+              variant="outline" className="bg-white text-slate-800 border border-slate-300 rounded-[6px] text-sm font-medium px-3 py-2 hover:bg-slate-50 shadow-none"
               onClick={() => updateField('quizzes', [...content.quizzes, emptyQuiz()])}
             >
               <Plus className="mr-1.5 h-4 w-4" /> Add quiz

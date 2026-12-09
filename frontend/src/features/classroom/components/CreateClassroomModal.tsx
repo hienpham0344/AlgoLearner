@@ -278,7 +278,7 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={busy} className="bg-slate-900 text-white">
+            <Button type="submit" size="sm" disabled={busy}>
               {busy ? 'Creating…' : 'Create Classroom'}
             </Button>
           </div>

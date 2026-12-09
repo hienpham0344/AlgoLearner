@@ -14,8 +14,6 @@ import {
   useDuplicateQuiz,
 } from '../hooks/useQuizzes';
 import type { QuizStatus } from '../types';
-import { QuizStatusBadge } from '../components/shared/QuizStatusBadge';
-import { QuizKindBadge } from '../components/shared/QuizKindBadge';
 import { formatVietnamDateTime, formatDurationHuman } from '../utils/timeUtils';
 import { quizError } from '../api/quizApi';
 import { QuizStatusAction } from '../components/teacher/QuizStatusAction';
@@ -228,13 +226,27 @@ function TeacherQuizzesList({ classId, model }: { classId: string; model: Classr
                 className={QUIZ_LIST_ROW_CLASS}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <QuizStatusBadge status={quiz.status} />
-                    <QuizKindBadge kind={quiz.kind} />
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5 text-xs text-slate-600">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          quiz.status === 'PUBLISHED'
+                            ? 'bg-emerald-500'
+                            : quiz.status === 'CLOSED'
+                              ? 'bg-slate-400'
+                              : 'bg-amber-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      {quiz.status === 'PUBLISHED' ? 'Published' : quiz.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span>{quiz.kind === 'GRADED' ? 'Graded' : 'Ungraded'}</span>
                     {quiz.timeLimitSeconds && (
-                      <span className="text-xs text-slate-500">
-                        ⏱ {formatDurationHuman(quiz.timeLimitSeconds)}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span>{formatDurationHuman(quiz.timeLimitSeconds)}</span>
+                      </>
                     )}
                   </div>
 

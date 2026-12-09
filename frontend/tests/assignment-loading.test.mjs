@@ -28,7 +28,7 @@ test('assignment briefing pending and ready keep the same metadata labels and di
     durationMinutes: 30, maxAttempts: 3, myRemainingAttempts: 2, myBestScore: 9,
     startTime: null, deadline: null, allowLateSubmission: false,
   }, onStart() {} });
-  for (const label of ['Time Limit', 'Attempts', 'Start Time', 'My Best Score', 'View Submission History']) {
+  for (const label of ['Time limit', 'Attempts', 'Start time', 'Best score', 'View Submission History']) {
     assert.ok(pending.body.textContent.includes(label));
     assert.ok(ready.body.textContent.includes(label));
   }
