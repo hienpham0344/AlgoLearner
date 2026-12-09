@@ -1,4 +1,4 @@
-import { AssignmentPendingBadge, AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
+import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Plus, FileText, Copy, Trash2, Edit2, Users, Search } from 'lucide-react';
@@ -191,7 +191,7 @@ function TeacherAssignmentsList({ classId, model }: { classId: string; model: Cl
                   <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600">
                     {assignment ? (
                       <>
-                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                        <span role="status" className="inline-flex items-center gap-1.5 font-medium text-slate-700">
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${
                               assignment.status === 'PUBLISHED'
@@ -202,7 +202,7 @@ function TeacherAssignmentsList({ classId, model }: { classId: string; model: Cl
                             }`}
                             aria-hidden="true"
                           />
-                          {assignment.status === 'PUBLISHED' ? 'Published' : assignment.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                          {assignment.status === 'PUBLISHED' ? 'Published' : assignment.status === 'CLOSED' ? 'Closed' : assignment.status === 'SCHEDULED' ? 'Scheduled' : 'Draft'}
                         </span>
                         <span aria-hidden="true" className="text-slate-300">·</span>
                         <span>{String(assignment.type).replace(/_/g, ' ')}</span>
@@ -214,7 +214,7 @@ function TeacherAssignmentsList({ classId, model }: { classId: string; model: Cl
                         )}
                       </>
                     ) : (
-                      <AssignmentPendingBadge className="w-40" />
+                      <AssignmentPendingValue className="w-40" />
                     )}
                   </div>
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AssignmentPendingBadge, AssignmentPendingValue } from '../shared/AssignmentPendingValue';
+import { AssignmentPendingValue } from '../shared/AssignmentPendingValue';
 import { AlertCircle, Play, History } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { AssignmentDetailView, AttemptView } from '../../types';
@@ -34,7 +34,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
         <div className="flex flex-wrap items-center gap-2 text-[13px] font-normal text-slate-600">
           {assignment ? (
             <>
-              <span className="inline-flex items-center gap-1.5 text-slate-700">
+              <span role="status" className="inline-flex items-center gap-1.5 text-slate-700">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     assignment.status === 'PUBLISHED'
@@ -45,7 +45,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
                   }`}
                   aria-hidden="true"
                 />
-                {assignment.status === 'PUBLISHED' ? 'Published' : assignment.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                {assignment.status === 'PUBLISHED' ? 'Published' : assignment.status === 'CLOSED' ? 'Closed' : assignment.status === 'SCHEDULED' ? 'Scheduled' : 'Draft'}
               </span>
               <span aria-hidden="true" className="text-slate-300">·</span>
               <span>{String(assignment.type).replace(/_/g, ' ')}</span>
@@ -62,7 +62,7 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
               )}
             </>
           ) : (
-            <AssignmentPendingBadge className="w-24" />
+            <AssignmentPendingValue className="w-24" />
           )}
         </div>
 
