@@ -167,7 +167,10 @@ test('notification dropdown marks all unread demo notifications as read and disa
   assert.equal(markAllBtn.disabled, false);
   assert.ok(panel().querySelectorAll('.notification-menu-item[data-unread="true"]').length > 0);
 
-  await act(async () => markAllBtn.click());
+  await act(async () => {
+    markAllBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+  });
   assert.equal(panel().querySelectorAll('.notification-menu-item[data-unread="true"]').length, 0);
   assert.equal(markAllBtn.disabled, true);
 });
