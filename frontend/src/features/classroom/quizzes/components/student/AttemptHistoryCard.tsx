@@ -68,7 +68,7 @@ export const AttemptHistoryCard: React.FC<AttemptHistoryCardProps> = ({
                         isSubmitted
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                           : isActive
-                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 animate-pulse'
+                            ? 'bg-slate-100 text-slate-700 border border-slate-200 animate-pulse'
                             : 'bg-rose-50 text-rose-700 border border-rose-200'
                       }`}
                     >
@@ -101,7 +101,7 @@ export const AttemptHistoryCard: React.FC<AttemptHistoryCardProps> = ({
                 {isActive && (
                   <Link
                     to={`/student/classrooms/${encodeURIComponent(classroomId)}/quizzes/${encodeURIComponent(quizId)}/attempt`}
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#d64527] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#b8381d] transition-colors"
                   >
                     Resume <ArrowRight size={13} />
                   </Link>

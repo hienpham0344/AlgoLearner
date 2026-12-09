@@ -1,14 +1,10 @@
 import React from 'react';
 import { AssignmentPendingBadge, AssignmentPendingValue } from '../shared/AssignmentPendingValue';
-import { Calendar, Clock, Award, AlertCircle, Play, History } from 'lucide-react';
+import { AlertCircle, Play, History } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Button } from '@/components/ui/Button';
 import type { AssignmentDetailView, AttemptView } from '../../types';
 import { formatVietnamDateTime } from '../../utils/timeUtils';
 import { canStudentStartAttempt } from '../../utils/assignmentRules';
-import { AssignmentStatusBadge } from '../shared/AssignmentStatusBadge';
-import { AssignmentTypeBadge } from '../shared/AssignmentTypeBadge';
-import { DeadlineBadge } from '../shared/DeadlineBadge';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer';
 
 interface StudentAssignmentBriefingProps {
@@ -35,9 +31,39 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
       {!assignment && <span className="sr-only" role="status">Loading assignment details…</span>}
       {/* Header Card */}
       <div className="p-6 sm:p-8 rounded-3xl border border-slate-200 bg-white shadow-xs space-y-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <>{assignment ? <AssignmentTypeBadge type={assignment.type} /> : <AssignmentPendingBadge className="w-16" />}</>
-          {assignment ? <><AssignmentStatusBadge status={assignment.status} startTime={assignment.startTime} deadline={assignment.deadline} /><DeadlineBadge deadline={assignment.deadline} allowLate={assignment.allowLateSubmission} /></> : <AssignmentPendingBadge className="w-24" />}
+        <div className="flex flex-wrap items-center gap-2 text-[13px] font-normal text-slate-600">
+          {assignment ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 text-slate-700">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    assignment.status === 'PUBLISHED'
+                      ? 'bg-emerald-600/80'
+                      : assignment.status === 'CLOSED'
+                        ? 'bg-slate-400'
+                        : 'bg-amber-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                {assignment.status === 'PUBLISHED' ? 'Published' : assignment.status === 'CLOSED' ? 'Closed' : 'Draft'}
+              </span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span>{String(assignment.type).replace(/_/g, ' ')}</span>
+              {assignment.deadline ? (
+                <>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span>Due {formatVietnamDateTime(assignment.deadline)}</span>
+                </>
+              ) : (
+                <>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span>No deadline</span>
+                </>
+              )}
+            </>
+          ) : (
+            <AssignmentPendingBadge className="w-24" />
+          )}
         </div>
 
         <div>
@@ -50,47 +76,39 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
         </div>
 
         {/* Assessment Specs Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-100">
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase block mb-1 flex items-center gap-1">
-              <Clock size={12} /> Time Limit
-            </span>
-            <span className="text-sm font-bold text-slate-900">
-              {!assignment ? <AssignmentPendingValue className="w-16" /> : assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'No Limit'}
-            </span>
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-slate-200">
+          <div>
+            <dt className="text-xs text-slate-500 mb-1">Time limit</dt>
+            <dd className="text-sm font-medium text-slate-900">
+              {!assignment ? <AssignmentPendingValue className="w-16" /> : assignment.durationMinutes ? `${assignment.durationMinutes} mins` : 'No limit'}
+            </dd>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase block mb-1 flex items-center gap-1">
-              <Award size={12} /> Attempts
-            </span>
-            <span className="text-sm font-bold text-slate-900">
+          <div>
+            <dt className="text-xs text-slate-500 mb-1">Attempts</dt>
+            <dd className="text-sm font-medium text-slate-900">
               {!assignment ? <AssignmentPendingValue className="w-20" /> : assignment.maxAttempts === 0
                 ? 'Unlimited'
                 : `${assignment.myRemainingAttempts ?? assignment.maxAttempts} remaining`}
-            </span>
+            </dd>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase block mb-1 flex items-center gap-1">
-              <Calendar size={12} /> Start Time
-            </span>
-            <span className="text-xs font-bold text-slate-900">
-              {!assignment ? <AssignmentPendingValue className="w-24" /> : assignment.startTime ? formatVietnamDateTime(assignment.startTime) : 'Available Now'}
-            </span>
+          <div>
+            <dt className="text-xs text-slate-500 mb-1">Start time</dt>
+            <dd className="text-sm font-medium text-slate-900">
+              {!assignment ? <AssignmentPendingValue className="w-24" /> : assignment.startTime ? formatVietnamDateTime(assignment.startTime) : 'Available now'}
+            </dd>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase block mb-1">
-              My Best Score
-            </span>
-            <span className="text-sm font-bold text-slate-900">
+          <div>
+            <dt className="text-xs text-slate-500 mb-1">Best score</dt>
+            <dd className="text-sm font-medium text-slate-900">
               {!assignment ? <AssignmentPendingValue className="w-16" /> : assignment.myBestScore !== null && assignment.myBestScore !== undefined
                 ? `${assignment.myBestScore} pts`
                 : '—'}
-            </span>
+            </dd>
           </div>
-        </div>
+        </dl>
 
         {/* Action Controls */}
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -102,21 +120,26 @@ export const StudentAssignmentBriefing: React.FC<StudentAssignmentBriefingProps>
           </Link>}
 
           <div>
-            {!assignment ? <Button size="lg" disabled className="w-full sm:w-auto font-bold gap-2 bg-slate-900 text-white"><Play size={16} />Start Assessment</Button> : hasActiveAttempt ? (
-              <Link to="workspace">
-                <Button size="lg" className="w-full sm:w-auto font-bold gap-2 bg-slate-900 hover:bg-slate-800 text-white">
-                  <Play size={16} /> Resume In-Progress Attempt
-                </Button>
+            {!assignment ? (
+              <button type="button" disabled className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-[#d64527] px-5 py-2.5 text-sm font-medium text-white opacity-50 cursor-not-allowed">
+                <Play className="h-4 w-4" aria-hidden="true" />Start Assessment
+              </button>
+            ) : hasActiveAttempt ? (
+              <Link
+                to="workspace"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-[#d64527] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#b8381d] active:bg-[#9f2f18] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] focus-visible:ring-offset-2"
+              >
+                <Play className="h-4 w-4" aria-hidden="true" /> Resume In-Progress Attempt
               </Link>
             ) : allowed || preview ? (
-              <Button
-                size="lg"
+              <button
+                type="button"
                 onClick={onStart}
                 disabled={isStarting || (preview && assignment.questions.length === 0)}
-                className="w-full sm:w-auto font-bold gap-2 bg-slate-900 hover:bg-slate-800 text-white"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-[#d64527] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#b8381d] active:bg-[#9f2f18] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <Play size={16} /> {isStarting ? 'Starting Assessment...' : 'Start Assessment'}
-              </Button>
+                <Play className="h-4 w-4" aria-hidden="true" /> {isStarting ? 'Starting Assessment...' : 'Start Assessment'}
+              </button>
             ) : (
               <div className="flex items-center gap-2 p-3 bg-slate-100 rounded-xl text-xs text-slate-600 font-medium">
                 <AlertCircle size={14} className="text-slate-500 shrink-0" />

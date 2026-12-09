@@ -20,7 +20,7 @@ export function StudentClassmatesPanel({ classId }: { classId: string }) {
         : <div className="divide-y divide-slate-100">{members.map(member => <div key={member.studentId} className="py-3 flex items-center gap-3">
           <UserAvatar name={member.fullName} size="md" />
           <div><p className="text-sm font-semibold text-slate-900">{member.fullName}
-            {!source.isPreview && member.studentId === (persona?.id ?? user?.id) && <span className="ml-2 text-xs text-blue-700">You</span>}
+            {!source.isPreview && member.studentId === (persona?.id ?? user?.id) && <span className="ml-2 text-xs font-medium text-[#d64527]">You</span>}
           </p><p className="text-xs text-slate-600">@{member.username}</p></div>
         </div>)}</div>}
   </section>;

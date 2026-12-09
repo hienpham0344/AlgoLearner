@@ -15,9 +15,6 @@ import {
   useCloneAssignment,
 } from '../hooks/useAssignments';
 import type { AssignmentStatus, CreateAssignmentRequest } from '../types';
-import { AssignmentStatusBadge } from '../components/shared/AssignmentStatusBadge';
-import { AssignmentTypeBadge } from '../components/shared/AssignmentTypeBadge';
-import { DeadlineBadge } from '../components/shared/DeadlineBadge';
 import { AssignmentFormModal } from '../components/teacher/AssignmentFormModal';
 import { AssignmentStatusAction } from '../components/teacher/AssignmentStatusAction';
 import { CloneAssignmentModal } from '../components/teacher/CloneAssignmentModal';
@@ -191,21 +188,39 @@ function TeacherAssignmentsList({ classId, model }: { classId: string; model: Cl
                 className={`p-5 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs${assignment ? ' classroom-content-reveal' : ''}`}
               >
                 <div className="space-y-1.5 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {assignment ? <>
-                    <AssignmentTypeBadge type={assignment.type} />
-                    <AssignmentStatusBadge
-                      status={assignment.status}
-                      startTime={assignment.startTime}
-                      deadline={assignment.deadline}
-                    />
-                    <DeadlineBadge deadline={assignment.deadline} />
-                    </> : <AssignmentPendingBadge className="w-40" />}
+                  <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600">
+                    {assignment ? (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              assignment.status === 'PUBLISHED'
+                                ? 'bg-emerald-500'
+                                : assignment.status === 'CLOSED'
+                                  ? 'bg-slate-400'
+                                  : 'bg-amber-500'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          {assignment.status === 'PUBLISHED' ? 'Published' : assignment.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span>{String(assignment.type).replace(/_/g, ' ')}</span>
+                        {assignment.deadline && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>Due {new Date(assignment.deadline).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</span>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <AssignmentPendingBadge className="w-40" />
+                    )}
                   </div>
 
                   <Link
                     to={`/teacher/classrooms/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignment?.id ?? '')}`}
-                    className="text-base font-bold text-slate-900 hover:text-blue-600 hover:underline block truncate"
+                    className="text-base font-bold text-slate-900 hover:underline block truncate"
                   >
                     {assignment ? assignment.title : <AssignmentPendingValue className="w-56" />}
                   </Link>

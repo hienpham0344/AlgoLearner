@@ -105,11 +105,11 @@ export const StudentClassroomListPage: React.FC = () => {
         description="Access your enrolled courses, view assignments, and track your practice progress."
         primaryAction={
           <Button
-            size="sm"
+            size="lg"
             onClick={() => setIsJoinModalOpen(true)}
-            className="h-10 px-4 bg-slate-900 text-white hover:bg-slate-800 rounded-xl font-semibold text-xs shadow-xs"
+            className="h-11 px-5 rounded-lg font-semibold text-[15px]"
           >
-            <Plus size={15} className="mr-1.5 shrink-0" aria-hidden="true" />
+            <Plus size={18} className="mr-2 shrink-0" aria-hidden="true" />
             Join Class
           </Button>
         }

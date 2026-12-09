@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Send } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { CourseContentEditor } from '../components/CourseContentEditor';
@@ -78,17 +77,32 @@ export function TeacherCourseEditorPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/teacher/courses"
-            className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+            className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to contributions
           </Link>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="primary">{formatPublicationLabel(summary.publicationStatus)}</Badge>
-            <Badge variant={isPendingReview ? 'warning' : 'default'}>
-              {formatReviewLabel(summary.status)}
-            </Badge>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 text-xs text-slate-600">
+              <span>{formatPublicationLabel(summary.publicationStatus)}</span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    summary.status === 'APPROVED'
+                      ? 'bg-emerald-500'
+                      : summary.status === 'REJECTED' || summary.status === 'CHANGES_REQUESTED'
+                        ? 'bg-amber-500'
+                        : summary.status === 'PENDING_REVIEW'
+                          ? 'bg-sky-500'
+                          : 'bg-slate-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                {formatReviewLabel(summary.status)}
+              </span>
+            </div>
             {!isPendingReview && (
               <Button
                 variant="primary"

@@ -11,7 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { LessonBlockRenderer } from '../components/LessonBlockRenderer';
@@ -56,7 +55,7 @@ export function CourseLearningPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to={`/student/courses/${courseId}`}
-            className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+            className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Course overview
@@ -79,13 +78,13 @@ export function CourseLearningPage() {
             className={`${outlineOpen ? 'block' : 'hidden'} lg:block lg:col-span-1`}
             aria-label="Course lesson outline"
           >
-            <Card className="p-4 space-y-3 lg:sticky lg:top-6">
+            <Card className="bg-[#141518] border-[#26272b] p-4 space-y-3 lg:sticky lg:top-6">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h2 className="text-sm font-semibold text-slate-100">
                   Outline
                 </h2>
                 {progress && (
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="text-xs text-slate-400">
                     {Math.round(progress.progressPercent)}%
                   </span>
                 )}
@@ -102,8 +101,8 @@ export function CourseLearningPage() {
                           onClick={() => setOutlineOpen(false)}
                           className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition ${
                             isCurrent
-                              ? 'bg-slate-900 text-white font-medium dark:bg-slate-100 dark:text-slate-900'
-                              : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                              ? 'bg-slate-800 text-slate-100 font-medium'
+                              : 'text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'
                           }`}
                         >
                           <span className="truncate">
@@ -111,15 +110,13 @@ export function CourseLearningPage() {
                           </span>
                           {item.completed && (
                             <CheckCircle2
-                              className={`h-3.5 w-3.5 shrink-0 ${
-                                isCurrent ? 'text-emerald-400 dark:text-emerald-600' : 'text-emerald-600 dark:text-emerald-400'
-                              }`}
+                              className="h-3.5 w-3.5 shrink-0 text-emerald-400"
                               aria-label="Completed"
                             />
                           )}
                         </Link>
                       ) : (
-                        <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-400">
+                        <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-500">
                           <span className="truncate">
                             {idx + 1}. {item.title}
                           </span>
@@ -154,22 +151,29 @@ export function CourseLearningPage() {
                 </div>
               </Card>
             ) : (
-              <Card className="p-6 space-y-6">
+              <Card className="bg-[#141518] border-[#26272b] p-6 space-y-6">
                 {!isEnrolled && lessonQuery.data.preview && (
-                  <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+                  <div className="rounded-lg border border-slate-800 bg-[#1a1b1f] px-4 py-3 text-sm text-slate-300">
                     You are viewing a free preview lesson. Enroll in the course to track progress and take quizzes.
                   </div>
                 )}
 
-                <div className="space-y-2 border-b border-slate-200 pb-4 dark:border-slate-800">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+                <div className="space-y-2 border-b border-slate-800 pb-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h1 className="text-xl font-bold text-slate-100">
                       {lessonQuery.data.title}
                     </h1>
-                    {lessonQuery.data.completed && <Badge variant="success">Completed</Badge>}
-                    {lessonQuery.data.preview && !isEnrolled && <Badge variant="primary">Preview</Badge>}
+                    {lessonQuery.data.completed && (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                        Completed
+                      </span>
+                    )}
+                    {lessonQuery.data.preview && !isEnrolled && (
+                      <span className="text-xs text-[#A1A1AA]">· Preview</span>
+                    )}
                   </div>
-                  <div className="flex flex-wrap gap-4 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap gap-4 text-xs text-slate-400">
                     {lessonQuery.data.estimatedMinutes && (
                       <span>Estimated: {formatDurationMinutes(lessonQuery.data.estimatedMinutes)}</span>
                     )}
@@ -223,20 +227,16 @@ export function CourseLearningPage() {
                     )}
                   </div>
 
-                  {isEnrolled && (
-                    <Button
-                      variant={lessonQuery.data.completed ? 'secondary' : 'primary'}
-                      size="sm"
+                  {isEnrolled && !lessonQuery.data.completed && (
+                    <button
+                      type="button"
                       onClick={handleComplete}
-                      disabled={completeMutation.isPending || lessonQuery.data.completed}
+                      disabled={completeMutation.isPending}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#d64527] px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#b8381d] active:bg-[#9f2f18] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] focus-visible:ring-offset-2 focus-visible:ring-offset-[#141518] disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                      {lessonQuery.data.completed
-                        ? 'Completed'
-                        : completeMutation.isPending
-                          ? 'Saving...'
-                          : 'Mark as completed'}
-                    </Button>
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      {completeMutation.isPending ? 'Saving...' : 'Mark as completed'}
+                    </button>
                   )}
                 </div>
               </Card>

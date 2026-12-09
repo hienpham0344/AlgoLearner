@@ -11,10 +11,8 @@ import { ElasticProgressBar } from '@/components/ui/ElasticProgressBar';
 import { Select } from '@/components/ui/Select';
 import { classroomError } from '../../api/classroomApi';
 import { readStoredClassrooms } from '../../mock/useClassroomStore';
-import { QuizStatusBadge } from '../../quizzes/components/shared/QuizStatusBadge';
 import { QuizStatusAction } from '../../quizzes/components/teacher/QuizStatusAction';
 import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
-import { AssignmentStatusBadge } from '../components/shared/AssignmentStatusBadge';
 import { AssignmentStatusAction } from '../components/teacher/AssignmentStatusAction';
 import { AssessmentClassroomPicker } from '../components/teacher/AssessmentClassroomPicker';
 import { HubAssignmentForm } from '../components/teacher/HubAssignmentForm';
@@ -136,9 +134,21 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
         <Link to={classUrl} className="inline-block rounded-md bg-slate-100/80 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200/70 hover:text-slate-900">{classroom.name}</Link>
         {classroom.status === 'ARCHIVED' && <span className="mt-1 block text-xs text-slate-600">Archived classroom</span>}
       </td>
-      <td className="px-4 py-4">{row.kind === 'assignments'
-        ? <AssignmentStatusBadge status={row.assessment.status} />
-        : <QuizStatusBadge status={row.assessment.status} />}</td>
+      <td className="px-4 py-4">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              row.assessment.status === 'PUBLISHED'
+                ? 'bg-emerald-500'
+                : row.assessment.status === 'CLOSED'
+                  ? 'bg-slate-400'
+                  : 'bg-amber-500'
+            }`}
+            aria-hidden="true"
+          />
+          {row.assessment.status === 'PUBLISHED' ? 'Published' : row.assessment.status === 'CLOSED' ? 'Closed' : 'Draft'}
+        </span>
+      </td>
       <td className="px-4 py-4 text-xs text-slate-600">{assessment.deadline ? <time dateTime={assessment.deadline}>{formatVietnamDateTime(assessment.deadline)}</time> : 'No deadline'}</td>
       <td className="px-4 py-4">
         <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">

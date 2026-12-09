@@ -181,9 +181,12 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
                 </span>
               )}
               {announcement.isPinned && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80">
-                  <Pin size={11} className="shrink-0 fill-amber-500 text-amber-600 rotate-45" />
-                  Pinned
+                <span
+                  title="Pinned announcement"
+                  aria-label="Pinned announcement"
+                  className="inline-flex items-center text-slate-600"
+                >
+                  <Pin size={14} className="shrink-0" aria-hidden="true" />
                 </span>
               )}
             </div>
@@ -286,7 +289,7 @@ function AnnouncementCardFrame({ articleRef, id, isPinned = false, isHighlighted
   children: React.ReactNode;
 }) {
   return <article ref={articleRef} id={id} data-pinned={isPinned} aria-hidden={loading || undefined}
-    className={`announcement-card classroom-glass-card p-6 relative transition-all duration-300 ${isPinned ? 'announcement-card-pinned border-amber-300/60' : ''} ${isHighlighted ? 'announcement-card-highlighted ring-2 ring-blue-500/80 bg-blue-50/20' : ''}`}>
+    className={`announcement-card classroom-glass-card p-6 relative transition-all duration-300 ${isPinned ? 'border-slate-200 border-l-[3px] border-l-[#d64527]' : ''} ${isHighlighted ? 'announcement-card-highlighted ring-2 ring-blue-500/80 bg-blue-50/20' : ''}`}>
     {children}
   </article>;
 }

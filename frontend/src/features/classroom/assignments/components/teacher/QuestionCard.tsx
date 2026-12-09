@@ -57,11 +57,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   };
 
   return (
-    <div className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors shadow-xs">
+    <div className="p-4 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition-colors">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-center">
-            {index + 1}
+          <span className="text-xs font-mono text-slate-500">
+            #{index + 1}
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
             {getIcon()}

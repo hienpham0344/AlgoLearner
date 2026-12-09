@@ -530,13 +530,25 @@ function TeacherSubmissionsContent({ classId, assignmentId, model }: { classId: 
                           {formatVietnamDateTime(sub.submittedAt)}
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="px-2 py-0.5 rounded font-semibold text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200">
-                              {sub.status}
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                              <CheckCircle2
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  String(sub.status) === 'GRADED' ? 'text-emerald-600' : 'text-slate-400'
+                                }`}
+                                aria-hidden="true"
+                              />
+                              {String(sub.status) === 'GRADED'
+                                ? 'Graded'
+                                : sub.status === 'SUBMITTED'
+                                  ? 'Submitted'
+                                  : sub.status === 'IN_PROGRESS'
+                                    ? 'In progress'
+                                    : String(sub.status).toLowerCase().replace(/_/g, ' ')}
                             </span>
                             {sub.isLate && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                Late
+                              <span className="text-xs font-medium text-amber-700">
+                                · Late
                               </span>
                             )}
                           </div>

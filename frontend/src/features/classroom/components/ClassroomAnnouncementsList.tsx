@@ -447,11 +447,11 @@ export const ClassroomAnnouncementsList: React.FC<ClassroomAnnouncementsListProp
           {filterMode !== 'PINNED' && pinnedAnnouncements.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center gap-2 px-1">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200/80">
-                  <Pin size={12} className="rotate-45 fill-amber-500 text-amber-600" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <Pin size={13} className="text-slate-600" aria-hidden="true" />
                   Pinned Announcements ({pinnedAnnouncements.length})
                 </span>
-                <div className="h-px bg-amber-200/50 flex-1" />
+                <div className="h-px bg-slate-200 flex-1" />
               </div>
 
               <div className="space-y-4">
