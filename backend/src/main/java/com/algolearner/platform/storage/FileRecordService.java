@@ -30,6 +30,7 @@ public class FileRecordService {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final EntityManager entityManager;
+    private final FilePolicyService policies;
 
     public record ProcessingTicket(UUID id, UUID uploaderId, String objectKey, long size, String sha256, UUID token, boolean objectUploaded) {
         public ProcessingTicket(UUID id, UUID uploaderId, String objectKey, long size, String sha256, UUID token) {
@@ -43,28 +44,14 @@ public class FileRecordService {
 
     @Transactional(readOnly = true)
     public FilePolicyService.Policy uploadPolicy() {
-        var rows = jdbc.query(
-                "SELECT max_bytes,allowed_kinds FROM tbl_file_policy WHERE id='00000000-0000-0000-0000-000000000001'",
-                (row, index) -> new FilePolicyService.Policy(
-                        row.getLong("max_bytes"),
-                        parseAllowedKinds(row.getString("allowed_kinds"))));
-        return rows.isEmpty() ? new FilePolicyService.Policy(0L, java.util.Set.of()) : rows.getFirst();
-    }
-
-    private static java.util.Set<FileKind> parseAllowedKinds(String raw) {
-        if (raw == null || raw.isBlank()) return java.util.Set.of();
-        return java.util.Arrays.stream(raw.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .map(FileKind::valueOf)
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        return policies.current();
     }
 
     @Transactional
     public StoredFileEntity begin(UUID actor, UUID classroom, FilePurpose purpose, ValidatedFile file, String sha256) {
         authorizeWrite(actor, classroom, purpose, true);
         var policy = uploadPolicy();
-        if (file.bytes().length > policy.maxBytes() || !policy.allowedKinds().contains(file.kind())) {
+        if (file.bytes().length > policy.maxBytes() || !policy.allows(file.kind(), file.mediaType())) {
             throw new StorageException("FILE_POLICY_REJECTED", HttpStatus.UNPROCESSABLE_ENTITY, "File does not satisfy upload policy");
         }
         var record = new StoredFileEntity();

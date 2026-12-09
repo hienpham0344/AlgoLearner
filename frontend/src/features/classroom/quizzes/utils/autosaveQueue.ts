@@ -113,19 +113,23 @@ export class QuizAutosaveManager {
   }
 
   /**
-   * Immediately flush all pending autosaves (e.g. before submitting)
+   * Save every pending selection and reject unless all answers are confirmed saved.
    */
   public async flush(): Promise<void> {
-    // Clear all timers and trigger them immediately
-    for (const [qId, timer] of this.debounceTimers.entries()) {
-      clearTimeout(timer);
-      this.debounceTimers.delete(qId);
-      void this.processQuestion(qId);
+    while (true) {
+      for (const timer of this.debounceTimers.values()) {
+        clearTimeout(timer);
+      }
+      this.debounceTimers.clear();
+      for (const qId of this.pendingPayloads.keys()) {
+        void this.processQuestion(qId);
+      }
+      if (this.inFlightQuestions.size === 0) break;
+      await new Promise((res) => setTimeout(res, 50));
     }
 
-    // Wait until all in-flight requests complete
-    while (this.inFlightQuestions.size > 0) {
-      await new Promise((res) => setTimeout(res, 50));
+    if (this.getGlobalStatus() !== 'saved') {
+      throw new Error('Some answers were not saved. Retry saving your answers before submitting the quiz.');
     }
   }
 
@@ -173,21 +177,25 @@ export class QuizAutosaveManager {
     try {
       await this.saveFn(questionId, payload);
 
-      // Successfully saved
-      this.entries.set(questionId, {
-        questionId,
-        optionIds: payload,
-        status: 'saved',
-        lastSavedAt: Date.now(),
-      });
+      // A response for an older selection must not replace the pending selection.
+      if (!this.pendingPayloads.has(questionId)) {
+        this.entries.set(questionId, {
+          questionId,
+          optionIds: payload,
+          status: 'saved',
+          lastSavedAt: Date.now(),
+        });
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to save answer';
-      this.entries.set(questionId, {
-        questionId,
-        optionIds: payload,
-        status: 'error',
-        errorMessage: msg,
-      });
+      if (!this.pendingPayloads.has(questionId)) {
+        this.entries.set(questionId, {
+          questionId,
+          optionIds: payload,
+          status: 'error',
+          errorMessage: msg,
+        });
+      }
     } finally {
       this.inFlightQuestions.delete(questionId);
       this.notify(questionId);

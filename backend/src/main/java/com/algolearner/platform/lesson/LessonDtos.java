@@ -36,6 +36,13 @@ public final class LessonDtos {
             CompletionMode completionMode
     ) { }
 
+    public record UpdateAggregateLessonRequest(
+            @NotNull @jakarta.validation.constraints.PositiveOrZero Long expectedVersion,
+            @NotNull @jakarta.validation.Valid UpdateLessonRequest lesson,
+            @NotNull @Size(max = 100) List<@NotNull @jakarta.validation.Valid LinkItemRequest> items,
+            @jakarta.validation.Valid LessonCompletionRule completionRule
+    ) { }
+
     public record LinkItemRequest(
             @NotNull(message = "Item type is required")
             LinkedItemType itemType,
@@ -140,8 +147,18 @@ public final class LessonDtos {
             Instant updatedAt,
             LessonStatus previousStatus,
             Boolean canDelete,
-            List<UUID> requiredItemIds
+            List<UUID> requiredItemIds,
+            long version
     ) {
+        public LessonDetailView(UUID id, UUID classroomId, String title, String content, String codeExample,
+                String externalLinks, LessonStatus status, CompletionMode completionMode, int displayOrder,
+                List<MaterialView> materials, List<LinkedItemView> linkedItems, Boolean isCompleted,
+                Instant completedAt, Instant createdAt, Instant updatedAt, LessonStatus previousStatus,
+                Boolean canDelete, List<UUID> requiredItemIds) {
+            this(id, classroomId, title, content, codeExample, externalLinks, status, completionMode, displayOrder,
+                    materials, linkedItems, isCompleted, completedAt, createdAt, updatedAt, previousStatus,
+                    canDelete, requiredItemIds, 0);
+        }
         public LessonDetailView(
                 UUID id,
                 UUID classroomId,

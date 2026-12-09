@@ -14,6 +14,14 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class AdminBootstrapTest {
+    @Test
+    void changingDeploymentIdentityCannotCreateASecondFixedAdmin() {
+        var accounts=mock(AccountRepository.class);var passwords=mock(PasswordEncoder.class);
+        when(accounts.countByRole(AccountRole.ADMIN)).thenReturn(1L);
+        assertThatThrownBy(()->new AdminBootstrap(accounts,passwords,"another@example.test","anotheradmin","AdminTestPassword123!").run(null))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("already exists");
+        verify(accounts,never()).saveAndFlush(any());verifyNoInteractions(passwords);
+    }
     private final AccountRepository accounts = mock(AccountRepository.class);
     private final PasswordEncoder passwords = mock(PasswordEncoder.class);
 

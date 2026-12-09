@@ -239,7 +239,7 @@ test('Admin primary shell uses the dark governance hero header and four audit na
   assert.equal(header.querySelector('h1')?.textContent, 'Algorithms');
   assert.equal(header.querySelector('nav a')?.getAttribute('href'), '/admin/classrooms');
   assert.match(header.textContent, /ACTIVE/);
-  assert.ok(header.querySelector('button[aria-label="Copy class code"]'));
+  assert.ok(header.querySelector('button[aria-label="Copy class code SECRET"]'));
   assert.match(header.textContent, /Instructor.*teacher@example\.test/);
   assert.match(header.textContent, /3 students enrolled/);
   assert.match(header.textContent, /Approval Required/);

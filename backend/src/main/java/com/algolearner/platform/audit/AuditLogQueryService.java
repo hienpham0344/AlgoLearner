@@ -98,6 +98,10 @@ public class AuditLogQueryService {
                     al.created_at
                 FROM tbl_audit_log al
                 LEFT JOIN tbl_account acc ON acc.id = al.actor_id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM tbl_account_audit_log legacy
+                    WHERE al.correlation_id = 'account-audit:' || legacy.id::text
+                )
                 UNION ALL
                 SELECT
                     'account-' || aal.id::text AS id,
@@ -127,7 +131,9 @@ public class AuditLogQueryService {
                     id,
                     source_rank,
                     raw_id,
-                    outcome,
+                    CASE WHEN UPPER(outcome) = 'FAILED'
+                           OR (UPPER(outcome) = 'SUCCESS' AND right(UPPER(action), 7) = '_FAILED')
+                         THEN 'FAILURE' ELSE outcome END AS outcome,
                     actor_id,
                     actor_username,
                     actor_role,
@@ -347,7 +353,7 @@ public class AuditLogQueryService {
                 : AuditCategory.derive(targetType, action, classroomId).name();
         return new AuditLogView(
                 rs.getString("id"),
-                rs.getString("outcome"),
+                AuditOutcome.normalize(rs.getString("outcome"), action),
                 actorId,
                 rs.getString("actor_username"),
                 rs.getString("actor_role"),

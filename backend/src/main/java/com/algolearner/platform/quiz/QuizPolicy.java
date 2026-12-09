@@ -23,9 +23,10 @@ public final class QuizPolicy {
             if(question==null || question.id()==null || !ids.add(question.id()) || question.prompt()==null || question.prompt().isBlank()
                     || question.type()==null || question.scoring()==null || question.points()==null || question.points().signum()<=0
                     || question.options()==null || question.options().size()<2) invalid();
-            var options=new HashSet<java.util.UUID>(); int correct=0;
+            var options=new HashSet<java.util.UUID>(); var optionTexts=new HashSet<String>(); int correct=0;
             for(var option:question.options()) {
-                if(option==null || option.id()==null || !options.add(option.id()) || option.text()==null || option.text().isBlank()) invalid();
+                if(option==null || option.id()==null || !options.add(option.id()) || option.text()==null || option.text().isBlank()
+                        || !optionTexts.add(option.text().trim())) invalid();
                 if(option.correct()) correct++;
             }
             if(question.options().stream().anyMatch(o->o.weight()!=null)) {

@@ -24,12 +24,21 @@ final class JudgePolicy {
                 || r.testCases().isEmpty() || r.testCases().size()>100 || r.limits()==null
                 || r.limits().compileSeconds()<1 || r.limits().compileSeconds()>10
                 || r.limits().runtimeMillis()<1 || r.limits().runtimeMillis()>5000
+                || r.limits().memoryLimitMb()<16 || r.limits().memoryLimitMb()>512
                 || r.limits().outputBytes()<1 || r.limits().outputBytes()>65536) throw new IllegalArgumentException("Invalid judge request limits");
+        if(r.customRun() && (r.testCases().size()!=1 || !r.testCases().getFirst().sample()
+                || r.testCases().getFirst().expectedOutput()!=null))
+            throw new IllegalArgumentException("Custom RUN requires exactly one sample input without expected output");
         long total=0;
         for(var t:r.testCases()) {
-            if(t==null || t.input()==null || t.expectedOutput()==null || bytes(t.input())>65536 || bytes(t.expectedOutput())>65536)
+            if(t==null || t.input()==null || !r.customRun() && t.expectedOutput()==null
+                    || bytes(t.input())>65536 || t.expectedOutput()!=null && bytes(t.expectedOutput())>65536)
                 throw new IllegalArgumentException("Invalid testcase limits");
-            total+=bytes(t.input())+bytes(t.expectedOutput());
+            if(r.functionSpec()!=null) {
+                r.functionSpec().validateInput(t.input());
+                if(!r.customRun())r.functionSpec().validateExpected(t.expectedOutput());
+            }
+            total+=bytes(t.input())+(t.expectedOutput()==null?0:bytes(t.expectedOutput()));
         }
         if(total>1048576) throw new IllegalArgumentException("Testcase snapshot too large");
     }

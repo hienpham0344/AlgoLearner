@@ -18,7 +18,7 @@ test('4.2 and 4.3 work through the running Spring Boot API', async ({ page }) =>
 
   await signIn(process.env.LIVE_TEACHER_EMAIL!, process.env.LIVE_TEACHER_PASSWORD!);
   await expect(page.getByRole('heading', { name: 'Keep the class moving.' })).toBeVisible();
-  await page.getByLabel('Account menu').click();
+  await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.locator('.dashboard-profile-identity').click();
   const nameInput = page.getByRole('textbox', { name: 'Display name' });
   const originalName = await nameInput.inputValue();
@@ -29,7 +29,7 @@ test('4.2 and 4.3 work through the running Spring Boot API', async ({ page }) =>
   expect((await updatedProfile).status()).toBe(200);
   await expect(page.getByRole('status')).toContainText('Profile changes saved.');
   await page.getByRole('link', { name: 'Workspace' }).click();
-  await page.getByLabel('Account menu').click();
+  await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.locator('.dashboard-profile-identity').click();
   await expect(nameInput).toHaveValue('Live integration teacher');
   await nameInput.fill(originalName);
@@ -53,7 +53,7 @@ test('4.2 and 4.3 work through the running Spring Boot API', async ({ page }) =>
   await expect(page.locator('.classroom-summary-card').getByText(classCode, { exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Dashboard' }).click();
-  await page.getByLabel('Account menu').click();
+  await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(process.env.LIVE_STUDENT_EMAIL!, process.env.LIVE_STUDENT_PASSWORD!);
   await page.goto(`${base}/profile`);

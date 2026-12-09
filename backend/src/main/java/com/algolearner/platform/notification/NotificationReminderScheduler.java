@@ -12,6 +12,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.IntSupplier;
+import com.algolearner.platform.audit.diagnostic.SystemDiagnosticLogService;
+import com.algolearner.platform.audit.diagnostic.SystemLogItem.Level;
+import static com.algolearner.platform.audit.diagnostic.SystemLogItem.Service.SCHEDULER;
+import org.springframework.beans.factory.annotation.Autowired;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
@@ -32,6 +37,12 @@ public class NotificationReminderScheduler {
     private final NamedParameterJdbcTemplate jdbc;
     private final NotificationService notifications;
     private final Clock clock;
+    private SystemDiagnosticLogService diagnostics;
+
+    @Autowired(required = false)
+    void useDiagnostics(SystemDiagnosticLogService diagnostics) {
+        this.diagnostics = diagnostics;
+    }
 
     @Scheduled(fixedDelayString = "${app.notification.reminder-poll-ms:300000}")
     public void runScheduledReminders() {
@@ -148,13 +159,13 @@ public class NotificationReminderScheduler {
             String title = truncate("Quiz due soon: " + candidate.quizTitle());
             String message = "Quiz \"" + candidate.quizTitle() + "\" in " + candidate.classroomName()
                     + " closes within 24 hours (" + candidate.closesAt() + ").";
-            if (notifications.insertReminderIfAbsent(
+            if (notifications.insertQuizReminderIfAbsent(
                     candidate.studentId(),
-                    "QUIZ_DEADLINE",
                     title,
                     message,
                     linkUrl,
-                    null,
+                    candidate.classroomId(),
+                    candidate.quizId(),
                     dedupeKey)) {
                 inserted++;
             }
@@ -218,11 +229,15 @@ public class NotificationReminderScheduler {
         return inserted;
     }
 
-    private void runSafely(String jobName, Runnable job) {
+    private void runSafely(String jobName, IntSupplier job) {
         try {
-            job.run();
+            int count = job.getAsInt();
+            if (count > 0 && diagnostics != null)
+                diagnostics.record(Level.INFO, SCHEDULER, "NOTIFICATION_REMINDERS_SENT", jobName + ": " + count);
         } catch (RuntimeException failure) {
-            log.error("NOTIFICATION_REMINDER_FAILED job={}", jobName, failure);
+            log.error("NOTIFICATION_REMINDER_FAILED job={} exception={}", jobName, failure.getClass().getSimpleName());
+            if (diagnostics != null) diagnostics.record(Level.ERROR, SCHEDULER, "NOTIFICATION_REMINDER_FAILED",
+                    "Notification reminder job failed: " + jobName);
         }
     }
 

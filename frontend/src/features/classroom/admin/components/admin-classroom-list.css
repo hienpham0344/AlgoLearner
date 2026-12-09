@@ -3,7 +3,7 @@
 .admin-cls-page,
 .admin-cls-transfer-dialog {
   --dash-ink: #222427;
-  --dash-muted: #777b81;
+  --dash-muted: #55595f;
   --dash-line: #e7e7e5;
   --dash-hover: #efefec;
   --admin-paper: #f6f6f4;
@@ -119,7 +119,7 @@
 .admin-cls-actions .admin-cls-action-transfer:disabled {
   border-color: var(--dash-line, #e7e7e5);
   background: var(--admin-paper, #f6f6f4);
-  color: var(--dash-muted, #777b81);
+  color: var(--dash-muted, #55595f);
   box-shadow: none;
 }
 

@@ -80,6 +80,11 @@ public class AssignmentCodeJudge {
     }
 
     @Transactional
+    UUID run(AssignmentAttemptEntity attempt,AssignmentSnapshotPolicy.Question question,String source,String customInput) {
+        return enqueue(attempt,question,question,source,true,false,attempt.getRevisionId(),feedback(attempt),customInput);
+    }
+
+    @Transactional
     UUID rejudge(AssignmentAttemptEntity attempt, AssignmentSnapshotPolicy.Question original, AssignmentSnapshotPolicy.Question target,
             UUID revisionId, CodeFeedbackLevel feedback, String source) {
         return enqueue(attempt,original,target,source,false,true,revisionId,feedback.feedback());
@@ -87,14 +92,26 @@ public class AssignmentCodeJudge {
 
     private UUID enqueue(AssignmentAttemptEntity attempt, AssignmentSnapshotPolicy.Question question, AssignmentSnapshotPolicy.Question target,
             String source, boolean run, boolean rejudge, UUID revisionId, JudgeGateway.Feedback feedback) {
+        return enqueue(attempt,question,target,source,run,rejudge,revisionId,feedback,null);
+    }
+
+    private UUID enqueue(AssignmentAttemptEntity attempt, AssignmentSnapshotPolicy.Question question, AssignmentSnapshotPolicy.Question target,
+            String source, boolean run, boolean rejudge, UUID revisionId, JudgeGateway.Feedback feedback,String customInput) {
+        if(source==null || source.isBlank() || source.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536)
+            throw new ApiException(ErrorCode.VALIDATION_FAILED,"Source code is limited to 64 KiB");
         var content=content(target);
-        var cases=run?content.testCases().stream().filter(JudgeGateway.TestCaseSnapshot::sample).toList():content.testCases();
+        var cases=customInput!=null?java.util.List.of(new JudgeGateway.TestCaseSnapshot(customInput,null,true,false))
+                :run?content.testCases().stream().filter(JudgeGateway.TestCaseSnapshot::sample).toList():content.testCases();
+        if(customInput!=null && content.functionSpec()!=null) {
+            try { content.functionSpec().validateInput(customInput); }
+            catch(IllegalArgumentException invalid) { throw new ApiException(ErrorCode.VALIDATION_FAILED,"Invalid function input"); }
+        }
         var generation=run?0:jdbc.queryForObject("SELECT count(*)+1 FROM tbl_assignment_code_job WHERE attempt_id=? AND question_id=?",Long.class,attempt.getId(),question.id());
         var request=new JudgeGateway.CodeEvaluationRequest(attempt.getStudent().getId(),question.id(),attempt.getId(),source,
                 JudgeGateway.Language.valueOf(question.codeLanguage().toUpperCase(java.util.Locale.ROOT)),cases,
                 run?UUID.randomUUID().toString():attempt.getId()+":"+question.id(),generation,
                 run?JudgeGateway.Feedback.FULL_DETAILS:feedback,JudgeGateway.SubmissionScope.CLASS_ASSIGNMENT,
-                attempt.getAssignment().getId(),revisionId,content.limits());
+                attempt.getAssignment().getId(),revisionId,content.limits(),content.functionSpec(),customInput!=null);
         UUID job=run?judge.run(request):rejudge?judge.rejudge(request):judge.submit(request);
         if(!run)jdbc.update("INSERT INTO tbl_assignment_code_job(id,attempt_id,question_id,job_id,generation,revision_id) VALUES(?,?,?,?,?,?)",
                 UUID.randomUUID(),attempt.getId(),question.id(),job,generation,revisionId);

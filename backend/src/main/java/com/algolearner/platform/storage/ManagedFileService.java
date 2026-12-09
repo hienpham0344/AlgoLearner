@@ -48,13 +48,8 @@ public class ManagedFileService {
         var extensions = new ArrayList<String>();
         for (var kind : FileKind.values()) {
             if (!allowedKinds.contains(kind)) continue;
-            switch (kind) {
-                case PDF -> extensions.add("pdf");
-                case DOCX -> extensions.add("docx");
-                case PPTX -> extensions.add("pptx");
-                case ZIP -> extensions.add("zip");
-                case IMAGE -> extensions.addAll(List.of("png", "jpg", "jpeg"));
-            }
+            kind.formats().stream().filter(format -> policy.allows(kind, format.mimeType()))
+                    .forEach(format -> extensions.addAll(format.extensions()));
         }
         boolean uploadsAvailable = objects.isAvailable() && scanner.isAvailable()
                 && effectiveMax > 0 && !extensions.isEmpty();
@@ -63,9 +58,14 @@ public class ManagedFileService {
 
     public FileMetadata upload(UUID actor, UUID classroom, FilePurpose purpose, MultipartFile file) {
         records.authorizeUpload(actor, classroom, purpose);
+        var policy = records.uploadPolicy();
+        long limit = policy == null ? maxBytes : Math.min(maxBytes, policy.maxBytes());
+        if (policy != null && (limit < 1 || file.getSize() > policy.maxBytes() && policy.maxBytes() < maxBytes))
+            throw new StorageException("FILE_POLICY_REJECTED", HttpStatus.UNPROCESSABLE_ENTITY,
+                    "File does not satisfy upload policy");
         final ValidatedFile validated;
         try (var input = file.getInputStream()) {
-            validated = validator.validate(file.getOriginalFilename(), input, maxBytes);
+            validated = validator.validate(file.getOriginalFilename(), input, limit);
         } catch (IOException error) {
             throw new StorageException("FILE_READ_FAILED", HttpStatus.BAD_REQUEST, "Uploaded file could not be read");
         }

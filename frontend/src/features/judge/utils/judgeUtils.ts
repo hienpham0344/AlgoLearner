@@ -101,10 +101,32 @@ export function sanitizeTestCaseForViewer(c: JudgeCaseResult, _canViewHidden = f
   };
 }
 
-export function parseJudgeError(err: any): JudgeProviderError {
-  const status = err?.status || err?.response?.status;
-  const errorCode = err?.errorCode || err?.data?.errorCode || err?.response?.data?.errorCode || err?.code;
-  const rawMessage = err?.message || err?.data?.message || err?.response?.data?.message || '';
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value === 'object' && value !== null) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+function firstNonemptyString(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string' && value.length > 0);
+}
+
+export function getJudgeErrorStatus(error: unknown): number | undefined {
+  const record = asRecord(error);
+  const status = record?.status;
+  if (typeof status === 'number' && status !== 0) return status;
+  const responseStatus = asRecord(record?.response)?.status;
+  return typeof responseStatus === 'number' ? responseStatus : undefined;
+}
+
+export function parseJudgeError(error: unknown): JudgeProviderError {
+  const record = asRecord(error);
+  const data = asRecord(record?.data);
+  const responseData = asRecord(asRecord(record?.response)?.data);
+  const status = getJudgeErrorStatus(error);
+  const errorCode = firstNonemptyString(record?.errorCode, data?.errorCode, responseData?.errorCode, record?.code);
+  const rawMessage = firstNonemptyString(record?.message, data?.message, responseData?.message);
 
   if (status === 503 || errorCode === 'SANDBOX_ERROR' || errorCode === 'PROVIDER_UNAVAILABLE') {
     return {
@@ -134,7 +156,7 @@ export function parseJudgeError(err: any): JudgeProviderError {
     status === 408 ||
     errorCode === 'EXECUTION_TIMEOUT' ||
     errorCode === 'ECONNABORTED' ||
-    (typeof rawMessage === 'string' && rawMessage.includes('timeout'))
+    rawMessage?.includes('timeout')
   ) {
     return {
       isProviderError: true,

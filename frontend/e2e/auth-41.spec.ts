@@ -213,7 +213,7 @@ test('4.1 sign out revokes the current backend session', async ({ page }) => {
   }, user);
   await page.context().addCookies([{ name: 'algolearner_refresh', value: 'opaque-refresh', domain: '127.0.0.1', path: '/api/v1/auth' }]);
   await page.goto(`${base}/dashboard`);
-  await page.getByLabel('Account menu').click();
+  await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect.poll(() => logoutCalled).toBe(true);
@@ -239,7 +239,7 @@ test('4.1 sign out uses the refresh cookie if the bearer token has expired', asy
   }, user);
   await page.context().addCookies([{ name: 'algolearner_refresh', value: 'opaque-refresh', domain: '127.0.0.1', path: '/api/v1/auth' }]);
   await page.goto(`${base}/dashboard`);
-  await page.getByLabel('Account menu').click();
+  await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect.poll(() => logoutCalls).toBe(2);

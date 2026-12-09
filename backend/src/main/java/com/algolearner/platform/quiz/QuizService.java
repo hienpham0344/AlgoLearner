@@ -103,11 +103,17 @@ public class QuizService {
             requireLinkedAccess(quizId);
             own(actor,attempt);
         }
-        if(!attempt.status.equals("SUBMITTED") || !teacher && quiz.graded && !attempt.published) return List.of();
-        if(!teacher && !quiz.showCorrectAnswers && !quiz.showExplanations) return List.of();
+        if(attempt.status.equals("IN_PROGRESS") && QuizPolicy.expired(now(),attempt.cutoff)) {
+            quiz=quiz(classroom,quizId,true);
+            attempt=attempt(quizId,attemptId,true);
+            expire(quiz,attempt);
+        }
+        var activeQuiz=quiz;
+        if(!attempt.status.equals("SUBMITTED") || !teacher && activeQuiz.graded && !attempt.published) return List.of();
+        if(!teacher && !activeQuiz.showCorrectAnswers && !activeQuiz.showExplanations) return List.of();
         return snapshot(attempt).questions().stream().map(q->new ReviewQuestion(q.id(),
-                teacher || quiz.showCorrectAnswers ? q.options().stream().filter(Option::correct).map(Option::id).toList() : null,
-                teacher || quiz.showExplanations ? q.explanation() : null)).toList();
+                teacher || activeQuiz.showCorrectAnswers ? q.options().stream().filter(Option::correct).map(Option::id).toList() : null,
+                teacher || activeQuiz.showExplanations ? q.explanation() : null)).toList();
     }
     public Result result(UUID actor,UUID classroom,UUID quizId,UUID studentId) {
         boolean teacher=reader(actor,classroom);
@@ -117,6 +123,7 @@ public class QuizService {
         }
         var quiz=quiz(classroom,quizId,false);
         if(!teacher && quiz.status.equals("DRAFT")) throw denied();
+        expireDueStudentAttempts(classroom,quizId,studentId);
         String visible=teacher?"":" and grade_published";
         boolean submitted=attemptCount(quizId,studentId,"SUBMITTED")>0;
         BigDecimal original=jdbc.queryForObject("select max(score) from tbl_quiz_attempt where quiz_id=? and student_id=? and status='SUBMITTED'"+visible,
@@ -302,6 +309,7 @@ public class QuizService {
     public com.algolearner.platform.common.dto.PageResponse<AttemptView> history(UUID actor,UUID classroom,UUID quizId,UUID studentId,org.springframework.data.domain.Pageable page) {
         boolean teacher=reader(actor,classroom);if(!teacher)requireLinkedAccess(quizId); var quiz=quiz(classroom,quizId,false);
         UUID target=teacher?studentId:actor; if(!teacher && studentId!=null && !studentId.equals(actor)) throw denied();
+        if(target!=null) expireDueStudentAttempts(classroom,quizId,target);
         String filter=" where quiz_id=?"+(target==null?"":" and student_id=?");
         var args=new ArrayList<Object>();args.add(quizId);if(target!=null)args.add(target);
         long count=jdbc.queryForObject("select count(*) from tbl_quiz_attempt"+filter,Long.class,args.toArray());
@@ -320,12 +328,22 @@ public class QuizService {
         var quiz=quiz(pair.getKey(),pair.getValue(),true);var attempt=attempt(quiz.id,id,true);
         boolean before=attempt.status.equals("IN_PROGRESS");expire(quiz,attempt);return before&&!attempt.status.equals("IN_PROGRESS");
     }
+    private void expireDueStudentAttempts(UUID classroom,UUID quizId,UUID studentId) {
+        var dueIds=jdbc.query("select id from tbl_quiz_attempt where quiz_id=? and student_id=? and status='IN_PROGRESS' and cutoff_at is not null and cutoff_at<=? order by cutoff_at,id",
+                (rs,n)->rs.getObject(1,UUID.class),quizId,studentId,ts(now()));
+        if(dueIds.isEmpty()) return;
+        var lockedQuiz=quiz(classroom,quizId,true);
+        for(UUID id:dueIds) {
+            var lockedAttempt=attempt(quizId,id,true);
+            expire(lockedQuiz,lockedAttempt);
+        }
+    }
     private void expire(QuizRow quiz,AttemptRow attempt) {
         if(!attempt.status.equals("IN_PROGRESS") || !QuizPolicy.expired(now(),attempt.cutoff))return;
         var classroom=classrooms.lockReadable(quiz.classroom);
         if(classroom.getStatus()!=ClassroomStatus.ACTIVE || classroom.getOwner().getStatus()!=AccountStatus.ACTIVE
                 || !LinkedLessonAccess.available(jdbc,LinkedItemType.QUIZ,quiz.id)) {
-            jdbc.update("UPDATE tbl_quiz_attempt SET status='LOCKED',version=version+1,updated_at=? WHERE id=?",ts(now()),attempt.id);
+            jdbc.update("UPDATE tbl_quiz_attempt SET status='LOCKED',version=version+1,updated_at=? WHERE id=? AND status='IN_PROGRESS'",ts(now()),attempt.id);
             attempt.status="LOCKED";
             return;
         }
@@ -336,8 +354,13 @@ public class QuizService {
         BigDecimal score=status.equals("SUBMITTED")&&snapshot.graded()?grade(snapshot,answers(attempt.id)):null;
         Instant submitted=status.equals("SUBMITTED")?(expired?attempt.cutoff:now()):null;
         boolean published=score!=null&&snapshot.releasePolicy()==ReleasePolicy.IMMEDIATE;
-        jdbc.update("update tbl_quiz_attempt set status=?,submitted_at=?,score=?,grade_published=?,late=?,version=version+1,updated_at=? where id=? and status='IN_PROGRESS'",
+        int updated=jdbc.update("update tbl_quiz_attempt set status=?,submitted_at=?,score=?,grade_published=?,late=?,version=version+1,updated_at=? where id=? and status='IN_PROGRESS'",
                 status,ts(submitted),score,published,submitted!=null&&QuizPolicy.expired(submitted,quiz.closesAt),ts(now()),attempt.id);
+        if(updated==0) {
+            var fresh=attempt(quiz.id,attempt.id,false);
+            attempt.status=fresh.status;attempt.submitted=fresh.submitted;attempt.score=fresh.score;attempt.published=fresh.published;
+            return;
+        }
         attempt.status=status;attempt.submitted=submitted;attempt.score=score;attempt.published=published;
         if(status.equals("SUBMITTED")) {
             refreshCompletion(quiz.id,attempt.student);

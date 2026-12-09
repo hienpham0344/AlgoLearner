@@ -685,9 +685,10 @@ export const DashboardPage = () => {
                         <span
                           className="dashboard-notification-indicator"
                           data-unread={!notification.read}
-                          aria-label={notification.read ? 'Read' : 'Unread'}
+                          aria-hidden="true"
                         />
                         <div className="dashboard-notification-body">
+                          <span className="sr-only">{notification.read ? 'Read' : 'Unread'}</span>
                           <div className="dashboard-notification-head">
                             <strong>{notification.title}</strong>
                             <time dateTime={notification.createdAt}>

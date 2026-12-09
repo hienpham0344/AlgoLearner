@@ -364,7 +364,8 @@ class PracticeApiTest extends com.algolearner.platform.support.PostgresIntegrati
         String body = mvc.perform(post(BASE, classroom.getId()).with(actor(teacher)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"Sum\",\"problemType\":\"FUNCTION_METHOD\",\"allowedLanguages\":[\"JAVA\",\"PYTHON\"],"
                                 + "\"starterCode\":{\"JAVA\":\"class Solution {}\",\"PYTHON\":\"def solve(): pass\"},"
-                                + "\"testcases\":[" + sampleCase() + "," + hiddenCase() + "]}"))
+                                + "\"functionSpec\":{\"name\":\"solve\",\"parameterTypes\":[\"STRING\"],\"returnType\":\"STRING\"},"
+                                + "\"testcases\":[" + functionCase("sample",true) + "," + functionCase(HIDDEN_OUT,false) + "]}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.data.status").value("DRAFT"))
                 .andExpect(jsonPath("$.data.timeLimitMs").value(2000)).andExpect(jsonPath("$.data.memoryLimitMb").value(256))
                 .andExpect(jsonPath("$.data.problemType").value("FUNCTION_METHOD"))
@@ -385,6 +386,18 @@ class PracticeApiTest extends com.algolearner.platform.support.PostgresIntegrati
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.title").value("Renamed")).andExpect(jsonPath("$.data.timeLimitMs").value(1500));
         mvc.perform(delete(BASE + "/{p}", classroom.getId(), id).with(actor(teacher))).andExpect(status().isNoContent());
         mvc.perform(get(BASE + "/{p}", classroom.getId(), id).with(actor(teacher))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void functionAuthoringRejectsStandardIoCasesThatDoNotMatchTheSignature() throws Exception {
+        mvc.perform(post(BASE,classroom.getId()).with(actor(teacher)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Invalid function\",\"problemType\":\"FUNCTION_METHOD\",\"allowedLanguages\":[\"JAVA\"],\"testcases\":["+sampleCase()+"]}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private String functionCase(String value,boolean sample) throws Exception {
+        return json.writeValueAsString(java.util.Map.of("input",json.writeValueAsString(java.util.Map.of("args",java.util.List.of(value))),
+                "expectedOutput",json.writeValueAsString(value),"sample",sample));
     }
 
     @Test @DisplayName("TC-PRC-10-01 a practice can be created PUBLISHED, but only with a sample and a hidden testcase")

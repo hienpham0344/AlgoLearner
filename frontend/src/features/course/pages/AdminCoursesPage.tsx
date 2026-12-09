@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Archive, Globe, Lock, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '@/components/ui/Badge';
+import { Badge } from '../components/CourseBadge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { FilterSelect } from '@/components/ui/FilterSelect';
@@ -128,7 +128,7 @@ export function AdminCoursesPage() {
                 </Button>
               </div>
             ) : !reviewsQuery.data || reviewsQuery.data.items.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 shadow-sm">
                 No revisions in this review queue.
               </div>
             ) : (
@@ -144,7 +144,7 @@ export function AdminCoursesPage() {
                         <Badge variant="primary">{formatReviewLabel(rev.status)}</Badge>
                         <Badge variant="default">{formatPublicationLabel(rev.publicationStatus)}</Badge>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
                         Author: {rev.authorName || rev.authorId} · Submitted: {formatUtcToVn(rev.submittedAt)}
                       </p>
                     </div>
@@ -224,10 +224,11 @@ export function AdminCoursesPage() {
                 </div>
                 <input
                   type="text"
+                  aria-label="Unpublish reason"
                   placeholder="Reason (optional)"
                   value={unpublishReason}
                   onChange={(e) => setUnpublishReason(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
                 <UnpublishConfirmActions
                   courseId={unpublishTarget.id}
@@ -254,7 +255,7 @@ export function AdminCoursesPage() {
                 </Button>
               </div>
             ) : !coursesQuery.data || coursesQuery.data.items.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 shadow-sm">
                 No courses found.
               </div>
             ) : (
@@ -350,7 +351,7 @@ function AdminCourseRow({
             <Badge variant="warning">{course.unpublishPolicy}</Badge>
           )}
         </div>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
+        <p className="text-xs text-slate-600 dark:text-slate-400">
           {course.lessonCount} lessons · {course.quizCount} quizzes · Updated: {formatUtcToVn(course.updatedAt)}
         </p>
       </div>

@@ -12,7 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '@/components/ui/Badge';
+import { Badge } from '../components/CourseBadge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { extractCourseError } from '../courseApi';
@@ -177,7 +177,7 @@ export function CourseDetailPage() {
             </p>
           )}
 
-          <div className="flex flex-wrap items-center gap-6 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-6 text-xs text-slate-600 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <BookOpen className="h-4 w-4" aria-hidden="true" />
               {lessons.length} {lessons.length === 1 ? 'lesson' : 'lessons'}
@@ -199,13 +199,14 @@ export function CourseDetailPage() {
                 <span className="font-medium text-slate-900 dark:text-slate-100">
                   Progress: {Math.round(progress.progressPercent)}%
                 </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+                <span className="text-xs text-slate-600 dark:text-slate-400">
                   {progress.completedUnits}/{progress.totalUnits} lessons · {progress.completedMandatoryQuizzes}/{progress.totalMandatoryQuizzes} mandatory quizzes
                 </span>
               </div>
               <div
                 className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
                 role="progressbar"
+                aria-label="Course progress"
                 aria-valuenow={Math.round(progress.progressPercent)}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -215,7 +216,7 @@ export function CourseDetailPage() {
                   style={{ width: `${Math.min(100, Math.max(0, progress.progressPercent))}%` }}
                 />
               </div>
-              <div className="flex flex-wrap gap-4 text-xs text-slate-500 dark:text-slate-400 pt-1">
+              <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-400 pt-1">
                 <span>Enrolled: {formatUtcToVn(progress.enrolledAt)}</span>
                 {progress.startedAt && <span>Started: {formatUtcToVn(progress.startedAt)}</span>}
                 {progress.completedAt && <span>Completed: {formatUtcToVn(progress.completedAt)}</span>}
@@ -282,7 +283,7 @@ export function CourseDetailPage() {
               Lessons ({lessons.length})
             </h2>
             {lessons.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">No lessons in this course yet.</p>
+              <p className="text-sm text-slate-600 dark:text-slate-400">No lessons in this course yet.</p>
             ) : (
               <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                 {lessons.map((lesson, idx) => {
@@ -291,7 +292,7 @@ export function CourseDetailPage() {
                     <li key={lesson.id} className="flex items-center justify-between gap-4 py-3">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-mono text-slate-400">
+                          <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
                             {String(idx + 1).padStart(2, '0')}
                           </span>
                           <span className="font-medium text-sm text-slate-900 dark:text-slate-100">
@@ -304,7 +305,7 @@ export function CourseDetailPage() {
                             <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-label="Completed" />
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
                           {lesson.estimatedMinutes && (
                             <span>{formatDurationMinutes(lesson.estimatedMinutes)}</span>
                           )}
@@ -321,7 +322,7 @@ export function CourseDetailPage() {
                           {lesson.completed ? 'Review' : !isEnrolled ? 'Preview' : 'Open'}
                         </Link>
                       ) : (
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-400">
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-600 dark:text-slate-400">
                           <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                           Locked
                         </span>
@@ -338,7 +339,7 @@ export function CourseDetailPage() {
               Quizzes ({quizzes.length})
             </h2>
             {quizzes.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">No quizzes in this course.</p>
+              <p className="text-sm text-slate-600 dark:text-slate-400">No quizzes in this course.</p>
             ) : (
               <ul className="space-y-3">
                 {quizzes.map((quiz) => (
@@ -368,7 +369,9 @@ export function CourseDetailPage() {
                         View quiz & attempts →
                       </Link>
                     ) : (
-                      <span className="block text-xs text-slate-400">Enroll to take quiz</span>
+                      <span className="block text-xs text-slate-600 dark:text-slate-400">
+                        Enroll to take quiz
+                      </span>
                     )}
                   </li>
                 ))}

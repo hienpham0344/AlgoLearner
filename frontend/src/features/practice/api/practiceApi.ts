@@ -18,6 +18,9 @@ import type {
   PublicProblemContribution,
   PublicProblemContributionSummary,
   RunResult,
+  TeacherProblemContent,
+  TeacherProblemContribution,
+  TeacherProblemSummary,
 } from '../types';
 
 export type {
@@ -63,6 +66,11 @@ export const practiceKeys = {
   publicJob: (problemId: string, jobId: string) =>
     [...practiceKeys.all, 'public-job', problemId, jobId] as const,
   publicStats: () => [...practiceKeys.all, 'public-stats'] as const,
+  teacherContributions: () => [...practiceKeys.all, 'teacher-contributions'] as const,
+  teacherContributionPage: (page: number, size: number) =>
+    [...practiceKeys.teacherContributions(), 'page', page, size] as const,
+  teacherContribution: (id: string) =>
+    [...practiceKeys.teacherContributions(), 'detail', id] as const,
   contributions: (page: number) => [...practiceKeys.all, 'contributions', page] as const,
   contribution: (problemId: string) => [...practiceKeys.all, 'contribution', problemId] as const,
 };
@@ -99,6 +107,7 @@ export const practiceApi = {
       await apiClient.post<ApiResponse<RunResult>>(
         `${classBase(classroomId)}/${encodeURIComponent(practiceId)}/run`,
         input,
+        { timeout: 45_000 },
       ),
     ),
 
@@ -111,6 +120,7 @@ export const practiceApi = {
       await apiClient.post<ApiResponse<PracticeSubmission>>(
         `${classBase(classroomId)}/${encodeURIComponent(practiceId)}/submit`,
         input,
+        { timeout: 45_000 },
       ),
     ),
 
@@ -216,12 +226,13 @@ export const publicPracticeApi = {
 
   run: async (
     problemId: string,
-    input: { language: PracticeLanguage; source: string; requestKey: string },
+    input: { language: PracticeLanguage; source: string; requestKey: string; customInput?: string },
   ): Promise<string> =>
     unwrap(
       await apiClient.post<ApiResponse<string>>(
         `${publicBase}/${encodeURIComponent(problemId)}/run`,
         input,
+        { timeout: 45_000 },
       ),
     ),
 
@@ -233,6 +244,7 @@ export const publicPracticeApi = {
       await apiClient.post<ApiResponse<string>>(
         `${publicBase}/${encodeURIComponent(problemId)}/submissions`,
         input,
+        { timeout: 45_000 },
       ),
     ),
 
@@ -240,6 +252,7 @@ export const publicPracticeApi = {
     unwrap(
       await apiClient.get<ApiResponse<PublicEvaluationResult>>(
         `${publicBase}/${encodeURIComponent(problemId)}/jobs/${encodeURIComponent(jobId)}`,
+        { timeout: 45_000 },
       ),
     ),
 
@@ -290,6 +303,29 @@ export const publicPracticeApi = {
   updateAdminProblem: async (problemId: string, content: PublicProblemContent): Promise<void> => {
     await apiClient.put<ApiResponse<null>>(`/admin/problems/${encodeURIComponent(problemId)}/content`, content);
   },
+};
+
+export const teacherProblemApi = {
+  list: async (page: number, size: number, signal?: AbortSignal): Promise<PaginatedData<TeacherProblemSummary>> =>
+    pageData(await apiClient.get<PageResponse<TeacherProblemSummary>>(`${publicBase}/contributions/me`, {
+      params: { page, size },
+      signal,
+    })),
+
+  detail: async (id: string, signal?: AbortSignal): Promise<TeacherProblemContribution> =>
+    unwrap(await apiClient.get<ApiResponse<TeacherProblemContribution>>(
+      `${publicBase}/${encodeURIComponent(id)}/contribution`,
+      { signal },
+    )),
+
+  create: async (content: TeacherProblemContent): Promise<string> =>
+    unwrap(await apiClient.post<ApiResponse<string>>(publicBase, content)),
+
+  edit: async (id: string, content: TeacherProblemContent): Promise<null> =>
+    unwrap(await apiClient.put<ApiResponse<null>>(`${publicBase}/${encodeURIComponent(id)}`, content)),
+
+  submitReview: async (id: string): Promise<null> =>
+    unwrap(await apiClient.post<ApiResponse<null>>(`${publicBase}/${encodeURIComponent(id)}/submit-review`)),
 };
 
 export interface ClassifiedPracticeError {

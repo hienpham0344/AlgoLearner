@@ -85,6 +85,22 @@ public class JudgeSubmissionProcessor {
         }
     }
 
+    void expireSubmission(UUID id, java.time.Instant cutoff) {
+        transactions.executeWithoutResult(tx -> {
+            var evaluation=evaluations.findByIdForUpdate(id).orElse(null);
+            if(evaluation!=null && evaluation.getStatus()==JudgeStatus.JUDGING && evaluation.getStartedAt()!=null
+                    && evaluation.getStartedAt().isBefore(cutoff))failSubmission(id);
+        });
+    }
+
+    void expireRejudge(long id, java.time.Instant cutoff) {
+        transactions.executeWithoutResult(tx -> {
+            var history=rejudges.findByIdForUpdate(id).orElse(null);
+            if(history!=null && history.getStatus()==RejudgeStatus.RUNNING && history.getNewEvaluation().getStartedAt()!=null
+                    && history.getNewEvaluation().getStartedAt().isBefore(cutoff))failRejudge(id);
+        });
+    }
+
     private ClaimedSubmission claimSubmission(UUID evaluationId) {
         SubmissionEvaluationEntity evaluation = evaluations.findByIdForUpdate(evaluationId).orElse(null);
         if (evaluation == null || evaluation.getTriggerType() != EvaluationTrigger.INITIAL
@@ -94,7 +110,7 @@ public class JudgeSubmissionProcessor {
         SubmissionEntity submission = evaluation.getSubmission();
         List<SubmissionTestCaseSnapshotEntity> testCases = snapshots
                 .findByEvaluationIdOrderByOrdinalNumber(evaluation.getId());
-        JudgeExecutionPort.ExecutionRequest request = buildRequest(submission, testCases);
+        JudgeExecutionPort.ExecutionRequest request = buildRequest(submission, evaluation, testCases);
         evaluation.setStatus(JudgeStatus.JUDGING);
         evaluation.setStartedAt(clock.instant());
         submission.setStatus(JudgeStatus.JUDGING);
@@ -130,7 +146,7 @@ public class JudgeSubmissionProcessor {
         SubmissionEntity submission = history.getSubmission();
         List<SubmissionTestCaseSnapshotEntity> testCases = snapshots
                 .findByEvaluationIdOrderByOrdinalNumber(next.getId());
-        JudgeExecutionPort.ExecutionRequest request = buildRequest(submission, testCases);
+        JudgeExecutionPort.ExecutionRequest request = buildRequest(submission, next, testCases);
 
         history.setStatus(RejudgeStatus.RUNNING);
         next.setStatus(JudgeStatus.JUDGING);
@@ -164,7 +180,8 @@ public class JudgeSubmissionProcessor {
 
         if (previousStatus != next.getStatus()) {
             events.publishEvent(new SubmissionResultChangedEvent(submission.getId(),
-                    submission.getSubmitter().getId(), previousStatus, next.getStatus()));
+                    submission.getSubmitter().getId(), previousStatus, next.getStatus(), next.getId(),
+                    submission.getProblem().getContextId(), submission.getProblem().getContextType(), submission.getProblem().getClassroomId()));
         }
     }
 
@@ -180,7 +197,7 @@ public class JudgeSubmissionProcessor {
         history.setCompletedAt(clock.instant());
     }
 
-    private JudgeExecutionPort.ExecutionRequest buildRequest(SubmissionEntity submission,
+    private JudgeExecutionPort.ExecutionRequest buildRequest(SubmissionEntity submission, SubmissionEvaluationEntity evaluation,
             List<SubmissionTestCaseSnapshotEntity> testCases) {
         if (testCases.isEmpty()) return null;
         List<JudgeExecutionPort.TestCase> requestCases = testCases.stream()
@@ -189,9 +206,11 @@ public class JudgeSubmissionProcessor {
                 .toList();
         JudgeProblemEntity problem = submission.getProblem();
         return new JudgeExecutionPort.ExecutionRequest(
-                submission.getLanguage(), problem.getFormat(), submission.getSourceCode(),
+                submission.getLanguage(), evaluation.getProblemFormat()==null?problem.getFormat():evaluation.getProblemFormat(), submission.getSourceCode(),
                 starterCode(problem, submission.getLanguage()),
-                submission.getTimeLimitMs(), submission.getMemoryLimitMb(), true, requestCases);
+                evaluation.getTimeLimitMs()==null?submission.getTimeLimitMs():evaluation.getTimeLimitMs(),
+                evaluation.getMemoryLimitMb()==null?submission.getMemoryLimitMb():evaluation.getMemoryLimitMb(), true, requestCases,
+                evaluation.getFunctionSpec());
     }
 
     private JudgeExecutionPort.ExecutionResult executeOutsideTransaction(JudgeExecutionPort.ExecutionRequest request) {

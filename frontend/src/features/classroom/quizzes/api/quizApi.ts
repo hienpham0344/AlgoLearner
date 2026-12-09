@@ -5,6 +5,7 @@
 
 import { isAxiosError } from 'axios';
 import { apiClient } from '@/services/apiClient';
+import { getApiSource } from '@/services/apiSource';
 import type { ApiResponse, PageResponse, PaginatedData } from '@/types/api';
 import type {
   QuizView,
@@ -450,8 +451,14 @@ export const quizApi = {
           `${quizResource(classroomId, quizId)}/authoring`
         );
         return toQuizView(updatedView, fromBackendConfigure(unwrap(authRes.data)));
-      } catch {
-        // Ignore authoring fetch fallback
+      } catch (err) {
+        const isMockFallback = getApiSource() === 'mock';
+        const isForbiddenOrMissingInMock =
+          isAxiosError(err) &&
+          (err.response?.status === 403 || (isMockFallback && err.response?.status === 404));
+        if (!isForbiddenOrMissingInMock && !isMockFallback) {
+          throw err;
+        }
       }
     }
     return toQuizView(updatedView, null);
@@ -527,7 +534,15 @@ export const quizApi = {
           { signal }
         );
         reviewItems = unwrap(revRes.data);
-      } catch {
+      } catch (err) {
+        const isMockFallback = getApiSource() === 'mock';
+        const isCanceled = isAxiosError(err) && err.code === 'ERR_CANCELED';
+        const isExpectedUnreleased =
+          isAxiosError(err) &&
+          (err.response?.status === 403 || (isMockFallback && err.response?.status === 404));
+        if (!isCanceled && !isExpectedUnreleased && !isMockFallback) {
+          throw err;
+        }
         reviewItems = undefined;
       }
     }
@@ -556,7 +571,11 @@ export const quizApi = {
           idempotencyKey: generateUuid(),
         }
       );
-      return unwrap(res.data);
+      const receipt = unwrap(res.data);
+      if (receipt.accepted !== true) {
+        throw new Error('Your answer was not saved because this quiz attempt is no longer accepting answers.');
+      }
+      return receipt;
     };
 
     try {

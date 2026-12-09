@@ -63,6 +63,31 @@ class DockerSandboxLifecycleTest {
         assertThat(result.memoryUsedKb()).isEqualTo(4096L);
     }
 
+    @Test
+    void customRunReturnsStdoutWithoutComparingAnAbsentExpectedOutput() throws Exception {
+        var commands=new Commands();var base=request();
+        commands.result=new DockerSandbox.Execution(0,"custom output",false,false,false);
+        var custom=new CodeEvaluationRequest(base.ownerId(),null,null,base.source(),base.language(),
+                List.of(new TestCaseSnapshot("custom input",null,true,false)),base.requestKey(),0,Feedback.FULL_DETAILS,
+                base.scope(),base.resourceId(),base.revisionId(),base.limits(),null,true);
+        var result=sandbox(commands).evaluate(UUID.randomUUID(),custom);
+        assertThat(result.verdict()).isEqualTo(Verdict.ACCEPTED);
+        assertThat(result.cases()).containsExactly(new CaseResult(0,Verdict.ACCEPTED,"custom input",null,"custom output"));
+        assertEmptyDirectory();
+    }
+
+    @Test
+    void javaArtifactsStayMountedUntilAllTestsCompleteAndRuntimeUsesConfiguredMemory() throws Exception {
+        var commands=new Commands();var base=request();
+        var java=new CodeEvaluationRequest(base.ownerId(),null,null,"class Main {}",Language.JAVA,base.testCases(),base.requestKey(),0,
+                base.feedback(),base.scope(),base.resourceId(),base.revisionId(),new Limits(10,2000,65536,128));
+        sandbox(commands).evaluate(UUID.randomUUID(),java);
+        assertThat(commands.controls).anySatisfy(c->assertThat(c).contains("--detach","sleep","3600"));
+        assertThat(commands.controls).anySatisfy(c->assertThat(c).containsSubsequence("docker","rm","-f"));
+        assertThat(commands.executions).anySatisfy(c->assertThat(c).containsSubsequence("--memory","128m").contains("-Xmx96m"));
+        assertEmptyDirectory();
+    }
+
     private DockerSandbox sandbox(Commands commands) throws IOException {
         return new DockerSandbox(IMAGE,IMAGE,root,commands);
     }
@@ -79,6 +104,7 @@ class DockerSandboxLifecycleTest {
 
     private static final class Commands implements DockerSandbox.DockerCommands {
         final List<List<String>> controls = new ArrayList<>();
+        final List<List<String>> executions = new ArrayList<>();
         IOException createFailure,removeFailure,executionFailure;
         DockerSandbox.Execution result = new DockerSandbox.Execution(0,"output",false,false,false);
         @Override public void control(List<String> args) throws IOException {
@@ -87,6 +113,7 @@ class DockerSandboxLifecycleTest {
             if (args.get(2).equals("rm") && removeFailure != null) throw removeFailure;
         }
         @Override public DockerSandbox.Execution execute(List<String> args,String input,int timeoutMillis,int limit) throws IOException {
+            executions.add(List.copyOf(args));
             assertThat(args).containsSubsequence("--network","none");
             assertThat(args).doesNotContain("--rm");
             if (executionFailure != null) throw executionFailure;

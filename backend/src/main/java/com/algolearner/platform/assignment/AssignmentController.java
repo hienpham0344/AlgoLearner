@@ -67,13 +67,16 @@ public class AssignmentController {
     }
 
     public record RunCodeRequest(@jakarta.validation.constraints.NotNull UUID questionId,
-            @jakarta.validation.constraints.NotBlank String source) { }
+            @jakarta.validation.constraints.NotBlank String source,
+            @jakarta.validation.constraints.Size(max=65536) String customInput) {
+        public RunCodeRequest(UUID questionId,String source) { this(questionId,source,null); }
+    }
     @PostMapping("/{assignmentId}/attempts/{attemptId}/runs")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    @Operation(summary = "Run sample cases only; does not create an official submission")
+    @Operation(summary = "Run sample or custom input without creating an official submission")
     public ApiResponse<UUID> runCode(Authentication auth,@PathVariable UUID classId,@PathVariable UUID assignmentId,
             @PathVariable UUID attemptId,@Valid @RequestBody RunCodeRequest request) {
-        return ApiResponse.success(service.runCode(actor(auth),classId,assignmentId,attemptId,request.questionId(),request.source()));
+        return ApiResponse.success(service.runCode(actor(auth),classId,assignmentId,attemptId,request.questionId(),request.source(),request.customInput()));
     }
 
     @GetMapping("/{assignmentId}/submissions/{attemptId}/evaluations")

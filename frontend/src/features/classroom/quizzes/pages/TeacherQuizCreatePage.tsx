@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useParams, useNavigate, Navigate, useSearchParams } from 'react-router-dom';
 import { Plus, Settings, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -50,8 +50,12 @@ function TeacherQuizCreateContent() {
   const [editingQuestion, setEditingQuestion] = useState<{ index: number; question: QuizQuestion } | null>(null);
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [isSubmittingQuiz, setIsSubmittingQuiz] = useState(false);
+  const submitLockRef = useRef(false);
 
   const createMutation = useCreateQuiz(classId);
+  const isBusy = isSubmittingQuiz || createMutation.isPending;
 
   if (user && user.role !== 'TEACHER') {
     return (
@@ -108,14 +112,19 @@ function TeacherQuizCreateContent() {
   };
 
   const handleSaveQuiz = async (publishImmediately: boolean = false) => {
+    if (submitLockRef.current || isBusy) return;
     setActionError(null);
     const validation = validateQuizConfig(title, config);
     if (!validation.isValid) {
+      setTitleError(validation.errors.title ?? null);
       const errorList = Object.values(validation.errors);
       setActionError(errorList.length > 0 ? errorList[0] : 'Quiz configuration is invalid.');
       return;
     }
+    setTitleError(null);
 
+    submitLockRef.current = true;
+    setIsSubmittingQuiz(true);
     try {
       const created = await createMutation.mutateAsync({
         title: title.trim(),
@@ -129,6 +138,9 @@ function TeacherQuizCreateContent() {
       navigate(`/teacher/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(created.id)}`);
     } catch (err) {
       setActionError(quizError(err));
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmittingQuiz(false);
     }
   };
 
@@ -145,6 +157,7 @@ function TeacherQuizCreateContent() {
             <Button
               type="button"
               variant="outline"
+              disabled={isBusy}
               onClick={() => setIsSettingsModalOpen(true)}
               className="flex items-center gap-1.5"
             >
@@ -154,15 +167,15 @@ function TeacherQuizCreateContent() {
             <Button
               type="button"
               variant="outline"
-              disabled={createMutation.isPending}
-              onClick={() => handleSaveQuiz(false)}
+              disabled={isBusy}
+              onClick={() => void handleSaveQuiz(false)}
             >
               Save as Draft
             </Button>
             <Button
               type="button"
-              disabled={createMutation.isPending}
-              onClick={() => handleSaveQuiz(true)}
+              disabled={isBusy}
+              onClick={() => void handleSaveQuiz(true)}
               className="flex items-center gap-1.5"
             >
               <CheckCircle2 size={16} />
@@ -173,6 +186,7 @@ function TeacherQuizCreateContent() {
 
         {actionError && (
           <div
+            id="create-quiz-action-error"
             role="alert"
             className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800"
           >
@@ -191,11 +205,27 @@ function TeacherQuizCreateContent() {
               type="text"
               required
               maxLength={200}
+              aria-invalid={Boolean(titleError) || undefined}
+              aria-describedby={
+                titleError
+                  ? 'create-quiz-title-error'
+                  : actionError
+                    ? 'create-quiz-action-error'
+                    : undefined
+              }
               placeholder="e.g. Weekly Quiz 1: Asymptotic Complexity & Basic Data Structures"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (titleError && e.target.value.trim()) setTitleError(null);
+              }}
               className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-base font-semibold text-slate-900 focus:border-slate-800 focus:outline-hidden"
             />
+            {titleError && (
+              <p id="create-quiz-title-error" role="alert" className="mt-1.5 text-xs font-semibold text-rose-700">
+                {titleError}
+              </p>
+            )}
           </div>
 
           {/* Quick config summary pill bar */}

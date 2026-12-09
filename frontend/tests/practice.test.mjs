@@ -295,7 +295,6 @@ test('publicPracticeApi supports catalog filters, saved/bookmark, editorial, and
     assert.equal(requests.at(-1).url, '/admin/problems/pub-1');
     await apiModule.publicPracticeApi.updateAdminProblem('pub-1', { title: 'Admin revision' });
     assert.deepEqual(requests.at(-1), { method: 'PUT', url: '/admin/problems/pub-1/content' });
-
     // Report without image sends JSON payload
     const jsonReportId = await apiModule.publicPracticeApi.report('pub-1', {
       reason: 'WRONG_TEST_CASE',

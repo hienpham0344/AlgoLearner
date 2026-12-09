@@ -26,6 +26,7 @@ public class AssignmentQuestionAuthoring {
         this.questions=questions;this.options=options;this.catalog=catalog;this.json=json;
     }
     static void validate(AssignmentDtos.AddQuestionRequest r) {
+        if (r.functionSpec()!=null && r.questionType()!=QuestionType.CODE) invalid();
         if (r.questionType()==null || r.title()==null || r.title().isBlank() || r.prompt()==null || r.prompt().isBlank()
                 || r.points()==null || r.points().signum()<0) invalid();
         if(r.questionWeight()!=null && r.questionWeight().signum()<0)invalid();
@@ -56,9 +57,23 @@ public class AssignmentQuestionAuthoring {
         if (request.questionType()==QuestionType.CODE) {
             var content=request.publicProblemId()==null?new PublicProblemCatalog.ContentSnapshot(UUID.randomUUID(),request.title(),request.prompt(),
                     Set.of(Language.valueOf(request.codeLanguage().toUpperCase(java.util.Locale.ROOT))),
-                    request.testCases()==null?List.of():request.testCases(),new Limits(10,2000,65536),Feedback.PASS_FAIL)
+                    request.testCases()==null?List.of():request.testCases(),new Limits(10,2000,65536),Feedback.PASS_FAIL,
+                    null,Set.of(),null,request.functionSpec())
                     :catalog.contentSnapshot(teacher,request.publicProblemId());
+            if (request.publicProblemId()!=null && request.functionSpec()!=null
+                    && !request.functionSpec().equals(content.functionSpec())) invalid();
+            if (request.publicProblemId()==null && request.functionSpec()==null && existing!=null
+                    && existing.getCodeContentSnapshot()!=null) {
+                var signature=AssignmentSnapshotPolicy.decodeCode(existing.getCodeContentSnapshot()).functionSpec();
+                if (signature!=null) content=new PublicProblemCatalog.ContentSnapshot(content.revisionId(),content.title(),
+                        content.statement(),content.languages(),content.testCases(),content.limits(),content.feedback(),
+                        content.difficulty(),content.tags(),content.editorial(),signature);
+            }
             if(content.testCases().isEmpty() || content.testCases().stream().noneMatch(TestCaseSnapshot::sample)) invalid();
+            if(content.functionSpec()!=null) {
+                try { for(var test:content.testCases()) content.functionSpec().validateTestCase(test.input(),test.expectedOutput()); }
+                catch(IllegalArgumentException error) { invalid(); }
+            }
             if(request.codeCaseWeights()!=null && (request.codeCaseWeights().size()!=content.testCases().size()
                     || request.codeCaseWeights().stream().reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add).signum()==0))invalid();
             try {q.setCodeContentSnapshot(json.writeValueAsString(content));}

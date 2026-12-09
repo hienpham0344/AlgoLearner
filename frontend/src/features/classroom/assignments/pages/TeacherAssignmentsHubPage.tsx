@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/Button';
 import { ElasticProgressBar } from '@/components/ui/ElasticProgressBar';
 import { Select } from '@/components/ui/Select';
 import { classroomError } from '../../api/classroomApi';
-import { readStoredClassrooms } from '../../mock/useClassroomStore';
+import { demoTeacherAssessments } from '../../teacher/teacherAssessmentDemo';
+import { AssessmentSummaryStrip } from '../../teacher/components/AssessmentSummaryStrip';
 import { QuizStatusBadge } from '../../quizzes/components/shared/QuizStatusBadge';
 import { QuizStatusAction } from '../../quizzes/components/teacher/QuizStatusAction';
 import { AssignmentPendingValue } from '../components/shared/AssignmentPendingValue';
@@ -51,8 +52,15 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const closePicker = useCallback(() => setPickerOpen(false), []);
   const hub = useTeacherAssessmentHub(user?.id ?? '', kind, classroomId, user?.role === 'TEACHER' && !isDemo, sort);
-  const hasErrors = hub.classroomsQuery.isError || hub.failedClassrooms.length > 0;
-  const showCounts = !hub.isPending && !hasErrors && !isDemo;
+  const demo = isDemo ? demoTeacherAssessments() : undefined;
+  const classrooms = demo?.classrooms ?? hub.classrooms;
+  const rows = demo
+    ? demo[kind].filter(row => !classroomId || row.classroom.id === classroomId).sort((a, b) =>
+        (sort === 'deadline' ? (a.assessment.deadline ?? '').localeCompare(b.assessment.deadline ?? '') : 0) ||
+        a.assessment.title.localeCompare(b.assessment.title))
+    : hub.rows;
+  const hasErrors = !isDemo && (hub.classroomsQuery.isError || hub.failedClassrooms.length > 0);
+  const showCounts = !hub.isPending && !hasErrors;
   const hubFetchingCount = useIsFetching({
     predicate: (query) => {
       const root = query.queryKey[0];
@@ -65,17 +73,17 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
   const isHubLoading = !isDemo && (hub.isPending || hub.classroomsQuery.isFetching || hubFetchingCount > 0);
   const kindInk = useElasticInk<HTMLElement>({
     activeKey: kind,
-    layoutKey: `${kind}:${showCounts ? hub.rows.length : 'pending'}`,
+    layoutKey: `${kind}:${showCounts ? rows.length : 'pending'}`,
   });
   const kindDirection = useTabSlideDirection(kind, ASSESSMENT_KINDS);
 
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== 'TEACHER') return <Navigate to="/dashboard" replace />;
 
-  const activeClassrooms = hub.classrooms.filter(classroom => classroom.status === 'ACTIVE');
+  const activeClassrooms = classrooms.filter(classroom => classroom.status === 'ACTIVE');
   const createDisabled = isDemo || hub.classroomsQuery.isPending || hub.classroomsQuery.isError || !activeClassrooms.length;
-  const unavailableClassroom = Boolean(classroomId && !hub.classroomsQuery.isPending && !hasErrors && !hub.classrooms.some(classroom => classroom.id === classroomId));
-  const filtered = hub.rows.filter(({ assessment }) =>
+  const unavailableClassroom = Boolean(classroomId && !hub.isPending && !hasErrors && !classrooms.some(classroom => classroom.id === classroomId));
+  const filtered = rows.filter(({ assessment }) =>
     (status === 'ALL' || assessment.status === status) && assessment.title.toLowerCase().includes(search.trim().toLowerCase())
   );
   const pageCount = Math.ceil(filtered.length / PAGE_SIZE);
@@ -125,7 +133,8 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
     const actionClassName = 'inline-flex h-8 items-center justify-center rounded-xl border border-slate-300 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100';
     return <tr key={`${classroom.id}/${assessment.id}`} className="border-t border-slate-100 align-middle transition-colors hover:bg-slate-50/80">
       <td className="min-w-44 px-4 py-4">
-        <Link to={resourceUrl} className="text-sm font-bold text-slate-900 hover:text-slate-700 hover:underline">{assessment.title}</Link>
+        {isDemo ? <strong className="text-sm text-slate-900">{assessment.title}</strong> :
+          <Link to={resourceUrl} className="text-sm font-bold text-slate-900 hover:text-slate-700 hover:underline">{assessment.title}</Link>}
         <p className="mt-1 text-xs text-slate-600">
           {(row.kind === 'assignments' ? row.assessment.type : row.assessment.kind) === 'GRADED' ? 'Graded' : 'Ungraded'} {noun}
           {durationLabel && ` · ${durationLabel}`}
@@ -142,6 +151,7 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
       <td className="px-4 py-4 text-xs text-slate-600">{assessment.deadline ? <time dateTime={assessment.deadline}>{formatVietnamDateTime(assessment.deadline)}</time> : 'No deadline'}</td>
       <td className="px-4 py-4">
         <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+          {isDemo ? <Link to={classUrl} aria-label={`Open classroom for ${assessment.title}`} className={actionClassName}>Open classroom</Link> : <>
           <Link to={resourceUrl} aria-label={`Manage ${noun} ${assessment.title}`}
             className={actionClassName}>Manage</Link>
           <Link to={`${resourceUrl}/${row.kind === 'assignments' ? 'submissions' : 'results'}`}
@@ -149,6 +159,7 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
           {classroom.status === 'ACTIVE' && (row.kind === 'assignments'
             ? <AssignmentStatusAction classId={classroom.id} assignment={row.assessment} onError={setActionError} />
             : <QuizStatusAction classroomId={classroom.id} quiz={row.assessment} onError={setActionError} />)}
+          </>}
         </div>
       </td>
     </tr>;
@@ -162,8 +173,13 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
           <h1 className="classroom-title">Assessments</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-600">Create, schedule, and review assignments and quizzes across your classrooms.</p>
         </div>
-        <Button size="sm" className="h-10 rounded-xl border-slate-900 bg-slate-900 px-4 text-xs font-semibold text-white shadow-xs shadow-slate-900/10 hover:bg-slate-800 hover:shadow-slate-900/10 focus-visible:ring-slate-800 focus-visible:ring-offset-white" disabled={createDisabled} onClick={() => setPickerOpen(true)}><Plus size={15} aria-hidden="true" />{createLabel}</Button>
+        <Button size="sm" aria-label={createLabel} className="h-10 rounded-xl border-slate-900 bg-slate-900 px-4 text-xs font-semibold text-white shadow-xs shadow-slate-900/10 hover:bg-slate-800 hover:shadow-slate-900/10 focus-visible:ring-slate-800 focus-visible:ring-offset-white" disabled={createDisabled} onClick={() => setPickerOpen(true)}><Plus size={15} aria-hidden="true" />{createLabel}</Button>
       </div>
+      <AssessmentSummaryStrip items={[
+        { label: plural, value: showCounts ? rows.length : null },
+        { label: 'Published', value: showCounts ? rows.filter(row => row.assessment.status === 'PUBLISHED').length : null },
+        { label: 'Active classrooms', value: showCounts ? activeClassrooms.length : null },
+      ]} />
       <div className="elastic-tab-wrap">
         <nav
           ref={kindInk.containerRef}
@@ -179,7 +195,7 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
             <span>{value === 'assignments' ? 'Assignments' : 'Quizzes'}</span>
             <span aria-hidden="true" className="inline-flex min-w-[26px] items-center justify-center">
               {kind === value && showCounts && (
-                <span className="classroom-subnav-badge min-w-[26px] text-center tabular-nums">{hub.rows.length}</span>
+                <span className="classroom-subnav-badge min-w-[26px] text-center tabular-nums">{rows.length}</span>
               )}
             </span>
           </Link>)}
@@ -190,17 +206,17 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
         <div className="w-full shrink-0 sm:w-48">
           <label htmlFor="assessment-classroom" className="sr-only">Classroom</label>
-          <Select id="assessment-classroom" size="sm" value={classroomId} onValueChange={value => updateFilter('classroom', value)} disabled={hub.classroomsQuery.isPending || isDemo}>
+          <Select id="assessment-classroom" size="sm" value={classroomId} onValueChange={value => updateFilter('classroom', value)} disabled={!isDemo && hub.classroomsQuery.isPending}>
             <option value="">All classes</option>
-            {hub.classrooms.map(classroom => <option key={classroom.id} value={classroom.id}>{classroom.name}</option>)}
+            {classrooms.map(classroom => <option key={classroom.id} value={classroom.id}>{classroom.name}</option>)}
           </Select>
         </div>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by status">
           {statuses.map(value => <button key={value} type="button" onClick={() => updateFilter('status', value)} aria-pressed={status === value}
             className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold ${status === value ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-            <span>{value === 'ALL' ? 'All' : value.charAt(0) + value.slice(1).toLowerCase()}</span>
-            <span aria-hidden="true" className="inline-block min-w-[1.5ch] text-center text-[10px] tabular-nums">
-              {showCounts ? (value === 'ALL' ? hub.rows.length : hub.rows.filter(row => row.assessment.status === value).length) : ''}
+            <span>{value === 'ALL' ? 'All' : value.charAt(0) + value.slice(1).toLowerCase()}</span>{' '}
+            <span className="inline-block min-w-[1.5ch] text-center text-[10px] tabular-nums">
+              {showCounts ? (value === 'ALL' ? rows.length : rows.filter(row => row.assessment.status === value).length) : ''}
             </span>
           </button>)}
         </div>
@@ -234,42 +250,35 @@ export const TeacherAssignmentsHubPage: React.FC = () => {
           <Button variant="outline" size="sm" onClick={hub.retry}>Retry</Button>
         </div>}
         {unavailableClassroom && <p role="alert" className="text-xs text-slate-700">This classroom is unavailable. Select All classes to continue.</p>}
-        {isDemo ? <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-6">
-          <p className="text-sm font-semibold text-slate-900">Open a classroom</p>
-          <p className="text-xs text-slate-600">Managing assignments and quizzes requires a backend connection. You can explore your demo classrooms below.</p>
-          {readStoredClassrooms().map(classroom => <Link key={classroom.id} to={`/teacher/classrooms/${encodeURIComponent(classroom.id)}`}
-            className="block text-xs font-semibold text-slate-700 hover:underline">{classroom.name}</Link>)}
-        </div> : <>
-          {(visibleRows.length > 0 || hub.isPending) && <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" aria-busy={hub.isPending}>
-            {hub.isPending && <span role="status" className="sr-only">Loading {kind}…</span>}
-            <table className="w-full text-left">
-              <caption className="sr-only">{plural} across your classrooms. Deadlines are shown in Vietnam time (UTC+7).</caption>
-              <thead className="bg-slate-50 text-xs font-semibold text-slate-600"><tr>
-                <th scope="col" className="px-4 py-3">{kind === 'assignments' ? 'Assignment' : 'Quiz'}</th>
-                <th scope="col" className="px-4 py-3">Classroom</th><th scope="col" className="px-4 py-3">Status</th>
-                <th scope="col" className="px-4 py-3">Deadline (UTC+7)</th><th scope="col" className="px-4 py-3 text-right">Actions</th>
-              </tr></thead>
-              <tbody>{visibleRows.map(renderRow)}
-                {hub.isPending && !visibleRows.length && [0, 1, 2].map(index => <tr key={index} aria-hidden="true" className="border-t border-slate-100">
-                  {[0, 1, 2, 3, 4].map(cell => <td key={cell} className="px-4 py-5"><AssignmentPendingValue /></td>)}
-                </tr>)}
-              </tbody>
-            </table>
-          </div>}
-          {!hub.isPending && !hasErrors && !unavailableClassroom && !filtered.length && <div className="space-y-3 rounded-3xl border border-dashed border-slate-300 p-12 text-center">
-            <FileText size={32} aria-hidden="true" className="mx-auto text-slate-400" />
-            <h2 className="text-sm font-bold text-slate-900">{hub.classrooms.length ? `No ${kind} found` : 'No classrooms yet'}</h2>
-            <p className="text-xs text-slate-600">{!hub.classrooms.length ? 'Create a classroom to start adding assignments and quizzes.'
-              : search.trim() || status !== 'ALL' ? 'Try another title or status filter.' : `Get started by creating your first ${noun}.`}</p>
-            {!hub.classrooms.length ? <Link to="/teacher/classrooms" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:underline"><BookOpen size={14} />Manage Classrooms</Link>
-              : <Button size="sm" className="h-10 rounded-xl border-slate-900 bg-slate-900 px-4 text-xs font-semibold text-white shadow-xs shadow-slate-900/10 hover:bg-slate-800 hover:shadow-slate-900/10 focus-visible:ring-slate-800 focus-visible:ring-offset-white" disabled={createDisabled} onClick={() => setPickerOpen(true)}><Plus size={14} />{createLabel}</Button>}
-          </div>}
-          {pageCount > 1 && <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-            <span>Page {currentPage + 1} of {pageCount} · {filtered.length} {kind}</span>
-            <div className="flex gap-2"><Button size="sm" variant="outline" disabled={currentPage === 0} onClick={() => updateFilter('page', String(currentPage - 1))}>Previous</Button>
-              <Button size="sm" variant="outline" disabled={currentPage + 1 >= pageCount} onClick={() => updateFilter('page', String(currentPage + 1))}>Next</Button></div>
-          </div>}
-        </>}
+        {(visibleRows.length > 0 || hub.isPending) && <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" aria-busy={hub.isPending}>
+          {hub.isPending && <span role="status" className="sr-only">Loading {kind}…</span>}
+          <table className="w-full text-left">
+            <caption className="sr-only">{plural} across your classrooms. Deadlines are shown in Vietnam time (UTC+7).</caption>
+            <thead className="bg-slate-50 text-xs font-semibold text-slate-600"><tr>
+              <th scope="col" className="px-4 py-3">{kind === 'assignments' ? 'Assignment' : 'Quiz'}</th>
+              <th scope="col" className="px-4 py-3">Classroom</th><th scope="col" className="px-4 py-3">Status</th>
+              <th scope="col" className="px-4 py-3">Deadline (UTC+7)</th><th scope="col" className="px-4 py-3 text-right">Actions</th>
+            </tr></thead>
+            <tbody>{visibleRows.map(renderRow)}
+              {hub.isPending && !visibleRows.length && [0, 1, 2].map(index => <tr key={index} aria-hidden="true" className="border-t border-slate-100">
+                {[0, 1, 2, 3, 4].map(cell => <td key={cell} className="px-4 py-5"><AssignmentPendingValue /></td>)}
+              </tr>)}
+            </tbody>
+          </table>
+        </div>}
+        {!hub.isPending && !hasErrors && !unavailableClassroom && !filtered.length && <div className="space-y-3 rounded-3xl border border-dashed border-slate-300 p-12 text-center">
+          <FileText size={32} aria-hidden="true" className="mx-auto text-slate-400" />
+          <h2 className="text-sm font-bold text-slate-900">{classrooms.length ? `No ${kind} found` : 'No classrooms yet'}</h2>
+          <p className="text-xs text-slate-600">{!classrooms.length ? 'Create a classroom to start adding assignments and quizzes.'
+            : search.trim() || status !== 'ALL' ? 'Try another title or status filter.' : isDemo ? `There are no demo ${kind} in this classroom.` : `Get started by creating your first ${noun}.`}</p>
+          {!classrooms.length ? <Link to="/teacher/classrooms" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:underline"><BookOpen size={14} />Manage Classrooms</Link>
+            : <Button size="sm" aria-label={createLabel} className="h-10 rounded-xl border-slate-900 bg-slate-900 px-4 text-xs font-semibold text-white shadow-xs shadow-slate-900/10 hover:bg-slate-800 hover:shadow-slate-900/10 focus-visible:ring-slate-800 focus-visible:ring-offset-white" disabled={createDisabled} onClick={() => setPickerOpen(true)}><Plus size={14} />{createLabel}</Button>}
+        </div>}
+        {pageCount > 1 && <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+          <span>Page {currentPage + 1} of {pageCount} · {filtered.length} {kind}</span>
+          <div className="flex gap-2"><Button size="sm" variant="outline" disabled={currentPage === 0} onClick={() => updateFilter('page', String(currentPage - 1))}>Previous</Button>
+            <Button size="sm" variant="outline" disabled={currentPage + 1 >= pageCount} onClick={() => updateFilter('page', String(currentPage + 1))}>Next</Button></div>
+        </div>}
       </div>
       {pickerOpen && <AssessmentClassroomPicker kind={kind} classrooms={hub.classrooms} initialClassroomId={activeClassrooms.some(classroom => classroom.id === classroomId) ? classroomId : ''}
         onClose={closePicker} onContinue={continueCreation} />}

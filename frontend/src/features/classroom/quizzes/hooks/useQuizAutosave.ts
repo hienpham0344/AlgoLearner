@@ -100,9 +100,10 @@ export function useQuizAutosave({
   );
 
   const flush = useCallback(async () => {
-    if (managerRef.current) {
-      await managerRef.current.flush();
+    if (!managerRef.current) {
+      throw new Error('Answer saving is not ready. Please try again before submitting the quiz.');
     }
+    await managerRef.current.flush();
   }, []);
 
   const retry = useCallback((questionId: string) => {

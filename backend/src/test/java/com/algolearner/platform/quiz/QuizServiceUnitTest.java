@@ -140,6 +140,104 @@ class QuizServiceUnitTest {
         verifyNoInteractions(jdbc);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void resultSynchronouslyAutoFinalizesExpiredInProgressAttemptBeforeReturningScore() throws Exception {
+        var owner = teacher();
+        var classroom = classroom(owner);
+        var studentId = UUID.randomUUID();
+        var quizId = UUID.randomUUID();
+        var attemptId = UUID.randomUUID();
+        var qId = UUID.randomUUID();
+        var optRight = UUID.randomUUID();
+        var optWrong = UUID.randomUUID();
+
+        var student = new AccountEntity();
+        student.setId(studentId);
+        student.setRole(AccountRole.STUDENT);
+        student.setStatus(AccountStatus.ACTIVE);
+        when(accounts.findById(studentId)).thenReturn(Optional.of(student));
+        when(classrooms.lockReadable(classroom.getId())).thenReturn(classroom);
+        var activeMember = new com.algolearner.platform.classroom.ClassroomMembershipEntity();
+        activeMember.setStatus(com.algolearner.platform.classroom.MembershipStatus.ACTIVE);
+        when(memberships.findByClassroomIdAndStudentId(classroom.getId(), studentId))
+                .thenReturn(Optional.of(activeMember));
+
+        // LinkedLessonAccess checks linked published lessons (4 params: type, item, type, item)
+        when(jdbc.queryForObject(contains("tbl_lesson_linked_item"), eq(Boolean.class), any(), any(), any(), any()))
+                .thenReturn(true);
+
+        var snapshot = new QuizDtos.Snapshot(
+                List.of(new QuizDtos.Question(qId, "2+2?", QuizDtos.QuestionType.SINGLE_CHOICE,
+                        QuizDtos.Scoring.ALL_OR_NOTHING, BigDecimal.TEN,
+                        List.of(new QuizDtos.Option(optRight, "4", true), new QuizDtos.Option(optWrong, "5", false)))),
+                true, QuizDtos.ReleasePolicy.IMMEDIATE, QuizDtos.TimeoutMode.AUTO_SUBMIT);
+        String snapshotJson = mapper.writeValueAsString(snapshot);
+        String answersJson = mapper.writeValueAsString(List.of(optRight));
+
+        when(jdbc.query(contains("from tbl_quiz where id=?"), any(RowMapper.class), eq(quizId), eq(classroom.getId())))
+                .thenAnswer(inv -> {
+                    RowMapper<Object> rm = inv.getArgument(1);
+                    ResultSet rs = quizResultSet(quizId, classroom.getId(), "PUBLISHED");
+                    when(rs.getString("release_policy")).thenReturn("IMMEDIATE");
+                    when(rs.getString("timeout_mode")).thenReturn("AUTO_SUBMIT");
+                    return List.of(rm.mapRow(rs, 0));
+                });
+
+        when(jdbc.query(contains("select id from tbl_quiz_attempt where quiz_id=? and student_id=? and status='IN_PROGRESS'"),
+                any(RowMapper.class), eq(quizId), eq(studentId), any(Timestamp.class)))
+                .thenReturn(List.of(attemptId));
+
+        when(jdbc.query(contains("from tbl_quiz_attempt where id=? and quiz_id=?"), any(RowMapper.class), eq(attemptId), eq(quizId)))
+                .thenAnswer(inv -> {
+                    RowMapper<Object> rm = inv.getArgument(1);
+                    ResultSet rs = mock(ResultSet.class);
+                    when(rs.getObject("id", UUID.class)).thenReturn(attemptId);
+                    when(rs.getObject("student_id", UUID.class)).thenReturn(studentId);
+                    when(rs.getString("status")).thenReturn("IN_PROGRESS");
+                    when(rs.getTimestamp("started_at")).thenReturn(Timestamp.from(clock.instant().minusSeconds(120)));
+                    when(rs.getTimestamp("cutoff_at")).thenReturn(Timestamp.from(clock.instant().minusSeconds(5)));
+                    when(rs.getTimestamp("submitted_at")).thenReturn(null);
+                    when(rs.getBigDecimal("score")).thenReturn(null);
+                    when(rs.getBoolean("grade_published")).thenReturn(false);
+                    when(rs.getString("snapshot_json")).thenReturn(snapshotJson);
+                    return List.of(rm.mapRow(rs, 0));
+                });
+
+        when(jdbc.query(contains("from tbl_quiz_answer where attempt_id=?"), any(RowMapper.class), eq(attemptId)))
+                .thenAnswer(inv -> {
+                    RowMapper<Object> rm = inv.getArgument(1);
+                    ResultSet rs = mock(ResultSet.class);
+                    when(rs.getObject(1, UUID.class)).thenReturn(qId);
+                    when(rs.getString(2)).thenReturn(answersJson);
+                    when(rs.getLong(3)).thenReturn(1L);
+                    return List.of(rm.mapRow(rs, 0));
+                });
+
+        when(jdbc.update(contains("update tbl_quiz_attempt set status=?"),
+                eq("SUBMITTED"), any(), any(BigDecimal.class), eq(true), any(), any(), eq(attemptId)))
+                .thenReturn(1);
+
+        when(jdbc.queryForObject(contains("count(*) from tbl_quiz_attempt where quiz_id=? and student_id=? and status=?"),
+                eq(Integer.class), eq(quizId), eq(studentId), eq("SUBMITTED")))
+                .thenReturn(1);
+        when(jdbc.queryForObject(contains("select max(score) from tbl_quiz_attempt"),
+                eq(BigDecimal.class), eq(quizId), eq(studentId)))
+                .thenReturn(new BigDecimal("100.0000"));
+        when(jdbc.query(contains("from tbl_quiz_grade_override"), any(RowMapper.class), eq(quizId), eq(studentId)))
+                .thenReturn(List.of());
+
+        QuizDtos.Result res = service.result(studentId, classroom.getId(), quizId, studentId);
+
+        assertThat(res.submitted()).isTrue();
+        assertThat(res.completed()).isTrue();
+        assertThat(res.finalScore()).isEqualByComparingTo("100");
+        verify(jdbc).update(contains("update tbl_quiz_attempt set status=?"),
+                eq("SUBMITTED"), any(),
+                argThat((BigDecimal s) -> s != null && s.compareTo(BigDecimal.valueOf(100)) == 0),
+                eq(true), any(), any(), eq(attemptId));
+    }
+
     private AccountEntity teacher() {
         var a = new AccountEntity();
         a.setId(UUID.randomUUID());

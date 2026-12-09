@@ -48,6 +48,7 @@ class JudgeServiceTest {
         actor = account(actorId, AccountRole.STUDENT);
         problem = problem();
         version = version(problem);
+        when(submissions.findByIdForUpdate(any())).thenAnswer(call -> submissions.findById(call.getArgument(0)));
         when(accounts.findById(actorId)).thenReturn(Optional.of(actor));
         when(problems.findById(problem.getId())).thenReturn(Optional.of(problem));
         when(versions.findByProblemIdAndActiveTrue(problem.getId())).thenReturn(Optional.of(version));
@@ -136,7 +137,7 @@ class JudgeServiceTest {
         AccountEntity other = account(UUID.randomUUID(), AccountRole.STUDENT);
         SubmissionEntity submission = submission(other, JudgeStatus.ACCEPTED);
         when(submissions.findById(submission.getId())).thenReturn(Optional.of(submission));
-        doThrow(new TestAppException()).when(access).requireManage(actor, submission.getProblem());
+        doThrow(new TestAppException()).when(access).requireManageRead(actor, submission.getProblem());
 
         assertThatThrownBy(() -> service.getSubmission(actorId, submission.getId()))
                 .isInstanceOf(AppException.class);
@@ -196,7 +197,7 @@ class JudgeServiceTest {
 
         assertThat(response.id()).isEqualTo(problem.getId());
         assertThat(response.title()).isEqualTo("Two Sum");
-        verify(access).requireExecute(actor, problem);
+        verify(access).requireRead(actor, problem);
     }
 
     @Test
@@ -207,7 +208,7 @@ class JudgeServiceTest {
         ProblemResponse response = service.getProblemByContext(actorId, problem.getContextType(), problem.getContextId());
 
         assertThat(response.id()).isEqualTo(problem.getId());
-        verify(access).requireExecute(actor, problem);
+        verify(access).requireRead(actor, problem);
     }
 
     @Test
@@ -221,7 +222,7 @@ class JudgeServiceTest {
         assertThat(samples.getFirst().ordinalNumber()).isEqualTo(1);
         assertThat(samples.getFirst().input()).isEqualTo("1 2");
         assertThat(samples.getFirst().expectedOutput()).isEqualTo("3");
-        verify(access).requireExecute(actor, problem);
+        verify(access).requireRead(actor, problem);
     }
 
     private static JudgeProblemEntity problem() {
@@ -298,6 +299,31 @@ class JudgeServiceTest {
         snapshot.setExpectedOutput("hidden expected");
         snapshot.setWeight(BigDecimal.ONE);
         return snapshot;
+    }
+
+    @Test
+    void initialQueuedOrJudgingSubmissionCannotBeRejudgedBeforeItsOfficialResultCommits() {
+        actor.setRole(AccountRole.TEACHER);
+        for(var status:List.of(JudgeStatus.QUEUED,JudgeStatus.JUDGING,JudgeStatus.JUDGE_ERROR,JudgeStatus.CANCELLED)) {
+            var submission=submission(account(UUID.randomUUID(),AccountRole.STUDENT),status);
+            when(submissions.findByIdForUpdate(submission.getId())).thenReturn(Optional.of(submission));
+            assertThatThrownBy(()->service.requestRejudge(actorId,submission.getId(),new RejudgeRequest("too early")))
+                    .isInstanceOfSatisfying(AppException.class,error->assertThat(error.getErrorCode()).isEqualTo("OFFICIAL_EVALUATION_REQUIRED"));
+        }
+        verify(evaluations,never()).save(any());
+        verify(snapshots,never()).save(any());
+    }
+
+    @Test
+    void pendingRejudgeIsRejectedUnderSubmissionLock() {
+        actor.setRole(AccountRole.TEACHER);
+        var submission=submission(account(UUID.randomUUID(),AccountRole.STUDENT),JudgeStatus.ACCEPTED);
+        when(submissions.findByIdForUpdate(submission.getId())).thenReturn(Optional.of(submission));
+        when(rejudges.existsBySubmissionIdAndStatusIn(eq(submission.getId()),any())).thenReturn(true);
+        assertThatThrownBy(()->service.requestRejudge(actorId,submission.getId(),new RejudgeRequest("repeat")))
+                .isInstanceOfSatisfying(AppException.class,error->assertThat(error.getErrorCode()).isEqualTo("REJUDGE_IN_PROGRESS"));
+        verify(evaluations,never()).save(any());
+        verify(snapshots,never()).save(any());
     }
 
     private static AccountEntity account(UUID id, AccountRole role) {

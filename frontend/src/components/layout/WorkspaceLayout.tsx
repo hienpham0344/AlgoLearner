@@ -122,8 +122,9 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
   const profileMenu = (mobile: boolean) => (
     <details className={`dashboard-profile${mobile ? ' dashboard-profile--mobile' : ''}`}>
       <summary aria-label="Account menu">
-        <span className="dashboard-avatar">{firstName.slice(0, 1).toUpperCase()}</span>
+        <span className="dashboard-avatar" aria-hidden="true">{firstName.slice(0, 1).toUpperCase()}</span>
         <span className="dashboard-profile-name">{displayName}</span>
+        <span className="sr-only">Account menu</span>
       </summary>
       <div className="dashboard-profile-menu">
         {activeRole !== 'ADMIN' ? (
@@ -215,9 +216,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
           <div className="dashboard-topbar-actions">
             {topbarActions ?? (
               <>
-                {activeRole !== 'ADMIN' && (
-                  <NotificationDropdown unreadCount={unreadCount} />
-                )}
+                <NotificationDropdown unreadCount={unreadCount} />
 
                 {profileMenu(false)}
               </>

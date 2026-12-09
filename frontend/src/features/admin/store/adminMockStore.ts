@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { BACKEND_FILE_KINDS, MAX_BACKEND_FILE_POLICY_BYTES, isUploadSizeValid, uploadPolicyMimeTypes, uploadPolicyReasonError } from '../utils/uploadPolicy';
 import type { CreateAdminAccountRequest } from '../api/adminAccountsApi';
 import type {
   AccountViolationRecord,
@@ -27,6 +28,7 @@ import type {
   SupportedCodeLanguageConfig,
   SuspendAccountInput,
   TechnicalLogEntry,
+  SystemLogService,
   UpdateFileUploadPolicyInput,
   UpdateProblemReportInput,
 } from '../types/admin';
@@ -457,18 +459,25 @@ function seedAuditLogs(seededAt: string): AuditLogEntry[] {
 }
 
 function seedTechnicalLogs(seededAt: string): TechnicalLogEntry[] {
-  const messages: [TechnicalLogEntry['level'], string, string][] = [
-    ['INFO', 'report', 'System report generation completed in 184 ms.'],
-    ['WARN', 'judge', 'Worker queue exceeded 40 pending submissions.'],
-    ['ERROR', 'notification', 'Email delivery timed out. Retry scheduled.'],
-    ['INFO', 'classroom', 'Expired invitations were removed from the active queue.'],
-    ['ERROR', 'storage', 'Attachment preview could not be generated for an invalid PDF.'],
-    ['WARN', 'auth', 'Sign-in rate limit exceeded for a demo client.'],
+  const seeds: Array<Pick<TechnicalLogEntry, 'level' | 'service' | 'event' | 'module' | 'message'> &
+    Partial<Pick<TechnicalLogEntry, 'httpMethod' | 'path' | 'statusCode' | 'durationMs' | 'actorUsername'>>> = [
+    { level: 'INFO', service: 'API_GATEWAY', event: 'REPORT_GENERATED', module: 'report', message: 'System report generation completed.', httpMethod: 'GET', path: '/api/v1/admin/reports', statusCode: 200, durationMs: 184, actorUsername: 'demo-admin' },
+    { level: 'WARN', service: 'JUDGE_SANDBOX', event: 'QUEUE_THRESHOLD_EXCEEDED', module: 'judge', message: 'Worker queue exceeded 40 pending submissions.' },
+    { level: 'ERROR', service: 'SCHEDULER', event: 'MAIL_DELIVERY_TIMEOUT', module: 'notification', message: 'Email delivery timed out. Retry scheduled.' },
+    { level: 'INFO', service: 'CLASSROOM_LMS', event: 'INVITATION_EXPIRY_SWEEP', module: 'classroom', message: 'Expired invitations were removed from the active queue.' },
+    { level: 'ERROR', service: 'STORAGE_ENGINE', event: 'PREVIEW_FAILED', module: 'storage', message: 'Attachment preview could not be generated for an invalid PDF.' },
+    { level: 'WARN', service: 'AUTH_SERVICE', event: 'SIGN_IN_THROTTLED', module: 'auth', message: 'Sign-in rate limit exceeded for a demo client.', httpMethod: 'POST', path: '/api/v1/auth/login', statusCode: 429, durationMs: 12 },
   ];
-  return messages.map(([level, module, message], index) => ({
-    id: `technical-demo-${index + 1}`, level, module, message,
-    requestId: `req-demo-${106 - index}`, createdAt: offsetDate(seededAt, -index - 1),
-  }));
+  return seeds.map((row, index) => {
+    const correlationId = `req-demo-${106 - index}`;
+    const timestamp = offsetDate(seededAt, -index - 1);
+    return {
+      id: `technical-demo-${index + 1}`, ...row,
+      timestamp, createdAt: timestamp, correlationId, requestId: correlationId,
+      httpMethod: row.httpMethod ?? null, path: row.path ?? null, statusCode: row.statusCode ?? null,
+      durationMs: row.durationMs ?? null, actorUsername: row.actorUsername ?? null,
+    };
+  });
 }
 
 function createSeed(seededAt: string): AdminMockState {
@@ -510,7 +519,9 @@ function createSeed(seededAt: string): AdminMockState {
         defaultMemoryLimitMb: 256, notes: 'The demo judge does not provide a C++ runner.', updatedAt: configUpdatedAt, updatedBy: ACTOR_ID },
     ],
     fileUploadPolicy: {
-      maxBytes: 10 * 1024 * 1024, allowedKinds: ['PDF', 'ZIP', 'JAVA', 'PY'], updatedAt: configUpdatedAt, updatedBy: ACTOR_ID,
+      maxBytes: 10 * 1024 * 1024, allowedKinds: [...BACKEND_FILE_KINDS],
+      allowedMimeTypes: uploadPolicyMimeTypes(BACKEND_FILE_KINDS),
+      updatedAt: configUpdatedAt, updatedBy: ACTOR_ID, reason: null,
     },
     seededAt,
   };
@@ -567,8 +578,40 @@ function loadState(storage: AdminMockStorage | null): AdminMockState | null {
     const raw = storage?.getItem(ADMIN_MOCK_STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (!isPersistedState(parsed)) return null;
+    const demoLogsById = new Map(seedTechnicalLogs(parsed.seededAt).map(log => [log.id, log]));
+    const technicalLogs = parsed.technicalLogs.map(log => {
+      const seed = demoLogsById.get(log.id);
+      const serviceByModule: Record<string, SystemLogService> = {
+        report: 'API_GATEWAY', auth: 'AUTH_SERVICE', judge: 'JUDGE_SANDBOX',
+        classroom: 'CLASSROOM_LMS', storage: 'STORAGE_ENGINE', notification: 'SCHEDULER',
+      };
+      return {
+        ...log,
+        timestamp: log.timestamp ?? log.createdAt,
+        correlationId: log.correlationId ?? log.requestId,
+        service: log.service ?? serviceByModule[log.module] ?? log.module,
+        event: log.event ?? seed?.event ?? 'RUNTIME_EVENT',
+        httpMethod: log.httpMethod ?? seed?.httpMethod ?? null,
+        path: log.path ?? seed?.path ?? null,
+        statusCode: log.statusCode ?? seed?.statusCode ?? null,
+        durationMs: log.durationMs ?? seed?.durationMs ?? null,
+        actorUsername: log.actorUsername ?? seed?.actorUsername ?? null,
+      };
+    });
+    const oldPolicy = parsed.fileUploadPolicy;
+    const migratedKinds = BACKEND_FILE_KINDS.filter(kind => oldPolicy.allowedKinds.includes(kind) ||
+      (kind === 'IMAGE' && ['PNG', 'JPG', 'WEBP'].some(image => (oldPolicy.allowedKinds as string[]).includes(image))));
+    const allowedKinds = migratedKinds.length ? migratedKinds : [...BACKEND_FILE_KINDS];
     return {
       ...parsed,
+      technicalLogs,
+      fileUploadPolicy: {
+        ...oldPolicy,
+        allowedKinds,
+        maxBytes: Math.min(MAX_BACKEND_FILE_POLICY_BYTES, Math.max(1, Math.round(oldPolicy.maxBytes))),
+        allowedMimeTypes: uploadPolicyMimeTypes(allowedKinds),
+        reason: oldPolicy.reason ?? null,
+      },
       reportTemplates: seedReports(parsed.seededAt),
     };
   } catch {
@@ -1068,13 +1111,17 @@ export function createAdminMockStore(options: AdminMockStoreOptions = {}) {
 
   function updateFileUploadPolicy(input: UpdateFileUploadPolicyInput): AdminMutationResult<FileUploadPolicyConfig> {
     const reason = input.reason.trim();
-    if (!reason) return fail(REASON_REQUIRED);
-    if (!Number.isSafeInteger(input.maxBytes) || input.maxBytes <= 0) return fail('Set a positive upload size in whole bytes.');
-    const allowedKinds = [...new Set(input.allowedKinds.map((kind) => kind.trim().toUpperCase()).filter(Boolean))];
+    const reasonError = uploadPolicyReasonError(reason);
+    if (reasonError) return fail(reasonError);
+    if (!isUploadSizeValid(input.maxBytes)) return fail('Enter an upload size from 1 byte to 20 MiB.');
+    const allowedKinds = BACKEND_FILE_KINDS.filter(kind => input.allowedKinds.includes(kind));
     if (!allowedKinds.length) return fail('Select at least one allowed file kind.');
 
     const updatedAt = now().toISOString();
-    const policy = { maxBytes: input.maxBytes, allowedKinds, updatedAt, updatedBy: ACTOR_ID };
+    const policy = {
+      maxBytes: input.maxBytes, allowedKinds, allowedMimeTypes: uploadPolicyMimeTypes(allowedKinds),
+      updatedAt, updatedBy: ACTOR_ID, reason,
+    };
     appendAuditLog({ fileUploadPolicy: policy }, {
       action: 'UPDATE_FILE_UPLOAD_POLICY', category: 'CONFIG', targetType: 'FILE_UPLOAD_POLICY', targetId: 'default',
       beforeState: { ...state.fileUploadPolicy }, afterState: { ...policy }, reason,

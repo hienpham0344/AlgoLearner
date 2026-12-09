@@ -21,6 +21,10 @@ public class LessonEntity extends BaseAuditableEntity {
     @Version @Column(nullable = false)
     private long version;
 
+    /** Public authoring revision; also changes when links, materials or rules change. */
+    @Column(name = "mutation_revision", nullable = false)
+    private long mutationRevision;
+
     @Id
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;

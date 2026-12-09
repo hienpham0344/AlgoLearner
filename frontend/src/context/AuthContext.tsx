@@ -1,15 +1,24 @@
 import { API_SOURCE_EVENT, getApiSource } from '../services/apiSource';
-import React, { createContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthUser, LoginRequest, RegisterRequest, VerifyOtpRequest } from '../features/auth/types';
 import { authApi } from '../features/auth/api/authApi';
 import { useQueryClient } from '@tanstack/react-query';
 import { UNAUTHORIZED_EVENT, SESSION_REFRESHED_EVENT, refreshSession, clearSession } from '../services/apiClient';
+
+const GUEST_PUBLIC_PATH_RE =
+  /^\/(login|register|verify-otp|forgot-password|reset-password|courses)(\/|$)|^\/u\//;
+
+function isGuestPublicPath(pathname: string): boolean {
+  return GUEST_PUBLIC_PATH_RE.test(pathname);
+}
 
 export interface AuthContextType {
   user: AuthUser | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  canAttemptCookieRestore?: boolean;
+  attemptCookieRestore?: () => void;
   login: (credentials: LoginRequest) => Promise<void>;
   register: (data: RegisterRequest) => Promise<{ email: string; message: string }>;
   verifyOtp: (data: VerifyOtpRequest) => Promise<void>;
@@ -39,6 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return localStorage.getItem('algolearner_token');
   });
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [canAttemptCookieRestore, setCanAttemptCookieRestore] = useState<boolean>(false);
 
   useEffect(() => {
     const expireSession = () => {
@@ -67,12 +77,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [queryClient]);
 
+  const attemptCookieRestore = useCallback(() => {
+    if (!canAttemptCookieRestore) return;
+    setCanAttemptCookieRestore(false);
+    setIsLoading(true);
+    void (async () => {
+      try {
+        const refreshed = await refreshSession();
+        const currentUser = await authApi.getCurrentUser();
+        setUser(currentUser);
+        setToken(localStorage.getItem('algolearner_token') || refreshed.token);
+        localStorage.setItem('algolearner_user', JSON.stringify(currentUser));
+      } catch {
+        clearSession();
+      } finally {
+        setIsLoading(false);
+      }
+    })();
+  }, [canAttemptCookieRestore]);
+
   useEffect(() => {
     if (sessionRestoreStarted.current) return;
     sessionRestoreStarted.current = true;
     const initAuth = async () => {
       let savedToken = localStorage.getItem('algolearner_token');
+      const pathname = typeof window !== 'undefined' ? window.location?.pathname ?? '/' : '/';
       if (!savedToken) {
+        if (isGuestPublicPath(pathname)) {
+          setCanAttemptCookieRestore(true);
+          setIsLoading(false);
+          return;
+        }
         try { savedToken = (await refreshSession()).token; } catch { /* No active cookie or server unavailable. */ }
       }
       if (savedToken) {
@@ -88,10 +123,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
     };
 
-    initAuth();
+    void initAuth();
   }, []);
 
   const handleAuthSuccess = (newToken: string, newUser: AuthUser) => {
+    setCanAttemptCookieRestore(false);
     queryClient.clear();
     setToken(newToken);
     setUser(newUser);
@@ -145,6 +181,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         isAuthenticated: Boolean(token && user),
         isLoading,
+        canAttemptCookieRestore,
+        attemptCookieRestore,
         login,
         register,
         verifyOtp,

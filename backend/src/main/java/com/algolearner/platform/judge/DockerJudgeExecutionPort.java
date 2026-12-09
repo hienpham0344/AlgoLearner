@@ -71,6 +71,12 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
 
     @Override
     public ExecutionResult execute(ExecutionRequest request) {
+        if (request.functionSpec() != null) {
+            for (var test : request.testCases()) {
+                request.functionSpec().validateInput(test.input());
+                if (test.expectedOutput() != null) request.functionSpec().validateExpected(test.expectedOutput());
+            }
+        }
         verifyDockerAvailable();
 
         Path tempDir = null;
@@ -97,7 +103,8 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
 
     private ExecutionResult executeJava(ExecutionRequest request, Path tempDir, String volumePath) throws IOException {
         Path sourceFile = tempDir.resolve("Main.java");
-        Files.writeString(sourceFile, request.sourceCode(), StandardCharsets.UTF_8);
+        if (request.functionSpec() != null) FunctionHarness.writeJava(tempDir, request.sourceCode(), request.functionSpec());
+        else Files.writeString(sourceFile, request.sourceCode(), StandardCharsets.UTF_8);
         setPosixPermissions(sourceFile, "r--r--r--");
 
         Path outDir = tempDir.resolve("out");
@@ -107,6 +114,7 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
 
         String containerName = newContainerName();
         List<String> compileCommand = buildJavaCompileCommand(containerName, volumePath, outVolumePath);
+        if (request.functionSpec() != null) compileCommand.add("/sandbox/Solution.java");
 
         ProcessOutput compileOut = runProcess(compileCommand, containerName, null, commandTimeoutSeconds * 1000L);
         checkDockerInfrastructureError(compileOut);
@@ -129,7 +137,8 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
 
     private ExecutionResult executePython(ExecutionRequest request, Path tempDir, String volumePath) throws IOException {
         Path sourceFile = tempDir.resolve("solution.py");
-        Files.writeString(sourceFile, request.sourceCode(), StandardCharsets.UTF_8);
+        if (request.functionSpec() != null) FunctionHarness.writePython(tempDir, request.sourceCode(), request.functionSpec(), "/sandbox");
+        else Files.writeString(sourceFile, request.sourceCode(), StandardCharsets.UTF_8);
         setPosixPermissions(sourceFile, "r--r--r--");
 
         String containerName = newContainerName();
@@ -147,7 +156,7 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
                     compileOut.durationMs, null, List.of(), "docker");
         }
 
-        return runTestCases(request, volumePath, imagePython, List.of("python3", "-I", "-B", "solution.py"));
+        return runTestCases(request, volumePath, imagePython, List.of("python3", "-I", "-B", request.functionSpec() == null ? "solution.py" : "main.py"));
     }
 
     List<String> buildJavaCompileCommand(String containerName, String volumePath, String outVolumePath) {
@@ -250,7 +259,8 @@ public class DockerJudgeExecutionPort implements JudgeExecutionPort {
                     caseStatus = JudgeStatus.TIME_LIMIT_EXCEEDED;
                 } else if (out.exitCode != 0) {
                     caseStatus = JudgeStatus.RUNTIME_ERROR;
-                } else if (tc.expectedOutput() != null && !normalizeOutput(out.stdout).equals(normalizeOutput(tc.expectedOutput()))) {
+                } else if (tc.expectedOutput() != null && !(request.functionSpec() == null ? normalizeOutput(out.stdout).equals(normalizeOutput(tc.expectedOutput()))
+                        : request.functionSpec().matches(tc.expectedOutput(), out.stdout))) {
                     caseStatus = JudgeStatus.WRONG_ANSWER;
                 } else {
                     caseStatus = JudgeStatus.ACCEPTED;

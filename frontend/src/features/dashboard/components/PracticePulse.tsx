@@ -310,8 +310,18 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                 {gridData.columns.map((column, colIdx) => (
                   <div className="dashboard-activity-week" role="row" key={colIdx}>
                     {column.map(cell => {
+                      if (loading) {
+                        return (
+                          <span
+                            key={cell.dateKey}
+                            aria-hidden="true"
+                            className="dashboard-activity-cell"
+                          />
+                        );
+                      }
+
                       const isSelected = activeCellIndex === cell.flatIndex;
-                      const isTodayActive = !loading && cell.isToday && cell.solvedCount > 0;
+                      const isTodayActive = cell.isToday && cell.solvedCount > 0;
                       const solvedText =
                         cell.solvedCount === 0
                           ? 'No problems solved'
@@ -324,18 +334,12 @@ export function PracticePulse({ practice, loading }: PracticePulseProps) {
                             cellRefs.current[cell.flatIndex] = el;
                           }}
                           type="button"
-                          disabled={loading}
-                          aria-hidden={loading || undefined}
-                          role={loading ? undefined : 'gridcell'}
+                          role="gridcell"
                           className="dashboard-activity-cell"
-                          data-level={loading ? undefined : cell.level}
+                          data-level={cell.level}
                           data-today-active={isTodayActive ? 'true' : undefined}
                           data-active={isSelected}
-                          aria-label={
-                            loading
-                              ? undefined
-                              : `${cell.dateLabel}${cell.isToday ? ' (Today)' : ''}: ${solvedText}`
-                          }
+                          aria-label={`${cell.dateLabel}${cell.isToday ? ' (Today)' : ''}: ${solvedText}`}
                           onMouseEnter={() => setActiveCellIndex(cell.flatIndex)}
                           onFocus={() => setActiveCellIndex(cell.flatIndex)}
                           onBlur={() => setActiveCellIndex(current => (current === cell.flatIndex ? null : current))}

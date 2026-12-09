@@ -42,7 +42,7 @@ public class NotificationTargetAccess {
                         WHERE r.course_id = p.id AND r.author_id = :me))
                     FROM tbl_public_course p WHERE p.id = :id
                     """;
-            case PUBLIC_PROBLEM -> "SELECT (p.author_id = :me) FROM tbl_public_problem p WHERE p.id = :id";
+            case PUBLIC_PROBLEM -> "SELECT (p.author_id = :me OR p.status = 'PUBLISHED') FROM tbl_public_problem p WHERE p.id = :id";
             case SYSTEM -> throw new IllegalStateException();
         };
         var rows = jdbc.queryForList(sql, Map.of("me", accountId, "id", targetId), Boolean.class);

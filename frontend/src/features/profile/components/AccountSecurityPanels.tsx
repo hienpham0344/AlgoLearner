@@ -8,6 +8,9 @@ import { clearSession } from '@/services/apiClient';
 import type { ApiErrorResponse } from '@/types/api';
 import { parseSessionDevice, type DeviceCategory } from '../parseSessionDevice';
 import { LoadingValue } from '@/components/ui/LoadingScreen';
+import type { AuthUser } from '@/features/auth/types';
+import { AdminMfaSecurityCard } from './AdminMfaSecurityCard';
+import { ChangePasswordForm } from './ChangePasswordForm';
 
 const sessionKeys = { all: ['auth', 'sessions'] as const };
 const dateTime = new Intl.DateTimeFormat('en-US', {
@@ -95,8 +98,8 @@ export function SessionManager({ pendingOnly = false }: { pendingOnly?: boolean 
           <div className="security-sessions-title-row">
             <h3 className="security-sessions-title">Signed-in devices</h3>
             {!isDemoMode && orderedSessions.length > 0 && (
-              <span className="security-sessions-count" aria-label={`${orderedSessions.length} active sessions`}>
-                {orderedSessions.length}
+              <span className="security-sessions-count">
+                {orderedSessions.length}<span className="sr-only"> active sessions</span>
               </span>
             )}
           </div>
@@ -323,4 +326,16 @@ export function DeactivateAccountForm({ disabled = false }: { disabled?: boolean
       </form>
     </section>
   );
+}
+
+export function AccountSecurityPanels({ user }: { user: AuthUser }) {
+  const isDemo = useIsDemoMode();
+  return <div className="space-y-6">
+    <section aria-labelledby="admin-password-heading" className="space-y-3">
+      <h2 id="admin-password-heading" className="security-sessions-title">Change password</h2>
+      <ChangePasswordForm demo={isDemo} />
+    </section>
+    {user.role === 'ADMIN' && <AdminMfaSecurityCard key={`${user.id}:${isDemo}`} user={user} isDemo={isDemo} />}
+    <SessionManager />
+  </div>;
 }

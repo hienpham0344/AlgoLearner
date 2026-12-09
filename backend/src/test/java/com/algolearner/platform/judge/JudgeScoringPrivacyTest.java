@@ -84,6 +84,44 @@ class JudgeScoringPrivacyTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void explicitCustomRunsStayUnofficialIdempotentAndShareTheRollingRunQuota() throws Exception {
+        var owner=account();
+        for(var scope:SubmissionScope.values()) {
+            var request=new CodeEvaluationRequest(owner.getId(),UUID.randomUUID(),UUID.randomUUID(),"print(input())",Language.PYTHON,
+                    List.of(new TestCaseSnapshot("custom input",null,true,false)),UUID.randomUUID().toString(),0,
+                    Feedback.FULL_DETAILS,scope,UUID.randomUUID(),UUID.randomUUID(),new Limits(10,2000,65536),null,true);
+            assertThatThrownBy(()->gateway.submit(request)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(()->gateway.rejudge(request)).isInstanceOf(IllegalArgumentException.class);
+            UUID job=gateway.run(request);
+            assertThat(gateway.run(request)).isEqualTo(job);
+            assertThat(gateway.jobReference(owner.getId(),job).run()).isTrue();
+            assertThat(jdbc.queryForObject("SELECT submission_id IS NULL FROM tbl_judge_job WHERE id=?",Boolean.class,job)).isTrue();
+            var stored=mapper.readValue(jdbc.queryForObject("SELECT payload FROM tbl_judge_job WHERE id=?",String.class,job),CodeEvaluationRequest.class);
+            assertThat(stored).isEqualTo(request);
+            var result=new EvaluationResult(job,0,Verdict.ACCEPTED,1,1,
+                    List.of(new CaseResult(0,Verdict.ACCEPTED,"custom input",null,"custom output")));
+            jdbc.update("UPDATE tbl_judge_job SET status='ACCEPTED',result=? WHERE id=?",mapper.writeValueAsString(result),job);
+            assertThat(gateway.result(owner.getId(),job).cases()).containsExactly(new CaseResult(0,Verdict.ACCEPTED,"custom input",null,"custom output"));
+            var differentMode=new CodeEvaluationRequest(request.ownerId(),request.questionId(),request.attemptId(),request.source(),request.language(),
+                    List.of(new TestCaseSnapshot("custom input","expected",true,false)),request.requestKey(),0,request.feedback(),request.scope(),
+                    request.resourceId(),request.revisionId(),request.limits(),null,false);
+            assertThatThrownBy(()->gateway.run(differentMode)).isInstanceOfSatisfying(com.algolearner.platform.common.exception.AppException.class,
+                    error->assertThat(error.getErrorCode()).isEqualTo("JUDGE_IDEMPOTENCY_CONFLICT"));
+        }
+        for(int i=0;i<2;i++)gateway.run(new CodeEvaluationRequest(owner.getId(),null,null,"print(input())",Language.PYTHON,
+                List.of(new TestCaseSnapshot("sample","answer",true,false)),"standard"+i,0,Feedback.FULL_DETAILS,
+                SubmissionScope.PUBLIC_PROBLEM,UUID.randomUUID(),UUID.randomUUID(),new Limits(10,2000,65536)));
+        var overflow=new CodeEvaluationRequest(owner.getId(),null,null,"print(input())",Language.PYTHON,
+                List.of(new TestCaseSnapshot("",null,true,false)),"custom-overflow",0,Feedback.FULL_DETAILS,
+                SubmissionScope.PUBLIC_PROBLEM,UUID.randomUUID(),UUID.randomUUID(),new Limits(10,2000,65536),null,true);
+        assertThatThrownBy(()->gateway.run(overflow)).isInstanceOfSatisfying(com.algolearner.platform.common.exception.AppException.class,
+                error->assertThat(error.getErrorCode()).isEqualTo("JUDGE_RUN_RATE_LIMIT"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_judge_job WHERE owner_id=?",Integer.class,owner.getId())).isEqualTo(5);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_submission WHERE owner_id=?",Integer.class,owner.getId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_practice_completion WHERE student_id=?",Integer.class,owner.getId())).isZero();
+    }
+
+    @Test
     void explicitRejudgeCanSelectAnotherRevisionWhileKeepingOfficialIdentityAndOriginalSnapshot() {
         var owner = account();
         var original = new CodeEvaluationRequest(owner.getId(),UUID.randomUUID(),UUID.randomUUID(),"print(input())",Language.PYTHON,
