@@ -124,6 +124,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
       <summary aria-label="Account menu">
         <span className="dashboard-avatar" aria-hidden="true">{firstName.slice(0, 1).toUpperCase()}</span>
         <span className="dashboard-profile-name">{displayName}</span>
+        <span className="sr-only">Account menu</span>
       </summary>
       <div className="dashboard-profile-menu">
         {activeRole !== 'ADMIN' ? (

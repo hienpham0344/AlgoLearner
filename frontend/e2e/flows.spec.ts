@@ -414,6 +414,7 @@ test('4.3 does not reuse a previous account classroom list after sign out', asyn
   await page.goto(`${base}/teacher/classrooms`);
   await expect(page.getByRole('heading', { name: 'Teacher private classroom' })).toBeVisible();
   await page.getByRole('link', { name: 'Dashboard' }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
   await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, base, 'student');
