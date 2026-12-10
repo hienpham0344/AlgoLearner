@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Archive, Globe, Lock, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
+import { AdminPageHeader } from '@/features/admin/components/AdminEditorialPrimitives';
 import { Badge } from '../components/CourseBadge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -54,6 +55,10 @@ export function AdminCoursesPage() {
   return (
     <WorkspaceLayout>
       <div className="space-y-6">
+        <AdminPageHeader
+          title="Public Courses"
+          subtitle="Review submitted course revisions and manage public course publication status."
+        />
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-2">
           <div className="flex items-center gap-3" role="tablist" aria-label="Admin course views">
             <button

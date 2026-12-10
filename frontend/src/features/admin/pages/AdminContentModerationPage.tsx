@@ -61,6 +61,7 @@ type ReportStatusFilter = 'ALL' | ProblemReportStatus;
 type PillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
 
 const PAGE_SIZE = 20;
+const REPORT_COUNT_PAGE_SIZE = 100;
 
 type ContentStatus = {
   reviewStatus: BackendCourseReviewStatus | BackendProblemReviewStatus;
@@ -661,6 +662,21 @@ export function AdminContentModerationPage() {
     enabled: !isDemoMode,
   });
 
+  const liveActiveReportCountQuery = useQuery({
+    queryKey: [...adminModerationKeys.reports(), 'active-count'],
+    queryFn: async ({ signal }) => {
+      let activeReports = 0;
+      for (let page = 0, totalPages = 1; page < totalPages; page += 1) {
+        signal.throwIfAborted();
+        const { items, pagination } = await adminModerationApi.listReports({ page, size: REPORT_COUNT_PAGE_SIZE });
+        activeReports += items.filter((item) => getReportPriority(item.status) < 2).length;
+        totalPages = pagination.totalPages;
+      }
+      return activeReports;
+    },
+    enabled: !isDemoMode,
+  });
+
   // ---- Tab & Demo Handlers ----
 
   const handleSelectTab = useCallback(
@@ -838,13 +854,10 @@ export function AdminContentModerationPage() {
 
     const pendingCourses = livePendingCourseReviewsQuery.data?.pagination.totalElements ?? 0;
     const pendingProblems = livePendingProblemsCountQuery.data?.pagination.totalElements ?? 0;
-    const loadedReports = liveReportsListQuery.data?.items ?? [];
-    const activeReports = loadedReports.filter((item) => getReportPriority(item.status) < 2).length;
-
     return {
       pendingCourses,
       pendingProblems,
-      activeReports,
+      activeReports: liveActiveReportCountQuery.data,
     };
   }, [
     isDemoMode,
@@ -853,7 +866,7 @@ export function AdminContentModerationPage() {
     problemReports,
     livePendingCourseReviewsQuery.data,
     livePendingProblemsCountQuery.data,
-    liveReportsListQuery.data,
+    liveActiveReportCountQuery.data,
   ]);
 
   // ---- Demo Filtered Lists ----
@@ -965,9 +978,10 @@ export function AdminContentModerationPage() {
     ? `Showing ${filteredDemoProblems.length} of ${problems.length}`
     : `Showing ${liveProblemRows.length} of ${liveProblemsListQuery.data?.pagination.totalElements ?? 0}`;
 
-  const reportsCountTag = isDemoMode
-    ? `Showing ${filteredDemoReports.length} of ${problemReports.length}`
-    : `Showing ${liveFilteredReportRows.length} of ${liveReportsListQuery.data?.pagination.totalElements ?? 0}`;
+  const visibleReportCount = isDemoMode ? filteredDemoReports.length : liveFilteredReportRows.length;
+  const totalReportCount = isDemoMode ? problemReports.length : liveReportsListQuery.data?.pagination.totalElements;
+  const activeReportsLabel = metrics.activeReports === undefined ? null : `${metrics.activeReports} active`;
+  const reportsCountTag = totalReportCount === undefined ? null : `Showing ${visibleReportCount} of ${totalReportCount}`;
 
   return (
     <WorkspaceLayout
@@ -1073,9 +1087,11 @@ export function AdminContentModerationPage() {
               style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
             >
               <span>Problem Reports</span>
-              <AdminStatusPill tone={metrics.activeReports > 0 ? 'amber' : 'neutral'} mono>
-                {metrics.activeReports}
-              </AdminStatusPill>
+              {activeReportsLabel && (
+                <AdminStatusPill tone={metrics.activeReports ? 'amber' : 'neutral'} mono>
+                  {activeReportsLabel}
+                </AdminStatusPill>
+              )}
             </button>
           </div>
         </div>
@@ -1445,7 +1461,11 @@ export function AdminContentModerationPage() {
           >
             <div className="admin-card-header">
               <h2 className="admin-card-title">Problem reports</h2>
-              <span className="role-ledger-tag">{reportsCountTag}</span>
+              {reportsCountTag && (
+                <span className="role-ledger-tag">
+                  {reportsCountTag}{activeReportsLabel && ` · ${activeReportsLabel}`}
+                </span>
+              )}
             </div>
 
             <div className="admin-toolbar">
