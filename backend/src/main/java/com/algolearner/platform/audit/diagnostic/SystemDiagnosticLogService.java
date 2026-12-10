@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataAccessException;
@@ -33,6 +35,7 @@ import org.springframework.stereotype.Service;
 public class SystemDiagnosticLogService {
     private static final int BUFFER_SIZE = 2000;
     private static final int DATABASE_LIMIT = 10000;
+    static final int DEFAULT_RETENTION_DAYS = 90;
     private static final Comparator<SystemLogItem> NEWEST = Comparator.comparing(SystemLogItem::timestamp)
             .reversed().thenComparing(row -> row.id().toString(), Comparator.reverseOrder());
     private static final String MERGED = """
@@ -59,17 +62,34 @@ public class SystemDiagnosticLogService {
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final Duration retentionDuration;
     private final ArrayDeque<BufferedLog> recent = new ArrayDeque<>(BUFFER_SIZE);
 
     @Autowired
+    public SystemDiagnosticLogService(
+            ObjectProvider<NamedParameterJdbcTemplate> jdbc,
+            ObjectMapper mapper,
+            Clock clock,
+            @Value("${app.audit.diagnostic-retention-days:90}") int retentionDays) {
+        this(jdbc.getIfAvailable(), mapper, clock, retentionDays);
+    }
+
     public SystemDiagnosticLogService(ObjectProvider<NamedParameterJdbcTemplate> jdbc, ObjectMapper mapper, Clock clock) {
-        this(jdbc.getIfAvailable(), mapper, clock);
+        this(jdbc.getIfAvailable(), mapper, clock, DEFAULT_RETENTION_DAYS);
     }
 
     SystemDiagnosticLogService(NamedParameterJdbcTemplate jdbc, ObjectMapper mapper, Clock clock) {
+        this(jdbc, mapper, clock, DEFAULT_RETENTION_DAYS);
+    }
+
+    SystemDiagnosticLogService(NamedParameterJdbcTemplate jdbc, ObjectMapper mapper, Clock clock, int retentionDays) {
+        if (retentionDays < 1) {
+            throw new IllegalArgumentException("Diagnostic log retention days must be positive");
+        }
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.clock = clock;
+        this.retentionDuration = Duration.ofDays(retentionDays);
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -100,8 +120,20 @@ public class SystemDiagnosticLogService {
         }
     }
 
+    private Instant retentionCutoff() {
+        return clock.instant().minus(retentionDuration);
+    }
+
+    private void evictExpiredFromBuffer(Instant cutoff) {
+        synchronized (recent) {
+            recent.removeIf(log -> log.item.timestamp().isBefore(cutoff));
+        }
+    }
+
     @Scheduled(fixedDelay = 5000)
     public void persistPending() {
+        Instant cutoff = retentionCutoff();
+        evictExpiredFromBuffer(cutoff);
         if (jdbc == null) return;
         List<BufferedLog> pending;
         synchronized (recent) {
@@ -127,14 +159,20 @@ public class SystemDiagnosticLogService {
 
     @Scheduled(fixedDelay = 60000, initialDelay = 60000)
     public void trimPersisted() {
+        Instant cutoff = retentionCutoff();
+        evictExpiredFromBuffer(cutoff);
         if (jdbc == null) return;
         try {
             jdbc.update("""
-                    DELETE FROM tbl_system_diagnostic_log WHERE id IN (
-                        SELECT id FROM tbl_system_diagnostic_log
-                        ORDER BY occurred_at DESC, id DESC OFFSET :keep
-                    )
-                    """, new MapSqlParameterSource("keep", DATABASE_LIMIT));
+                    DELETE FROM tbl_system_diagnostic_log
+                    WHERE occurred_at < :cutoff
+                       OR id IN (
+                           SELECT id FROM tbl_system_diagnostic_log
+                           WHERE occurred_at >= :cutoff
+                           ORDER BY occurred_at DESC, id DESC OFFSET :keep
+                       )
+                    """, new MapSqlParameterSource("cutoff", Timestamp.from(cutoff))
+                    .addValue("keep", DATABASE_LIMIT));
         } catch (DataAccessException unavailable) {
             // Retention resumes when storage is reachable.
         }
@@ -146,10 +184,12 @@ public class SystemDiagnosticLogService {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Invalid log pagination or time range");
         var pageable = PageRequest.of(page, Math.min(size, 100));
         String query = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
+        Instant cutoff = retentionCutoff();
+        evictExpiredFromBuffer(cutoff);
 
         if (jdbc != null) {
             try {
-                return fromDatabase(level, service, query, from, to, pageable);
+                return fromDatabase(level, service, query, from, to, cutoff, pageable);
             } catch (DataAccessException | JsonProcessingException unavailable) {
                 // The recent buffer is also available without production storage.
             }
@@ -159,7 +199,8 @@ public class SystemDiagnosticLogService {
         synchronized (recent) {
             snapshot = recent.stream().map(log -> log.item).toList();
         }
-        var filtered = snapshot.stream().filter(item -> (level == null || level == item.level())
+        var filtered = snapshot.stream().filter(item -> !item.timestamp().isBefore(cutoff)
+                && (level == null || level == item.level())
                 && (service == null || service == item.service())
                 && (from == null || !item.timestamp().isBefore(from))
                 && (to == null || !item.timestamp().isAfter(to))
@@ -173,15 +214,17 @@ public class SystemDiagnosticLogService {
     }
 
     private PageResponse<SystemLogItem> fromDatabase(Level level, SystemLogItem.Service service, String q,
-                                                     Instant from, Instant to, PageRequest page)
+                                                     Instant from, Instant to, Instant cutoff, PageRequest page)
             throws JsonProcessingException {
         List<SystemLogItem> pending;
         synchronized (recent) {
             pending = recent.stream().filter(log -> !log.persisted).map(log -> log.item).toList();
         }
         var params = new MapSqlParameterSource("pending", mapper.writeValueAsString(pending))
+                .addValue("retentionCutoff", Timestamp.from(cutoff))
                 .addValue("limit", page.getPageSize()).addValue("offset", page.getOffset());
         var sql = new StringBuilder(MERGED);
+        sql.append(" AND occurred_at>=:retentionCutoff");
         if (level != null) {
             sql.append(" AND level=:level");
             params.addValue("level", level.name());
