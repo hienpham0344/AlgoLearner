@@ -5,6 +5,62 @@
 
 ---
 
+## Cài đặt và sử dụng
+
+**Mã nguồn:** [github.com/hienpham0344/AlgoLearner](https://github.com/hienpham0344/AlgoLearner). Đây là ứng dụng web; có thể chạy thử giao diện bằng dữ liệu mẫu hoặc kết nối backend để lưu dữ liệu thật.
+
+### Chạy thử giao diện (không cần backend)
+
+Yêu cầu Node.js và npm. Từ terminal, chạy:
+
+```bash
+git clone https://github.com/hienpham0344/AlgoLearner.git
+cd AlgoLearner/frontend
+npm ci
+npm run dev:auth-demo
+```
+
+Trên Windows PowerShell, có thể dùng `npm.cmd ci` và `npm.cmd run dev:auth-demo` nếu lệnh `npm` bị chặn bởi chính sách chạy script. Mở [http://localhost:3000/login](http://localhost:3000/login), đăng nhập bằng `learner@example.test` / `DemoPass123!`. Để xem giao diện Teacher hoặc Admin, đăng xuất rồi dùng `teacher@example.test` hoặc `admin@example.test` với cùng mật khẩu. Chế độ này chỉ có dữ liệu mẫu khi không kết nối được backend; một số thao tác cần backend thật.
+
+### Chạy với backend và dữ liệu thật
+
+Yêu cầu Node.js và npm, JDK 21+, Maven 3.9+, một dự án Supabase PostgreSQL và tài khoản Gmail có App Password. Từ thư mục gốc của bản clone:
+
+1. Tạo `backend/.env` từ [`backend/.env.example`](backend/.env.example) nếu chưa có file này. Điền `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` của Supabase (JDBC URL dùng TLS), `MAIL_USERNAME`, `MAIL_PASSWORD`, `JWT_SECRET` và `OTP_HMAC_SECRET`. Xem [hướng dẫn backend](backend/README.md) để lấy đúng thông số và tạo khóa. Giữ bí mật file `.env` và giữ nguyên các khóa giữa các lần khởi động.
+2. Mở terminal thứ nhất, chạy backend:
+
+   ```bash
+   cd backend
+   bash scripts/run-local-email.sh
+   ```
+
+   Trên Windows PowerShell, sau khi cấu hình `backend/.env`, dùng `cd backend` rồi `.\mvn-local.ps1 spring-boot:run -Dspring-boot.run.profiles=internal-auth`. Script PowerShell nạp `.env` trước khi chạy Maven.
+3. Mở terminal thứ hai, chạy frontend:
+
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+
+   Trên Windows PowerShell, dùng `npm.cmd ci` và `npm.cmd run dev` nếu lệnh `npm` bị chặn bởi chính sách chạy script.
+
+4. Mở [http://localhost:3000/register](http://localhost:3000/register) để đăng ký, xác minh OTP được gửi qua email, rồi đăng nhập tại [http://localhost:3000/login](http://localhost:3000/login). Backend mặc định ở `http://localhost:8080`; có thể kiểm tra [Swagger UI](http://localhost:8080/swagger-ui/index.html).
+
+Các chức năng tải tệp và avatar còn cần Supabase Storage private và dịch vụ quét file như mô tả trong [hướng dẫn backend](backend/README.md). Nếu chỉ muốn xem giao diện, dùng cách chạy thử ở trên.
+
+### Sử dụng các chức năng chính
+
+| Vai trò | Bắt đầu từ | Thao tác cơ bản |
+| :--- | :--- | :--- |
+| Student | `/dashboard`, `/student/classrooms`, `/student/courses` | Tham gia lớp bằng mã/lời mời, mở bài học và bài tập, làm quiz, luyện tập lập trình, xem điểm. |
+| Teacher | `/dashboard`, `/teacher/classrooms` | Tạo lớp, thêm bài học/bài tập/quiz, theo dõi tiến độ và sổ điểm. |
+| Admin | `/dashboard`, `/admin/accounts` | Quản lý tài khoản và nội dung, xem báo cáo và nhật ký hệ thống. Tài khoản Admin phải được cấu hình bootstrap trong `backend/.env`; không đăng ký công khai. |
+
+Truy cập các đường dẫn trên tại `http://localhost:3000`. Muốn dùng thử nhanh thao tác đăng nhập, hồ sơ và dashboard với dữ liệu mẫu, xem thêm [phần hướng dẫn demo](#thử-giao-diện-đăng-nhập-khi-chưa-có-backend) bên dưới.
+
+---
+
 ## 1. Tổng quan Kiến trúc Hệ thống
 
 Theo tài liệu **SRS ver 1.1**, hệ thống phục vụ 3 nhóm người dùng: **Student**, **Teacher**, và **Admin** trên hai phạm vi cốt lõi:
