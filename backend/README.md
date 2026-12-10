@@ -2,7 +2,7 @@
 
 ## Chạy ứng dụng với Supabase
 
-Yêu cầu Java 21+, Maven 3.9+, Supabase PostgreSQL và Gmail SMTP. Module 4.1 dùng
+Yêu cầu Java 21+, Maven 3.9+, Supabase PostgreSQL và dịch vụ gửi email. Module 4.1 dùng
 xác thực nội bộ Spring Boot; Supabase chỉ lưu dữ liệu, không dùng Supabase Auth.
 Module 4.2 đọc/ghi profile và dashboard qua DB; module 4.3 dùng các JPA repository
 cho lớp học, thành viên, yêu cầu tham gia và lời mời. Không dùng H2 hoặc backend mock
@@ -15,11 +15,28 @@ trong luồng chạy ứng dụng. Thiếu cấu hình Supabase thì backend d�
    hoặc xác minh chứng chỉ; không đặt mật khẩu trong URL. Dùng role sở hữu các bảng
    ứng dụng và đủ quyền chạy Flyway. Có thể dùng direct host `db.<ref>.supabase.co`
    nếu máy truy cập được địa chỉ mạng đó.
-3. Điền `MAIL_USERNAME`, `MAIL_PASSWORD` (Google App Password), `JWT_SECRET`
-   ngẫu nhiên ít nhất 32 byte và `OTP_HMAC_SECRET` là Base64 của ít nhất 32 byte
+3. Điền `JWT_SECRET` ngẫu nhiên ít nhất 32 byte và `OTP_HMAC_SECRET` là Base64 của ít nhất 32 byte
    ngẫu nhiên. Tạo một lần bằng `openssl rand -hex 32` cho JWT và
    `openssl rand -base64 32` cho OTP; giữ hai khóa riêng qua các lần restart.
-   `MAIL_FROM` để trống sẽ dùng địa chỉ gửi. Giữ `.env` qua các lần pull/restart.
+   Nếu dùng Gmail SMTP trên máy cá nhân, điền `MAIL_USERNAME`, `MAIL_PASSWORD`
+   (Google App Password); `MAIL_FROM` để trống sẽ dùng địa chỉ gửi.
+   Giữ `.env` qua các lần pull/restart.
+   Trên Railway Free/Trial/Hobby, SMTP bị chặn. Để gửi OTP qua HTTPS, tạo tài khoản
+   Resend, xác minh domain gửi, rồi đặt `RESEND_API_KEY` và `RESEND_FROM` trong
+   Railway Variables. `RESEND_FROM` có dạng `AlgoLearner <otp@your-domain>`.
+   Khi có `RESEND_API_KEY`, backend dùng Resend thay cho SMTP và đợi API xác nhận
+   trước khi trả về thành công. Nếu API từ chối, đăng ký trả 503 và transaction
+   được rollback. Không đưa khóa API vào Git hoặc log. Sau khi redeploy, tài khoản
+   đang chờ xác minh có thể bấm gửi lại OTP.
+   Nếu chưa có domain riêng và cần gửi cho người khác trên Railway Trial, có thể
+   dùng Brevo Free: tạo tài khoản, xác minh email gửi trong **Settings → Senders,
+   Domains, IPs → Senders**, lấy API key rồi đặt `BREVO_API_KEY` và `BREVO_FROM`
+   (chỉ địa chỉ email đã xác minh, ví dụ `your-email@gmail.com`) trong **Variables**
+   của service backend. Brevo Free giới hạn 300 email/ngày; địa chỉ Gmail gửi có
+   thể bị Brevo thay bằng địa chỉ của họ và tỷ lệ vào inbox có thể thấp hơn.
+   `BREVO_API_KEY` được ưu tiên nếu cả Brevo và Resend cùng được cấu hình.
+   Sau khi Deploy/Apply changes, bấm gửi lại OTP và kiểm tra nhật ký gửi trong
+   Brevo. API chấp nhận yêu cầu không đảm bảo email đã vào hộp thư.
 4. Trong thư mục `backend`, chạy `bash scripts/run-local-email.sh`.
 5. Trong `frontend`, chạy `npm run dev`, mở http://127.0.0.1:3000.
 

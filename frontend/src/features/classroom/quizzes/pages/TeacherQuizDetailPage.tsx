@@ -15,8 +15,6 @@ import {
   usePublishGrades,
   useDeleteQuiz,
 } from '../hooks/useQuizzes';
-import { QuizStatusBadge } from '../components/shared/QuizStatusBadge';
-import { QuizKindBadge } from '../components/shared/QuizKindBadge';
 import { formatVietnamDateTime, formatDurationHuman } from '../utils/timeUtils';
 import { quizError } from '../api/quizApi';
 import { QuizStatusAction } from '../components/teacher/QuizStatusAction';
@@ -117,9 +115,28 @@ function TeacherQuizDetailContent({ model }: { model: ClassroomShellModel }) {
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div>
-            <div className="mt-2 flex items-center gap-2">
-              {quiz ? <QuizStatusBadge status={quiz.status} /> : <QuizBadgeLoading />}
-              {quiz ? <QuizKindBadge kind={quiz.kind} /> : <QuizBadgeLoading />}
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              {quiz ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        quiz.status === 'PUBLISHED'
+                          ? 'bg-emerald-500'
+                          : quiz.status === 'CLOSED'
+                            ? 'bg-slate-400'
+                            : 'bg-amber-500'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {quiz.status === 'PUBLISHED' ? 'Published' : quiz.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                  </span>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span>{quiz.kind === 'GRADED' ? 'Graded' : 'Ungraded'}</span>
+                </>
+              ) : (
+                <QuizBadgeLoading />
+              )}
             </div>
             <h1 className="mt-1.5 text-2xl font-bold text-slate-900" aria-hidden={isLoading || undefined}>{quiz?.title ?? <LoadingValue width="24ch" />}</h1>
           </div>

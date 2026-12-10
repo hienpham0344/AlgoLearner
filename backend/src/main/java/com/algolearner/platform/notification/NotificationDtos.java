@@ -34,9 +34,13 @@ public final class NotificationDtos {
             @Schema(description = "Actions the recipient may take now, e.g. [ACCEPT, DECLINE]") List<String> actions,
             @Deprecated @Schema(deprecated = true, description = "Use invitationStatus/type") String status) { }
 
-    public record UnreadCount(long count) { }
+    public record UnreadCount(long count, long unreadCount) {
+        public UnreadCount(long count) { this(count, count); }
+    }
 
-    public record ReadAllResult(int updated) { }
+    public record ReadAllResult(int updated, int updatedCount) {
+        public ReadAllResult(int updated) { this(updated, updated); }
+    }
 
     @Schema(description = "Result of opening a Notification's deep link; access is evaluated at request time")
     public record OpenResult(UUID notificationId, String targetType, UUID targetId, boolean accessible,

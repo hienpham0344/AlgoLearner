@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -61,6 +61,7 @@ type ReportStatusFilter = 'ALL' | ProblemReportStatus;
 type PillTone = 'sage' | 'amber' | 'crimson' | 'neutral' | 'ink';
 
 const PAGE_SIZE = 20;
+const REPORT_COUNT_PAGE_SIZE = 100;
 
 type ContentStatus = {
   reviewStatus: BackendCourseReviewStatus | BackendProblemReviewStatus;
@@ -214,6 +215,7 @@ function toReviewStatusFallback(status: BackendCourseReviewStatus | BackendProbl
 function mapCourseSummaryToLiveRow(
   summary: BackendCourseSummary,
   pendingContribution?: BackendCourseContributionSummary,
+  revisionLessonCount?: number,
 ): LiveCourseRow {
   const reviewStatus: BackendCourseReviewStatus = pendingContribution
     ? pendingContribution.status
@@ -221,13 +223,15 @@ function mapCourseSummaryToLiveRow(
       ? 'APPROVED'
       : 'DRAFT';
   const mappedPolicy = mapUnpublishPolicyFromBackend(summary.unpublishPolicy);
+  const resolvedLessonCount =
+    revisionLessonCount ?? pendingContribution?.lessonCount ?? summary.lessonCount;
 
   return {
     id: summary.id,
     title: summary.title,
     authorLabel: summary.authorName || 'Unknown author',
     revisionNumber: pendingContribution?.revisionNo ?? null,
-    lessonCount: summary.lessonCount,
+    lessonCount: resolvedLessonCount,
     reviewStatus,
     publicationStatus: summary.status,
     updatedAt: summary.updatedAt,
@@ -237,7 +241,7 @@ function mapCourseSummaryToLiveRow(
       slug: summary.id,
       authorUsername: summary.authorName || 'author',
       revisionNumber: pendingContribution?.revisionNo ?? 1,
-      lessonCount: summary.lessonCount,
+      lessonCount: resolvedLessonCount,
       linkedProblemCount: 0,
       enrolledCount: 0,
       summary: summary.description ?? '',
@@ -251,13 +255,17 @@ function mapCourseSummaryToLiveRow(
   };
 }
 
-function mapCourseReviewToLiveRow(contribution: BackendCourseContributionSummary): LiveCourseRow {
+function mapCourseReviewToLiveRow(
+  contribution: BackendCourseContributionSummary,
+  revisionLessonCount?: number,
+): LiveCourseRow {
+  const resolvedLessonCount = revisionLessonCount ?? contribution.lessonCount ?? null;
   return {
     id: contribution.courseId,
     title: contribution.title,
     authorLabel: contribution.authorName || 'Unknown author',
     revisionNumber: contribution.revisionNo,
-    lessonCount: null,
+    lessonCount: resolvedLessonCount,
     reviewStatus: contribution.status,
     publicationStatus: contribution.publicationStatus,
     updatedAt: contribution.updatedAt,
@@ -267,7 +275,7 @@ function mapCourseReviewToLiveRow(contribution: BackendCourseContributionSummary
       slug: contribution.courseId,
       authorUsername: contribution.authorName || 'author',
       revisionNumber: contribution.revisionNo,
-      lessonCount: 0,
+      lessonCount: resolvedLessonCount ?? 0,
       linkedProblemCount: 0,
       enrolledCount: 0,
       summary: '',
@@ -654,6 +662,21 @@ export function AdminContentModerationPage() {
     enabled: !isDemoMode,
   });
 
+  const liveActiveReportCountQuery = useQuery({
+    queryKey: [...adminModerationKeys.reports(), 'active-count'],
+    queryFn: async ({ signal }) => {
+      let activeReports = 0;
+      for (let page = 0, totalPages = 1; page < totalPages; page += 1) {
+        signal.throwIfAborted();
+        const { items, pagination } = await adminModerationApi.listReports({ page, size: REPORT_COUNT_PAGE_SIZE });
+        activeReports += items.filter((item) => getReportPriority(item.status) < 2).length;
+        totalPages = pagination.totalPages;
+      }
+      return activeReports;
+    },
+    enabled: !isDemoMode,
+  });
+
   // ---- Tab & Demo Handlers ----
 
   const handleSelectTab = useCallback(
@@ -702,16 +725,66 @@ export function AdminContentModerationPage() {
     return map;
   }, [livePendingCourseReviewsQuery.data]);
 
+  const visibleRevisionIds = useMemo(() => {
+    if (isDemoMode || activeTab !== 'courses') return [];
+    const ids = new Set<string>();
+    if (courseReviewFilter === 'ALL') {
+      for (const item of liveCoursesListQuery.data?.items ?? []) {
+        const pending = pendingCourseReviewByCourseId.get(item.id);
+        if (pending?.revisionId) ids.add(pending.revisionId);
+      }
+    } else {
+      for (const item of liveCourseReviewsTabQuery.data?.items ?? []) {
+        if (item.revisionId) ids.add(item.revisionId);
+      }
+    }
+    return Array.from(ids);
+  }, [
+    isDemoMode,
+    activeTab,
+    courseReviewFilter,
+    liveCoursesListQuery.data,
+    liveCourseReviewsTabQuery.data,
+    pendingCourseReviewByCourseId,
+  ]);
+
+  const liveCourseRevisionQueries = useQueries({
+    queries: visibleRevisionIds.map((revisionId) => ({
+      queryKey: adminModerationKeys.courseRevision(revisionId),
+      queryFn: () => adminModerationApi.getCourseRevision(revisionId),
+      staleTime: 30_000,
+    })),
+  });
+
+  const revisionLessonCountById = useMemo(() => {
+    const map = new Map<string, number>();
+    visibleRevisionIds.forEach((revisionId, index) => {
+      const lessons = liveCourseRevisionQueries[index]?.data?.content?.lessons;
+      if (Array.isArray(lessons)) {
+        map.set(revisionId, lessons.length);
+      }
+    });
+    return map;
+  }, [visibleRevisionIds, liveCourseRevisionQueries]);
+
   const liveCourseRows = useMemo<LiveCourseRow[]>(() => {
     if (isDemoMode) return [];
     if (courseReviewFilter === 'ALL') {
       return (liveCoursesListQuery.data?.items ?? [])
-        .map((item) => mapCourseSummaryToLiveRow(item, pendingCourseReviewByCourseId.get(item.id)))
+        .map((item) => {
+          const pending = pendingCourseReviewByCourseId.get(item.id);
+          const revCount = pending?.revisionId
+            ? revisionLessonCountById.get(pending.revisionId)
+            : undefined;
+          return mapCourseSummaryToLiveRow(item, pending, revCount);
+        })
         .sort(compareContentRows);
     }
     const needle = courseQuery.trim().toLowerCase();
     return (liveCourseReviewsTabQuery.data?.items ?? [])
-      .map(mapCourseReviewToLiveRow)
+      .map((item) =>
+        mapCourseReviewToLiveRow(item, revisionLessonCountById.get(item.revisionId)),
+      )
       .filter((row) => {
         if (coursePubFilter !== 'ALL' && row.publicationStatus !== coursePubFilter) return false;
         if (!needle) return true;
@@ -730,6 +803,7 @@ export function AdminContentModerationPage() {
     liveCoursesListQuery.data,
     liveCourseReviewsTabQuery.data,
     pendingCourseReviewByCourseId,
+    revisionLessonCountById,
   ]);
 
   const liveProblemRows = useMemo<LiveProblemRow[]>(() => {
@@ -780,13 +854,10 @@ export function AdminContentModerationPage() {
 
     const pendingCourses = livePendingCourseReviewsQuery.data?.pagination.totalElements ?? 0;
     const pendingProblems = livePendingProblemsCountQuery.data?.pagination.totalElements ?? 0;
-    const loadedReports = liveReportsListQuery.data?.items ?? [];
-    const activeReports = loadedReports.filter((item) => getReportPriority(item.status) < 2).length;
-
     return {
       pendingCourses,
       pendingProblems,
-      activeReports,
+      activeReports: liveActiveReportCountQuery.data,
     };
   }, [
     isDemoMode,
@@ -795,7 +866,7 @@ export function AdminContentModerationPage() {
     problemReports,
     livePendingCourseReviewsQuery.data,
     livePendingProblemsCountQuery.data,
-    liveReportsListQuery.data,
+    liveActiveReportCountQuery.data,
   ]);
 
   // ---- Demo Filtered Lists ----
@@ -907,9 +978,10 @@ export function AdminContentModerationPage() {
     ? `Showing ${filteredDemoProblems.length} of ${problems.length}`
     : `Showing ${liveProblemRows.length} of ${liveProblemsListQuery.data?.pagination.totalElements ?? 0}`;
 
-  const reportsCountTag = isDemoMode
-    ? `Showing ${filteredDemoReports.length} of ${problemReports.length}`
-    : `Showing ${liveFilteredReportRows.length} of ${liveReportsListQuery.data?.pagination.totalElements ?? 0}`;
+  const visibleReportCount = isDemoMode ? filteredDemoReports.length : liveFilteredReportRows.length;
+  const totalReportCount = isDemoMode ? problemReports.length : liveReportsListQuery.data?.pagination.totalElements;
+  const activeReportsLabel = metrics.activeReports === undefined ? null : `${metrics.activeReports} active`;
+  const reportsCountTag = totalReportCount === undefined ? null : `Showing ${visibleReportCount} of ${totalReportCount}`;
 
   return (
     <WorkspaceLayout
@@ -1015,9 +1087,11 @@ export function AdminContentModerationPage() {
               style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
             >
               <span>Problem Reports</span>
-              <AdminStatusPill tone={metrics.activeReports > 0 ? 'amber' : 'neutral'} mono>
-                {metrics.activeReports}
-              </AdminStatusPill>
+              {activeReportsLabel && (
+                <AdminStatusPill tone={metrics.activeReports ? 'amber' : 'neutral'} mono>
+                  {activeReportsLabel}
+                </AdminStatusPill>
+              )}
             </button>
           </div>
         </div>
@@ -1387,7 +1461,11 @@ export function AdminContentModerationPage() {
           >
             <div className="admin-card-header">
               <h2 className="admin-card-title">Problem reports</h2>
-              <span className="role-ledger-tag">{reportsCountTag}</span>
+              {reportsCountTag && (
+                <span className="role-ledger-tag">
+                  {reportsCountTag}{activeReportsLabel && ` · ${activeReportsLabel}`}
+                </span>
+              )}
             </div>
 
             <div className="admin-toolbar">

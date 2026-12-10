@@ -1,4 +1,5 @@
 package com.algolearner.platform.classroom;
+import com.algolearner.platform.auth.AccountStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.domain.Page;
@@ -18,6 +19,17 @@ public interface ClassroomMembershipRepository extends JpaRepository<ClassroomMe
  Page<ClassroomMembershipEntity> findByStudentIdAndStatus(UUID studentId, MembershipStatus status, Pageable pageable);
  @EntityGraph(attributePaths = "student")
  Page<ClassroomMembershipEntity> findByClassroomIdAndStatus(UUID classroomId, MembershipStatus status, Pageable pageable);
+ @EntityGraph(attributePaths = "student")
+ @Query("""
+         select m from ClassroomMembershipEntity m join m.student s
+         where m.classroom.id = :classroomId and m.status = :membershipStatus and s.status = :accountStatus
+           and (:q = '' or locate(lower(:q), lower(s.username)) > 0
+                or locate(lower(:q), lower(coalesce(s.fullName, ''))) > 0)
+         order by m.joinedAt asc, m.id asc
+         """)
+ Page<ClassroomMembershipEntity> findClassmates(@Param("classroomId") UUID classroomId,
+         @Param("membershipStatus") MembershipStatus membershipStatus,
+         @Param("accountStatus") AccountStatus accountStatus, @Param("q") String q, Pageable pageable);
  List<ClassroomMembershipEntity> findByStudentIdAndStatus(UUID studentId, MembershipStatus status);
  List<ClassroomMembershipEntity> findByClassroomIdAndStatus(UUID classroomId, MembershipStatus status);
 }

@@ -12,6 +12,14 @@ const { getWorkspaceNavItems } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
+test('workspace nav labels and hrefs are unique for every role', () => {
+  for (const role of ['STUDENT', 'TEACHER', 'ADMIN']) {
+    const items = getWorkspaceNavItems(role, '/dashboard');
+    assert.equal(new Set(items.map(item => item.label)).size, items.length, `${role} labels`);
+    assert.equal(new Set(items.map(item => item.href)).size, items.length, `${role} hrefs`);
+  }
+});
+
 test('student taskbar excludes Class lessons, Notifications and Profile and keeps Public courses inside workspace', () => {
   const onDashboard = getWorkspaceNavItems('STUDENT', '/dashboard');
   const dashboardMap = Object.fromEntries(onDashboard.map((item) => [item.label, item]));
@@ -40,7 +48,7 @@ test('teacher taskbar exposes public practice and proposals while admin keeps it
   const teacherMap = Object.fromEntries(teacherLessons.map((item) => [item.label, item]));
   assert.equal(teacherMap['My classes'].isCurrent, true);
   assert.equal(teacherMap['Coding practice'].href, '/practice?scope=public');
-  assert.equal(teacherMap['Problem proposals'].href, '/teacher/public-problems');
+  assert.equal(teacherMap['Problem proposals'].href, '/teacher/problems');
 
   const adminClassrooms = getWorkspaceNavItems('ADMIN', '/admin/classrooms');
   assert.equal(adminClassrooms.some((item) => /practice|notification|profile|security$/i.test(item.label)), false);
@@ -101,4 +109,27 @@ test('admin taskbar exposes the exact 7 SRS-aligned items and active states', ()
       `expected only "${expectedActiveLabel}" active on ${pathname}`,
     );
   }
+});
+
+test('teacher Problem proposals navigation marks only the proposals section current', () => {
+  const routeActivePairs = [
+    ['/teacher/problems', true],
+    ['/teacher/problems/draft-1/edit', true],
+    ['/teacher/problems-extra', false],
+    ['/teacher/public-problems', true],
+    ['/teacher/public-problems/proposal-1', true],
+    ['/teacher/public-problems-extra', false],
+    ['/dashboard', false],
+  ];
+
+  for (const [path, active] of routeActivePairs) {
+    const items = getWorkspaceNavItems('TEACHER', path);
+    assert.deepEqual(items.filter(item => item.label === 'Problem proposals'), [
+      { label: 'Problem proposals', href: '/teacher/problems', iconKey: 'practice', isCurrent: active },
+    ], path);
+    if (active) {
+      assert.deepEqual(items.filter(item => item.isCurrent).map(item => item.label), ['Problem proposals'], path);
+    }
+  }
+  assert.equal(getWorkspaceNavItems('STUDENT', '/teacher/problems').some(item => item.label === 'Problem proposals'), false);
 });

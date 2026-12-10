@@ -21,9 +21,6 @@ import {
 } from '../hooks/useAssignments';
 import { useAssignmentQuestions } from '../hooks/useAssignmentQuestions';
 import type { AddQuestionRequest, QuestionView, UpdateAssignmentRequest } from '../types';
-import { AssignmentStatusBadge } from '../components/shared/AssignmentStatusBadge';
-import { AssignmentTypeBadge } from '../components/shared/AssignmentTypeBadge';
-import { DeadlineBadge } from '../components/shared/DeadlineBadge';
 import { MarkdownRenderer } from '../components/shared/MarkdownRenderer';
 import { QuestionCard } from '../components/teacher/QuestionCard';
 import { QuestionAuthoringModal } from '../components/teacher/QuestionAuthoringModal';
@@ -188,7 +185,7 @@ function TeacherAssignmentDetailContent({ model }: { model: ClassroomShellModel 
                     size="sm"
                     onClick={handlePublishGrades}
                     disabled={publishGradesMutation.isPending}
-                    className="gap-1.5 h-8 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white"
+                    className="gap-1.5 h-8 text-xs font-medium bg-[#d64527] hover:bg-[#b8381d] text-white"
                   >
                     <Award size={14} /> Publish Grades
                   </Button>
@@ -206,9 +203,40 @@ function TeacherAssignmentDetailContent({ model }: { model: ClassroomShellModel 
         )}
 
         {/* Assignment Metadata Overview Card */}
-        <div className="p-6 rounded-3xl border border-slate-200 bg-white shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {assignment ? <><AssignmentTypeBadge type={assignment.type} /><AssignmentStatusBadge status={assignment.status} startTime={assignment.startTime} deadline={assignment.deadline} /><DeadlineBadge deadline={assignment.deadline} allowLate={assignment.allowLateSubmission} /></> : <AssignmentPendingBadge className="w-48" />}
+        <div className="p-6 rounded-lg border border-slate-200 bg-white space-y-4">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+            {assignment ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      assignment.status === 'PUBLISHED'
+                        ? 'bg-emerald-500'
+                        : assignment.status === 'CLOSED'
+                          ? 'bg-slate-400'
+                          : 'bg-amber-500'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {assignment.status === 'PUBLISHED' ? 'Published' : assignment.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                </span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span>{String(assignment.type).replace(/_/g, ' ')}</span>
+                {assignment.deadline ? (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span>Due {new Date(assignment.deadline).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</span>
+                  </>
+                ) : (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span>No deadline</span>
+                  </>
+                )}
+              </>
+            ) : (
+              <AssignmentPendingBadge className="w-48" />
+            )}
           </div>
 
           <div>
@@ -263,7 +291,7 @@ function TeacherAssignmentDetailContent({ model }: { model: ClassroomShellModel 
                 setEditingQuestion(null);
                 setIsQuestionModalOpen(true);
               }}
-              className="gap-1.5 h-8 text-xs font-bold bg-slate-900 text-white"
+              className="gap-1.5 h-8 text-xs font-medium"
             >
               <Plus size={14} /> Add Question
             </Button>

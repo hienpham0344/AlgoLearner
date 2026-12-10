@@ -91,3 +91,6 @@ coverage/
 *.bak
 .qa-browser-*/
 frontend/.qa/
+live-qa-env.json
+__pycache__/
+*.pyc

@@ -167,179 +167,190 @@ test('notification dropdown marks all unread demo notifications as read and disa
   assert.equal(markAllBtn.disabled, false);
   assert.ok(panel().querySelectorAll('.notification-menu-item[data-unread="true"]').length > 0);
 
-  await act(async () => markAllBtn.click());
+  await act(async () => {
+    markAllBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+  });
   assert.equal(panel().querySelectorAll('.notification-menu-item[data-unread="true"]').length, 0);
   assert.equal(markAllBtn.disabled, true);
 });
 
-test('teacher dropdown uses unified notification feed, marks single and all read, and rolls back on error', async t => {
-  const calls = [];
-  let failMarkAll = false;
-  let feedItems = [
-    {
-      id: 't-notif-1',
-      type: 'CLASSROOM_UPDATE',
-      title: 'New student submission',
-      message: 'Alice submitted Assignment 1.',
-      targetType: 'ASSIGNMENT',
-      targetId: 'asg-1',
-      invitationId: null,
-      classroomId: 'cls-1',
-      classroomName: 'Algorithms',
-      actionUrl: '/classrooms/cls-1/assignments/asg-1/submissions',
-      status: 'INFO',
-      readAt: null,
-      expiresAt: null,
-      createdAt: '2026-11-29T01:00:00Z',
-    },
-    {
-      id: 't-notif-2',
-      type: 'CLASSROOM_UPDATE',
-      title: 'Join request awaiting review',
-      message: 'Bob requested to join Algorithms.',
-      targetType: 'CLASSROOM',
-      targetId: 'cls-1',
-      invitationId: null,
-      classroomId: 'cls-1',
-      classroomName: 'Algorithms',
-      actionUrl: '/classrooms/cls-1',
-      status: 'INFO',
-      readAt: null,
-      expiresAt: null,
-      createdAt: '2026-11-29T02:00:00Z',
-    },
-  ];
-
-  const teacherBundle = await build({
-    entryPoints: ['src/features/notification/components/NotificationDropdown.tsx'],
-    alias: { '@': './src' },
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    write: false,
-    jsx: 'automatic',
-    loader: { '.css': 'empty' },
-    define: { 'import.meta.env.DEV': 'false' },
-    external: ['react', 'react-dom', 'react/jsx-runtime', 'react-router-dom', '@tanstack/react-query', 'axios'],
-    plugins: [{
-      name: 'teacher-live-mocks',
-      setup(buildCtx) {
-        buildCtx.onResolve({ filter: /(?:hooks\/useAuth|components\/BackendStatusBanner|services\/apiClient)$/ }, args => ({
-          path: args.path,
-          namespace: 'teacher-mocks',
-        }));
-        buildCtx.onLoad({ filter: /.*/, namespace: 'teacher-mocks' }, args => {
-          if (args.path.endsWith('services/apiClient')) {
-            return { contents: `export const apiClient = globalThis.__TEST_NOTIF_API_CLIENT__;` };
-          }
-          return {
-            contents: `export const useAuth = () => ({ user: { id: 'teacher-1', role: 'TEACHER' }, isLoading: false }); export const useIsDemoMode = () => false;`,
-          };
-        });
+for (const role of ['STUDENT', 'TEACHER', 'ADMIN']) {
+  test(`${role} dropdown uses unified notification feed, marks single and all read, and rolls back on error`, async t => {
+    const calls = [];
+    let failMarkAll = false;
+    let feedItems = [
+      {
+        id: 't-notif-1',
+        type: 'CLASSROOM_UPDATE',
+        title: 'New student submission',
+        message: 'Alice submitted Assignment 1.',
+        targetType: 'ASSIGNMENT',
+        targetId: 'asg-1',
+        invitationId: null,
+        classroomId: 'cls-1',
+        classroomName: 'Algorithms',
+        actionUrl: '/classrooms/cls-1/assignments/asg-1/submissions',
+        status: 'INFO',
+        readAt: null,
+        expiresAt: null,
+        createdAt: '2026-11-29T01:00:00Z',
       },
-    }],
-  });
+      {
+        id: 't-notif-2',
+        type: 'CLASSROOM_UPDATE',
+        title: 'Join request awaiting review',
+        message: 'Bob requested to join Algorithms.',
+        targetType: 'CLASSROOM',
+        targetId: 'cls-1',
+        invitationId: null,
+        classroomId: 'cls-1',
+        classroomName: 'Algorithms',
+        actionUrl: '/classrooms/cls-1',
+        status: 'INFO',
+        readAt: null,
+        expiresAt: null,
+        createdAt: '2026-11-29T02:00:00Z',
+      },
+    ];
 
-  const prevClient = globalThis.__TEST_NOTIF_API_CLIENT__;
-  globalThis.__TEST_NOTIF_API_CLIENT__ = {
-    get: async (url, config) => {
-      calls.push({ method: 'GET', url, params: config?.params });
-      if (url === '/notifications') {
-        return {
-          data: {
-            success: true,
+    const teacherBundle = await build({
+      entryPoints: ['src/features/notification/components/NotificationDropdown.tsx'],
+      alias: { '@': './src' },
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      write: false,
+      jsx: 'automatic',
+      loader: { '.css': 'empty' },
+      define: { 'import.meta.env.DEV': 'false' },
+      external: ['react', 'react-dom', 'react/jsx-runtime', 'react-router-dom', '@tanstack/react-query', 'axios'],
+      plugins: [{
+        name: 'teacher-live-mocks',
+        setup(buildCtx) {
+          buildCtx.onResolve({ filter: /(?:hooks\/useAuth|components\/BackendStatusBanner|services\/apiClient)$/ }, args => ({
+            path: args.path,
+            namespace: 'teacher-mocks',
+          }));
+          buildCtx.onLoad({ filter: /.*/, namespace: 'teacher-mocks' }, args => {
+            if (args.path.endsWith('services/apiClient')) {
+              return { contents: `export const apiClient = globalThis.__TEST_NOTIF_API_CLIENT__;` };
+            }
+            return {
+              contents: `export const useAuth = () => ({ user: { id: 'staff-test', role: '${role}' }, isLoading: false }); export const useIsDemoMode = () => false;`,
+            };
+          });
+        },
+      }],
+    });
+
+    const prevClient = globalThis.__TEST_NOTIF_API_CLIENT__;
+    globalThis.__TEST_NOTIF_API_CLIENT__ = {
+      get: async (url, config) => {
+        calls.push({ method: 'GET', url, params: config?.params });
+        if (url === '/notifications') {
+          return {
             data: {
-              items: feedItems.map(item => ({ ...item })),
-              pagination: { page: 0, size: 20, totalElements: feedItems.length, totalPages: 1, isFirst: true, isLast: true },
+              success: true,
+              data: {
+                items: feedItems.map(item => ({ ...item })),
+                pagination: { page: 0, size: 20, totalElements: feedItems.length, totalPages: 1, isFirst: true, isLast: true },
+              },
             },
-          },
-        };
-      }
-      throw new Error(`Unexpected GET ${url}`);
-    },
-    post: async (url) => {
-      calls.push({ method: 'POST', url });
-      if (url === '/notifications/t-notif-1/read') {
+          };
+        }
+        if (url === '/notifications/unread-count') {
+          return { data: { data: { count: feedItems.filter(item => item.readAt === null).length } } };
+        }
+        throw new Error(`Unexpected GET ${url}`);
+      },
+      patch: async (url) => {
+        calls.push({ method: 'PATCH', url });
+        assert.equal(url, '/notifications/t-notif-1/read');
         feedItems = feedItems.map(item => item.id === 't-notif-1' ? { ...item, readAt: '2026-11-29T03:00:00Z' } : item);
-        return { data: { success: true, data: null } };
-      }
-      if (url === '/notifications/read-all') {
-        if (failMarkAll) throw new Error('Server error');
-        const updatedCount = feedItems.filter(item => item.readAt === null).length;
-        feedItems = feedItems.map(item => ({ ...item, readAt: item.readAt ?? '2026-11-29T03:05:00Z' }));
-        return { data: { success: true, data: { updatedCount } } };
-      }
-      throw new Error(`Unexpected POST ${url}`);
-    },
-  };
+        return { status: 204 };
+      },
+      post: async (url) => {
+        calls.push({ method: 'POST', url });
+        if (url === '/notifications/read-all') {
+          if (failMarkAll) throw new Error('Server error');
+          const updatedCount = feedItems.filter(item => item.readAt === null).length;
+          feedItems = feedItems.map(item => ({ ...item, readAt: item.readAt ?? '2026-11-29T03:05:00Z' }));
+          return { data: { success: true, data: { updatedCount } } };
+        }
+        throw new Error(`Unexpected POST ${url}`);
+      },
+    };
 
-  const teacherMod = { exports: {} };
-  new Function('module', 'exports', 'require', teacherBundle.outputFiles[0].text)(teacherMod, teacherMod.exports, require);
-  const { NotificationDropdown: TeacherDropdown } = teacherMod.exports;
+    const teacherMod = { exports: {} };
+    new Function('module', 'exports', 'require', teacherBundle.outputFiles[0].text)(teacherMod, teacherMod.exports, require);
+    const { NotificationDropdown: TeacherDropdown } = teacherMod.exports;
 
-  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
-  const prevGlobals = { window: globalThis.window, document: globalThis.document, Node: globalThis.Node, Element: globalThis.Element };
-  Object.assign(globalThis, {
-    window: dom.window,
-    document: dom.window.document,
-    Node: dom.window.Node,
-    Element: dom.window.Element,
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
+    const prevGlobals = { window: globalThis.window, document: globalThis.document, Node: globalThis.Node, Element: globalThis.Element };
+    Object.assign(globalThis, {
+      window: dom.window,
+      document: dom.window.document,
+      Node: dom.window.Node,
+      Element: dom.window.Element,
+    });
+    dom.window.matchMedia = () => ({ matches: true });
+    dom.window.Element.prototype.getAnimations = () => [];
+    const { createRoot } = require('react-dom/client');
+    const root = createRoot(document.getElementById('root'));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    t.after(async () => {
+      await act(async () => root.unmount());
+      queryClient.clear();
+      dom.window.close();
+      Object.assign(globalThis, prevGlobals);
+      globalThis.__TEST_NOTIF_API_CLIENT__ = prevClient;
+    });
+
+    await act(async () => {
+      root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(MemoryRouter, {}, createElement(TeacherDropdown))));
+    });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+
+    assert.equal(calls.some(c => c.url === '/notifications'), true);
+    assert.equal(calls.some(c => c.url === '/notifications/unread-count'), true);
+    assert.equal(calls.some(c => c.url.includes('/dashboards/teacher')), false);
+
+    const trigger = document.querySelector('.notification-dropdown > button');
+    await act(async () => trigger.click());
+    const panel = document.querySelector('.notification-dropdown-panel');
+    assert.equal(panel.querySelectorAll('.notification-menu-item[data-unread="true"]').length, 2);
+
+    // Mark an individual live notification read
+    const singleMarkBtn = panel.querySelector('button[aria-label="Mark New student submission as read"]');
+    assert.ok(singleMarkBtn);
+    await act(async () => {
+      singleMarkBtn.click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    assert.equal(calls.some(c => c.method === 'PATCH' && c.url === '/notifications/t-notif-1/read'), true);
+    assert.equal(panel.querySelector('[data-notification-id="t-notif-1"]').dataset.unread, 'false');
+    assert.equal(panel.querySelector('[data-notification-id="t-notif-2"]').dataset.unread, 'true');
+
+    // Failed mark-all rolls back optimistic update
+    failMarkAll = true;
+    const markAllBtn = [...panel.querySelectorAll('button')].find(btn => btn.textContent?.trim() === 'Mark all as read');
+    assert.ok(markAllBtn);
+    await act(async () => {
+      markAllBtn.click();
+      await new Promise(resolve => setTimeout(resolve, 25));
+    });
+    assert.equal(panel.querySelector('[data-notification-id="t-notif-2"]').dataset.unread, 'true');
+    assert.match(panel.querySelector('[role="alert"]').textContent, /Could not mark all notifications as read/);
+
+    // Successful mark-all clears remaining unread items and disables button
+    failMarkAll = false;
+    await act(async () => {
+      markAllBtn.click();
+      await new Promise(resolve => setTimeout(resolve, 25));
+    });
+    assert.equal(calls.some(c => c.method === 'POST' && c.url === '/notifications/read-all'), true);
+    assert.equal(panel.querySelectorAll('.notification-menu-item[data-unread="true"]').length, 0);
+    assert.equal(markAllBtn.disabled, true);
   });
-  dom.window.matchMedia = () => ({ matches: true });
-  dom.window.Element.prototype.getAnimations = () => [];
-  const { createRoot } = require('react-dom/client');
-  const root = createRoot(document.getElementById('root'));
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  t.after(async () => {
-    await act(async () => root.unmount());
-    queryClient.clear();
-    dom.window.close();
-    Object.assign(globalThis, prevGlobals);
-    globalThis.__TEST_NOTIF_API_CLIENT__ = prevClient;
-  });
-
-  await act(async () => {
-    root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(MemoryRouter, {}, createElement(TeacherDropdown))));
-  });
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-
-  assert.equal(calls.some(c => c.url === '/notifications'), true);
-  assert.equal(calls.some(c => c.url.includes('/dashboards/teacher')), false);
-
-  const trigger = document.querySelector('.notification-dropdown > button');
-  await act(async () => trigger.click());
-  const panel = document.querySelector('.notification-dropdown-panel');
-  assert.equal(panel.querySelectorAll('.notification-menu-item[data-unread="true"]').length, 2);
-
-  // Mark individual notification read as TEACHER
-  const singleMarkBtn = panel.querySelector('button[aria-label="Mark New student submission as read"]');
-  assert.ok(singleMarkBtn);
-  await act(async () => {
-    singleMarkBtn.click();
-    await new Promise(resolve => setTimeout(resolve, 20));
-  });
-  assert.equal(calls.some(c => c.method === 'POST' && c.url === '/notifications/t-notif-1/read'), true);
-  assert.equal(panel.querySelector('[data-notification-id="t-notif-1"]').dataset.unread, 'false');
-  assert.equal(panel.querySelector('[data-notification-id="t-notif-2"]').dataset.unread, 'true');
-
-  // Failed mark-all rolls back optimistic update
-  failMarkAll = true;
-  const markAllBtn = [...panel.querySelectorAll('button')].find(btn => btn.textContent?.trim() === 'Mark all as read');
-  assert.ok(markAllBtn);
-  await act(async () => {
-    markAllBtn.click();
-    await new Promise(resolve => setTimeout(resolve, 25));
-  });
-  assert.equal(panel.querySelector('[data-notification-id="t-notif-2"]').dataset.unread, 'true');
-  assert.match(panel.querySelector('[role="alert"]').textContent, /Could not mark all notifications as read/);
-
-  // Successful mark-all clears remaining unread items and disables button
-  failMarkAll = false;
-  await act(async () => {
-    markAllBtn.click();
-    await new Promise(resolve => setTimeout(resolve, 25));
-  });
-  assert.equal(calls.some(c => c.method === 'POST' && c.url === '/notifications/read-all'), true);
-  assert.equal(panel.querySelectorAll('.notification-menu-item[data-unread="true"]').length, 0);
-  assert.equal(markAllBtn.disabled, true);
-});
+}

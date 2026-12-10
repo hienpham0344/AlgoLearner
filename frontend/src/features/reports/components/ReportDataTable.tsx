@@ -22,21 +22,26 @@ export const ReportDataTable: React.FC<ReportDataTableProps> = ({
   return (
     <section
       aria-label="Detailed report table"
-      className="rounded-xl border border-neutral-200 bg-white"
+      className="min-w-0 rounded-xl border border-neutral-200 bg-white"
     >
       <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
         <h2 className="text-sm font-semibold text-neutral-900">Detailed Records</h2>
-        <span className="text-xs text-neutral-500 tabular-nums">
+        <span className="text-xs text-neutral-600 tabular-nums">
           {totalElements} {totalElements === 1 ? 'record' : 'records'}
         </span>
       </div>
 
       {rows.length === 0 ? (
-        <div className="px-4 py-10 text-center text-sm text-neutral-500">
+        <div className="px-4 py-10 text-center text-sm text-neutral-600">
           No records match the selected filters.
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div
+          className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b8381d]"
+          tabIndex={0}
+          role="region"
+          aria-label="Scrollable report records"
+        >
           <table className="min-w-full divide-y divide-neutral-200 text-sm">
             <thead className="bg-neutral-50">
               <tr>

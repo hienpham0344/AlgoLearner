@@ -1,6 +1,7 @@
 /* Accounts is a directory, so its page rhythm is denser than the other admin views. */
 .dashboard-sidebar-mobile-profile,
 .admin-acct-mobile-environment,
+.admin-acct-mobile-status,
 .admin-acct-mobile-filter-button,
 .admin-acct-mobile-head { display: none; }
 
@@ -384,8 +385,22 @@ button.admin-acct-overview-panel:focus-visible { outline: 2px solid var(--acct-a
   .admin-acct-directory-heading h2 { font-size: 17px; }
   .admin-acct-directory-utility { padding-top: 8px; }
   .admin-account-directory .admin-acct-tabbar { padding-inline: 14px; }
-  .admin-account-directory .admin-acct-tab-rail { gap: 20px; }
-  .admin-account-directory .admin-acct-tab { min-height: 44px; font-size: 12.5px; }
+  .admin-account-directory .admin-acct-tabs { display: none; }
+  .admin-acct-mobile-status { display: grid; grid-template-columns: .72fr .9fr 1.28fr 1.12fr; min-width: 0; }
+  .admin-acct-mobile-status > button,
+  .admin-acct-mobile-more { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 44px; padding: 0 2px 6px; border: 0; background: transparent; color: #62686c; font-family: inherit; font-size: 11.5px; font-weight: 560; white-space: nowrap; cursor: pointer; }
+  .admin-acct-mobile-status > button small { font-size: 10.5px; font-weight: 530; font-variant-numeric: tabular-nums; }
+  .admin-acct-mobile-status > button[aria-pressed='true'],
+  .admin-acct-mobile-more[data-active='true'] { color: #17191b; font-weight: 700; }
+  .admin-acct-mobile-status > button::after,
+  .admin-acct-mobile-more::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; background: var(--acct-accent); opacity: 0; transform: scaleX(.4); transition: opacity 180ms ease, transform 190ms cubic-bezier(.22, 1, .36, 1); }
+  .admin-acct-mobile-status > button[aria-pressed='true']::after,
+  .admin-acct-mobile-more[data-active='true']::after { opacity: 1; transform: scaleX(1); }
+  .admin-acct-mobile-more .form-select-trigger { width: 100%; min-width: 0; min-height: 44px; padding: 0 2px; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; box-shadow: none; }
+  .admin-acct-mobile-more .form-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-acct-mobile-more .form-select-chevron { flex: none; width: 13px; }
+  .form-select-menu.admin-acct-status-menu { border-color: #cfd3d0; border-radius: 5px; box-shadow: 0 9px 24px #17191b17; color: #17191b; font-size: 13px; }
+  .admin-acct-status-menu .form-select-option { min-height: 40px; border-radius: 3px; }
 
   .admin-account-directory .admin-acct-controls { grid-template-columns: minmax(0, 1fr) 44px; gap: 2px 8px; padding: 10px 14px 8px; }
   .admin-account-directory .admin-acct-search { min-width: 0; }
@@ -456,6 +471,8 @@ button.admin-acct-overview-panel:focus-visible { outline: 2px solid var(--acct-a
 }
 
 @media (max-width: 340px) {
+  .admin-acct-mobile-status > button,
+  .admin-acct-mobile-more { font-size: 10.5px; }
   .admin-acct-overview { grid-template-columns: minmax(0, 1fr); }
   .admin-acct-overview-panel--attention { grid-column: auto; }
   .admin-acct-total-layout { gap: 7px; }
@@ -477,6 +494,8 @@ button.admin-acct-overview-panel:focus-visible { outline: 2px solid var(--acct-a
   .admin-acct-reset-filters svg,
   .admin-account-directory .admin-acct-controls .form-select-chevron,
   .admin-drawer--mobile-sheet,
+  .admin-acct-mobile-status > button::after,
+  .admin-acct-mobile-more::after,
   .student-dashboard--compact-account-header .dashboard-nav,
   .admin-acct-toast { animation: none; transition: none; }
 }

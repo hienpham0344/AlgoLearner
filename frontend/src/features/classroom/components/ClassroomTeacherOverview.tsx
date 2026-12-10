@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, BarChart3, Check, CheckCircle2, Code2, Copy, FileCode, Plus } from 'lucide-react';
+import { Archive, Award, BarChart3, Check, CheckCircle2, Code2, Copy, FileCode, FilePenLine, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { Lesson } from '../lessons/types';
 import type { ClassroomAnnouncement, JoinMode } from '../types';
@@ -75,8 +75,8 @@ export function ClassroomTeacherOverview({
                 <p className="text-xs text-slate-600 mt-0.5">Manage lessons, draft modules, and published study materials</p>
               </div>
               <div className="flex items-center gap-2">
-                {!isArchived && <Link to={moduleHref('lessons', 'new')} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"><Plus size={14} aria-hidden="true" /><span>New lesson</span></Link>}
-                <Link to={moduleHref('lessons')} className="text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-200 transition-colors">Manage lessons →</Link>
+                {!isArchived && <Link to={moduleHref('lessons', 'new')} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#d64527] hover:bg-[#b8381d] active:bg-[#9f2f18] text-white text-xs font-semibold transition-colors"><Plus size={14} aria-hidden="true" /><span>New lesson</span></Link>}
+                <Link to={moduleHref('lessons')} className="text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg border border-slate-300 transition-colors">Manage lessons →</Link>
               </div>
             </div>
             {lessonsPending ? <ClassroomModuleSkeleton /> : lessonsError ? <p role="alert" className="text-xs text-rose-700 py-4">{lessonsError}</p> : lessons.length === 0 ? (
@@ -87,7 +87,15 @@ export function ClassroomTeacherOverview({
                   <span className="classroom-module-number-card shrink-0">{String(index + 1).padStart(2, '0')}</span>
                   <div className="min-w-0"><strong className="text-sm font-bold text-slate-900 block truncate">{lesson.title}</strong><span className="text-xs text-slate-600">{lesson.materialCount ?? lesson.attachments.length} materials · {lesson.completionMode === 'MANUAL' ? 'Manual' : 'Activity-linked'}</span></div>
                 </div>
-                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md border shrink-0 ${lesson.status === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : lesson.status === 'DRAFT' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-300'}`}>{lesson.status === 'PUBLISHED' ? 'Published' : lesson.status === 'DRAFT' ? 'Draft' : 'Archived'}</span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 shrink-0">
+                  {lesson.status === 'PUBLISHED' ? (
+                    <><CheckCircle2 size={14} className="text-emerald-600 shrink-0" aria-hidden="true" /><span>Published</span></>
+                  ) : lesson.status === 'DRAFT' ? (
+                    <><FilePenLine size={14} className="text-amber-600 shrink-0" aria-hidden="true" /><span>Draft</span></>
+                  ) : (
+                    <><Archive size={14} className="text-slate-400 shrink-0" aria-hidden="true" /><span>Archived</span></>
+                  )}
+                </span>
               </Link>
             ))}</div>}
           </div>

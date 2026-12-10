@@ -40,6 +40,7 @@ public class CourseAdministrationService {
     private final PublicCourseRepository courses;
     private final CourseAccessPolicy policy;
     private final CourseProgressService progress;
+    private final CourseImageService images;
     private final AuditService audit;
     private final NotificationPublisher notifications;
     private final AccountRepository accounts;
@@ -95,7 +96,8 @@ public class CourseAdministrationService {
             case REJECT -> ReviewStatus.REJECTED;
         };
         if (decision == ReviewDecision.APPROVE) {
-            CourseContent content = CourseContentRules.normalize(revision.snapshot(), true, courses::publishedProblem);
+            CourseContent content = images.normalize(courseId,
+                    CourseContentRules.normalize(revision.snapshot(), true, courses::publishedProblem));
             boolean publish = request.publish() != null ? request.publish() : course.status() == Publication.DRAFT;
             apply(course, content, now);
             if (publish && course.status() != Publication.PUBLISHED && course.status() != Publication.ARCHIVED) {
@@ -116,8 +118,9 @@ public class CourseAdministrationService {
     @Transactional
     public AdminDetail create(UUID actor, CourseContent request) {
         policy.admin(actor);
-        CourseContent content = CourseContentRules.normalize(request, false, courses::publishedProblem);
         UUID id = UUID.randomUUID();
+        CourseContent content = images.normalize(id,
+                CourseContentRules.normalize(request, false, courses::publishedProblem));
         Instant now = clock.instant();
         courses.insertCourse(id, actor, content, now);
         courses.applyContent(id, content, now);
@@ -130,7 +133,8 @@ public class CourseAdministrationService {
         policy.admin(actor);
         CourseRow course = courses.course(courseId, true).orElseThrow(CourseException::notFound);
         if (course.status() == Publication.ARCHIVED) throw CourseException.conflict("COURSE_STATE_CONFLICT", "Archived courses cannot be edited");
-        CourseContent content = CourseContentRules.normalize(request, course.status() != Publication.DRAFT, courses::publishedProblem);
+        CourseContent content = images.normalize(courseId,
+                CourseContentRules.normalize(request, course.status() != Publication.DRAFT, courses::publishedProblem));
         apply(course, content, clock.instant());
         audit.record(actor, "ADMIN", "PUBLIC_COURSE", courseId.toString(), "PUBLIC_COURSE_CONTENT_UPDATED",
                 course.status().name(), course.status().name(), null, null);
@@ -179,6 +183,7 @@ public class CourseAdministrationService {
             throw CourseException.conflict("COURSE_HAS_LEARNING_DATA", "Courses with enrollments must be archived instead of deleted");
         }
         audit.record(actor, "ADMIN", "PUBLIC_COURSE", courseId.toString(), "PUBLIC_COURSE_DELETED", course.status().name(), null, null, null);
+        images.beforeDelete(courseId);
         courses.deleteCourse(courseId);
     }
 

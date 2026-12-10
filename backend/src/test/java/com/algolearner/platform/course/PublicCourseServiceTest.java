@@ -3,6 +3,7 @@ package com.algolearner.platform.course;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -43,6 +44,21 @@ class PublicCourseServiceTest {
     @BeforeEach void setUp() {
         service = new PublicCourseService(repository, new CourseAccessPolicy(accounts, repository), progress, Clock.fixed(NOW, ZoneOffset.UTC));
         when(accounts.activeRole(learner)).thenReturn("STUDENT");
+    }
+
+    @Test
+    void activeAdminCanBrowseAndPreviewWithoutLearnerEnrollment() {
+        UUID admin = UUID.randomUUID();
+        var published = course(Publication.PUBLISHED, null);
+        when(accounts.activeRole(admin)).thenReturn("ADMIN");
+        when(repository.courses(any(), eq(0), eq(20))).thenReturn(List.of(published));
+        when(repository.countCourses(any())).thenReturn(1L);
+        when(repository.course(courseId, false)).thenReturn(Optional.of(published));
+        assertThat(service.catalog(admin, null, null, null, org.springframework.data.domain.PageRequest.of(0, 20))
+                .getData().getItems()).hasSize(1);
+        assertThat(service.detail(admin, courseId).course().id()).isEqualTo(courseId);
+        verify(repository, never()).enrollment(eq(admin), any(), anyBoolean());
+        verify(repository, never()).enrollmentStatuses(eq(admin), any());
     }
 
     @Test void enrollRejectsUnpublishedAndArchivedCoursesForNewLearners() { // FR-PCRS-002 AC-09, FR-PCRS-013 AC-04, FR-PCRS-014 AC-06
@@ -114,6 +130,29 @@ class PublicCourseServiceTest {
     @Test void draftCourseIsInvisibleToLearners() {
         when(repository.course(courseId, false)).thenReturn(Optional.of(course(Publication.DRAFT, null)));
         assertThatThrownBy(() -> service.detail(learner, courseId)).hasFieldOrPropertyWithValue("errorCode", "COURSE_NOT_FOUND");
+    }
+
+    @Test void guestCanBrowsePublishedCatalogAndPreviewPublishedCourseOnly() {
+        var published = course(Publication.PUBLISHED, null);
+        when(repository.courses(any(), eq(0), eq(20))).thenReturn(List.of(published));
+        when(repository.countCourses(any())).thenReturn(1L);
+        var page = service.catalog(null, null, null, null, org.springframework.data.domain.PageRequest.of(0, 20));
+        assertThat(page.getData().getItems()).hasSize(1);
+        assertThat(page.getData().getItems().getFirst().enrollmentStatus()).isNull();
+        verify(repository, never()).enrollmentStatuses(any(), any());
+
+        when(repository.course(courseId, false)).thenReturn(Optional.of(published));
+        when(repository.lessons(courseId)).thenReturn(List.of(lesson(true)));
+        when(repository.quizzes(courseId)).thenReturn(List.of());
+        var detail = service.detail(null, courseId);
+        assertThat(detail.contentAccessible()).isFalse();
+        assertThat(detail.progress()).isNull();
+
+        for (Publication hidden : List.of(Publication.DRAFT, Publication.UNPUBLISHED, Publication.ARCHIVED)) {
+            when(repository.course(courseId, false)).thenReturn(Optional.of(course(hidden, UnpublishPolicy.ENROLLED_CONTINUE)));
+            assertThatThrownBy(() -> service.detail(null, courseId))
+                    .hasFieldOrPropertyWithValue("errorCode", "COURSE_NOT_FOUND");
+        }
     }
 
     private CourseRow course(Publication status, UnpublishPolicy policy) {

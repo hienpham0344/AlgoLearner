@@ -69,7 +69,7 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
               key={option.id}
               className={`flex items-start gap-3.5 rounded-xl border p-4 cursor-pointer transition-all ${
                 isSelected
-                  ? 'border-indigo-600 bg-indigo-50/50 shadow-xs'
+                  ? 'border-slate-900 bg-slate-50'
                   : 'border-slate-200 bg-slate-50/30 hover:border-slate-300 hover:bg-slate-50'
               } ${disabled ? 'cursor-not-allowed opacity-75' : ''}`}
             >
@@ -90,7 +90,7 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
               <div className="flex items-baseline gap-2.5 min-w-0 flex-1 text-sm">
                 <span
                   className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-xs font-bold ${
-                    isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-700'
+                    isSelected ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-700'
                   }`}
                 >
                   {optionLetter}

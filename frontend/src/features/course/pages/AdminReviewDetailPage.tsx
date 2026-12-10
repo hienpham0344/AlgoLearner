@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, RefreshCw } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '@/components/ui/Badge';
+import { Badge } from '../components/CourseBadge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { extractCourseError } from '../courseApi';
@@ -98,8 +98,8 @@ export function AdminReviewDetailPage() {
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             Proposed Content Preview
           </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">{content.description}</p>
-          <div className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-slate-600 dark:text-slate-300">{content.description}</p>
+          <div className="text-xs text-slate-600 dark:text-slate-300">
             {content.lessons.length} lessons · {content.quizzes.length} quizzes
           </div>
           <div className="space-y-3">
@@ -108,7 +108,7 @@ export function AdminReviewDetailPage() {
                 <div className="font-medium text-sm text-slate-900 dark:text-slate-100">
                   {idx + 1}. {l.title} {l.preview ? '(Preview)' : ''}
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
+                <div className="text-xs text-slate-600 dark:text-slate-300">
                   {l.blocks.length} content blocks
                 </div>
               </div>
@@ -122,14 +122,18 @@ export function AdminReviewDetailPage() {
               Review Decision
             </h2>
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+              <label
+                htmlFor="review-decision-reason"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+              >
                 Reason / Feedback (required for Request Changes or Reject)
               </label>
               <textarea
+                id="review-decision-reason"
                 rows={3}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
             </div>
             <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">

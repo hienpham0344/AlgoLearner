@@ -29,6 +29,12 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.algolearner.platform.common.exception.ApiExceptionHandler;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class NotificationServiceTest {
     private static final Instant NOW = Instant.parse("2026-12-01T00:00:00Z");
@@ -46,6 +52,48 @@ class NotificationServiceTest {
         var account = account(role);
         when(notifications.findInbox(eq(account.getId()), eq(CUTOFF), eq(false), isNull(), any())).thenReturn(new PageImpl<>(List.of()));
         assertThat(service.list(account.getId(), false, null, PageRequest.of(0, 20)).getData().getItems()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(AccountRole.class)
+    void activeRolesCanUseBothReadMethodsAndCompatibilityCounts(AccountRole role) throws Exception {
+        var recipient = account(role);
+        var item = notification(recipient, "SYSTEM_ANNOUNCEMENT", "SYSTEM", null);
+        var id = recipient.getId();
+        when(notifications.findCurrent(item.getId(), id, CUTOFF)).thenReturn(Optional.of(item));
+        when(notifications.countUnread(id, CUTOFF)).thenReturn(7L);
+        when(notifications.markAllRead(id, CUTOFF, NOW)).thenReturn(3);
+        when(targetAccess.check(id, NotificationTargetType.SYSTEM, null))
+                .thenReturn(NotificationTargetAccess.Outcome.ACCESSIBLE);
+        var principal = new UsernamePasswordAuthenticationToken(id.toString(), null,
+                List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+        var mvc = MockMvcBuilders.standaloneSetup(new NotificationController(service))
+                .setControllerAdvice(new ApiExceptionHandler()).build();
+        String url = "/api/v1/notifications";
+        mvc.perform(patch(url + "/{id}/read", item.getId()).principal(principal)).andExpect(status().isNoContent());
+        mvc.perform(post(url + "/{id}/read", item.getId()).principal(principal)).andExpect(status().isNoContent());
+        mvc.perform(post(url + "/{id}/read", UUID.randomUUID()).principal(principal)).andExpect(status().isNotFound());
+        mvc.perform(post(url + "/{id}/open", item.getId()).principal(principal))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.accessible").value(true));
+        mvc.perform(get(url + "/unread-count").principal(principal)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.count").value(7)).andExpect(jsonPath("$.data.unreadCount").value(7));
+        mvc.perform(post(url + "/read-all").principal(principal)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.updated").value(3)).andExpect(jsonPath("$.data.updatedCount").value(3));
+        assertThat(item.getReadAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void malformedLegacyQuizReminderCannotOpenAsSystemNotification() {
+        var student = account(AccountRole.STUDENT);
+        var notification = notification(student, "QUIZ_DEADLINE", "SYSTEM", null);
+        when(accounts.findById(student.getId())).thenReturn(java.util.Optional.of(student));
+        when(notifications.findCurrent(notification.getId(), student.getId(), CUTOFF)).thenReturn(java.util.Optional.of(notification));
+        when(targetAccess.check(student.getId(), NotificationTargetType.SYSTEM, null))
+                .thenReturn(NotificationTargetAccess.Outcome.ACCESSIBLE);
+        var result = service.open(student.getId(), notification.getId());
+        assertThat(result.accessible()).isFalse();
+        assertThat(result.actionUrl()).isNull();
+        verifyNoInteractions(targetAccess);
     }
 
     @Test

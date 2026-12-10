@@ -21,9 +21,12 @@ test('Admin Accounts mobile directory keeps navigation, filters, and details usa
   await expect(environment.getByRole('button', { name: 'Reset Demo Data' })).toBeVisible();
   await environment.locator('summary').click();
 
-  await page.getByRole('button', { name: /Needs attention/ }).click();
+  const needsAttention = page.getByRole('button', { name: /Needs attention/ });
+  await needsAttention.click();
+  await expect(needsAttention).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('list', { name: 'Managed user accounts' }).getByRole('listitem')).toHaveCount(1);
-  await page.getByRole('button', { name: /Needs attention/ }).click();
+  await needsAttention.click();
+  await expect(needsAttention).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('list', { name: 'Managed user accounts' }).getByRole('listitem')).toHaveCount(8);
 
   for (const width of [320, 360, 375, 390, 414, 768]) {
@@ -63,10 +66,15 @@ test('Admin Accounts mobile directory keeps navigation, filters, and details usa
   await expect(search).toHaveValue('');
   await expect(page.getByRole('list', { name: 'Managed user accounts' }).getByRole('listitem')).toHaveCount(8);
 
-  await page.getByRole('tab', { name: /Pending/ }).click();
-  await expect(page.getByRole('tab', { name: /Pending/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('combobox', { name: 'More account statuses' }).click();
+  await page.getByRole('listbox').getByRole('option', { name: /Pending/ }).click();
+  await expect(page.getByRole('combobox', { name: 'More account statuses' })).toContainText('Pending 1');
+  await expect(page.locator('.admin-acct-mobile-more')).toHaveAttribute('data-active', 'true');
   await expect(page.getByRole('list', { name: 'Managed user accounts' }).getByRole('listitem')).toHaveCount(1);
-  await page.getByRole('tab', { name: /All/ }).click();
+  const statusNav = page.getByRole('group', { name: 'Account status navigation' });
+  const allStatuses = statusNav.getByRole('button', { name: /^All/ });
+  await allStatuses.click();
+  await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('button', { name: /View details for Alex Chen/ }).click();
   const detail = page.getByRole('dialog');
@@ -80,9 +88,14 @@ test('Admin Accounts mobile directory keeps navigation, filters, and details usa
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(page.getByRole('navigation', { name: 'admin workspace' }).getByRole('link', { name: 'Content & Reviews' })).toBeVisible();
   await page.getByRole('button', { name: 'Close navigation' }).click();
-  await page.locator('.dashboard-sidebar-mobile-profile summary').click();
-  await expect(page.locator('.dashboard-sidebar-mobile-profile').getByRole('link', { name: 'Account security' })).toBeVisible();
-  await page.locator('.dashboard-sidebar-mobile-profile summary').click();
+  const mobileProfile = page.locator('.dashboard-sidebar-mobile-profile');
+  const profileMenu = mobileProfile.getByLabel('Account menu', { exact: true });
+  await profileMenu.click();
+  const accountSecurity = mobileProfile.getByRole('link', { name: 'Account security' });
+  await expect(accountSecurity).toBeVisible();
+  await expect(accountSecurity).toHaveAttribute('href', '/profile?tab=security');
+  await expect(mobileProfile.getByRole('link', { name: 'Profile settings' })).toHaveCount(0);
+  await profileMenu.click();
 
   await page.setViewportSize({ width: 320, height: 568 });
   await filterButton.click();

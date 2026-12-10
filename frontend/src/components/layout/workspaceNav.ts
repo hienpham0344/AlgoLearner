@@ -22,6 +22,11 @@ export interface WorkspaceNavItemConfig {
   isCurrent: boolean;
 }
 
+export function isTeacherProblemProposalRoute(pathname: string): boolean {
+  return pathname === '/teacher/problems' || pathname.startsWith('/teacher/problems/')
+    || pathname === '/teacher/public-problems' || pathname.startsWith('/teacher/public-problems/');
+}
+
 /** Resolve unified left-taskbar items and active states for the current role and route. */
 export function getWorkspaceNavItems(
   role: WorkspaceRole,
@@ -40,10 +45,10 @@ export function getWorkspaceNavItems(
       { label: 'My classes', href: '/teacher/classrooms', iconKey: 'classes', isCurrent: isClassroomsRoute },
       { label: 'Course authoring', href: '/teacher/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/teacher/courses') },
       { label: 'Public courses', href: '/student/courses', iconKey: 'courses', isCurrent: pathname.startsWith('/student/courses') },
+      { label: 'Problem proposals', href: '/teacher/problems', iconKey: 'practice', isCurrent: isTeacherProblemProposalRoute(pathname) },
       { label: 'Assessments', href: '/teacher/assessments', iconKey: 'assignments', isCurrent: pathname === '/teacher/assessments' || pathname === '/teacher/assignments' },
       { label: 'Review queue', href: '/teacher/review-queue', iconKey: 'review', isCurrent: pathname === '/teacher/review-queue' },
       { label: 'Coding practice', href: '/practice?scope=public', iconKey: 'practice', isCurrent: pathname === '/practice' || pathname.startsWith('/practice/problems') },
-      { label: 'Problem proposals', href: '/teacher/public-problems', iconKey: 'review', isCurrent: pathname.startsWith('/teacher/public-problems') },
     ];
   }
 

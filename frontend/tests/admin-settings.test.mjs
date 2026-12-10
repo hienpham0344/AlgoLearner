@@ -244,12 +244,17 @@ test('adminMockStore protects unsupported runtimes and logs system config mutati
 
   const policySave = store.updateFileUploadPolicy({
     maxBytes: 15 * BYTES_PER_MB,
-    allowedKinds: ['pdf', 'zip', 'docx', 'PDF'],
+    allowedKinds: ['ZIP', 'PDF', 'DOCX', 'PDF', 'JAVA'],
     reason: 'Allow DOCX lab reports up to 15 MB',
   });
   assert.equal(policySave.ok, true);
   const updatedPolicy = store.getAdminMockSnapshot().fileUploadPolicy;
   assert.equal(updatedPolicy.maxBytes, 15 * BYTES_PER_MB);
-  assert.deepEqual(updatedPolicy.allowedKinds, ['PDF', 'ZIP', 'DOCX']);
+  assert.deepEqual(updatedPolicy.allowedKinds, ['PDF', 'DOCX', 'ZIP']);
+  assert.deepEqual(updatedPolicy.allowedMimeTypes, [
+    'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/zip',
+  ]);
   assert.equal(store.getAdminMockSnapshot().auditLogs[0].reason, 'Allow DOCX lab reports up to 15 MB');
 });

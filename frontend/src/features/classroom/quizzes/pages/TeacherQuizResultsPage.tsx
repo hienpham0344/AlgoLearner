@@ -152,16 +152,16 @@ function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
 
           {!isError && (isAttemptsLoading || attempts.length > 0) && (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] table-fixed text-left text-xs text-slate-700">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <table className="w-full min-w-[680px] text-left text-xs text-slate-700">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
                   <tr>
-                    <th scope="col" className="px-6 py-3">Student</th>
-                    <th scope="col" className="px-6 py-3">Attempt</th>
-                    <th scope="col" className="px-6 py-3">Status</th>
-                    <th scope="col" className="px-6 py-3">Started / Submitted</th>
-                    <th scope="col" className="px-6 py-3">Score</th>
-                    <th scope="col" className="px-6 py-3">Completed</th>
-                    <th scope="col" className="px-6 py-3 text-right">Actions</th>
+                    <th scope="col" className="px-4 py-3">Student</th>
+                    <th scope="col" className="px-4 py-3">Attempt</th>
+                    <th scope="col" className="px-4 py-3">Status</th>
+                    <th scope="col" className="px-4 py-3">Started / Submitted</th>
+                    <th scope="col" className="px-4 py-3">Score</th>
+                    <th scope="col" className="px-4 py-3">Completed</th>
+                    <th scope="col" className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100" aria-busy={isAttemptsLoading}>
@@ -181,16 +181,18 @@ function TeacherQuizResultsContent({ model }: { model: ClassroomShellModel }) {
 
                       <td className="px-6 py-3">
                         <div className="flex items-center gap-1.5">
-                          <span
-                            className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              att.status === 'SUBMITTED'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : att.status === 'ACTIVE'
-                                  ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                            }`}
-                          >
-                            {att.status}
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                att.status === 'SUBMITTED'
+                                  ? 'bg-emerald-500'
+                                  : att.status === 'ACTIVE'
+                                    ? 'bg-amber-500'
+                                    : 'bg-rose-500'
+                              }`}
+                              aria-hidden="true"
+                            />
+                            {att.status === 'SUBMITTED' ? 'Submitted' : att.status === 'ACTIVE' ? 'In progress' : 'Expired'}
                           </span>
                           {att.late && (
                             <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 border border-amber-200">

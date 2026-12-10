@@ -167,11 +167,15 @@ export interface ReasonConfirmModalProps {
   confirmLabel?: string;
   cancelLabel?: string;
   errorMessage?: string | null;
+  isSubmitting?: boolean;
+  confirmDisabled?: boolean;
+  requireReason?: boolean;
 }
 
 function ReasonConfirmDialog({
   onClose, onConfirm, title, description, children, tone = 'ink',
   confirmLabel = 'Confirm', cancelLabel = 'Cancel', errorMessage,
+  isSubmitting = false, confirmDisabled = false, requireReason = true,
 }: Omit<ReasonConfirmModalProps, 'open'>) {
   const baseId = useId();
   const panelRef = useAdminDialog(true, onClose);
@@ -182,8 +186,9 @@ function ReasonConfirmDialog({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting || confirmDisabled) return;
     const trimmed = reason.trim();
-    if (!trimmed) {
+    if (requireReason && !trimmed) {
       setMissingReason(true);
       reasonRef.current?.focus();
       return;
@@ -194,7 +199,7 @@ function ReasonConfirmDialog({
   return (
     <div
       className="classroom-modal-backdrop admin-modal-backdrop"
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onClick={(event) => { if (!isSubmitting && event.target === event.currentTarget) onClose(); }}
     >
       <div
         className="classroom-modal-content admin-modal-content"
@@ -210,34 +215,45 @@ function ReasonConfirmDialog({
             <h2 id={`${baseId}-title`} className="classroom-modal-title admin-modal-title">{title}</h2>
             {description && <p id={`${baseId}-description`} className="admin-modal-description">{description}</p>}
           </div>
-          <button type="button" className="admin-icon-btn" aria-label="Close confirmation" onClick={onClose}>
+          <button type="button" className="admin-icon-btn" aria-label="Close confirmation" disabled={isSubmitting} onClick={onClose}>
             <X size={16} aria-hidden="true" />
           </button>
         </header>
         <form onSubmit={handleSubmit}>
           <div className="admin-modal-fields">
             {children}
-            <label htmlFor={`${baseId}-reason`} className="admin-field-label">Reason</label>
-            <textarea
-              ref={reasonRef}
-              id={`${baseId}-reason`}
-              className="admin-input admin-reason-input"
-              rows={4}
-              aria-required="true"
-              data-admin-initial-focus
-              aria-invalid={missingReason || undefined}
-              aria-describedby={error ? `${baseId}-error` : undefined}
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                if (missingReason && event.target.value.trim()) setMissingReason(false);
-              }}
-            />
+            {requireReason && (
+              <>
+                <label htmlFor={`${baseId}-reason`} className="admin-field-label">Reason</label>
+                <textarea
+                  ref={reasonRef}
+                  id={`${baseId}-reason`}
+                  className="admin-input admin-reason-input"
+                  rows={4}
+                  aria-required="true"
+                  data-admin-initial-focus
+                  aria-invalid={missingReason || undefined}
+                  aria-describedby={error ? `${baseId}-error` : undefined}
+                  disabled={isSubmitting}
+                  value={reason}
+                  onChange={(event) => {
+                    setReason(event.target.value);
+                    if (missingReason && event.target.value.trim()) setMissingReason(false);
+                  }}
+                />
+              </>
+            )}
             {error && <p className="admin-field-error" id={`${baseId}-error`} role="alert">{error}</p>}
           </div>
           <footer className="classroom-modal-footer admin-modal-footer">
-            <button type="button" className="admin-btn admin-btn-secondary" onClick={onClose}>{cancelLabel}</button>
-            <button type="submit" className={`admin-btn admin-btn-${tone === 'crimson' ? 'danger' : tone === 'ink' ? 'primary' : tone}`}>
+            <button type="button" className="admin-btn admin-btn-secondary" aria-label={cancelLabel} disabled={isSubmitting} onClick={onClose}>{cancelLabel}</button>
+            <button
+              type="submit"
+              disabled={Boolean(isSubmitting || confirmDisabled)}
+              aria-label={confirmLabel}
+              data-admin-initial-focus={!requireReason ? true : undefined}
+              className={`admin-btn admin-btn-${tone === 'crimson' ? 'danger' : tone === 'ink' ? 'primary' : tone}`}
+            >
               {confirmLabel}
             </button>
           </footer>

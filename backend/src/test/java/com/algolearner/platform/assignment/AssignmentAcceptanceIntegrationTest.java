@@ -172,6 +172,23 @@ class AssignmentAcceptanceIntegrationTest extends PostgresIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT json_array_length((payload::json)->'testCases') FROM tbl_judge_job WHERE mode='SUBMIT' AND payload::json->>'attemptId'=?",Integer.class,attempt.id().toString())).isEqualTo(3);
     }
 
+    @Test void customRunHttpPersistsOnlyCustomJobWithoutChangingOfficialAttempts() throws Exception {
+        var s=seed(null,null,false,null,CodeFeedbackLevel.SUMMARY);
+        var question=code(s);publish(s);var attempt=start(s);
+        String response=mvc.perform(post(path(s)+"/{assignment}/attempts/{attempt}/runs",s.id(),attempt.id())
+                .with(actor(s.student())).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(java.util.Map.of("questionId",question.id(),"source","class Main {}","customInput","12\\n7"))))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        UUID job=UUID.fromString(json.readTree(response).path("data").asText());
+        assertThat(jdbc.queryForObject("SELECT payload::json->>'customRun' FROM tbl_judge_job WHERE id=?",String.class,job)).isEqualTo("true");
+        assertThat(jdbc.queryForObject("SELECT payload::json->'testCases'->0->>'input' FROM tbl_judge_job WHERE id=?",String.class,job)).isEqualTo("12\\n7");
+        assertThat(jdbc.queryForObject("SELECT json_array_length(payload::json->'testCases') FROM tbl_judge_job WHERE id=?",Integer.class,job)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT payload::json->'testCases'->0->>'expectedOutput' FROM tbl_judge_job WHERE id=?",String.class,job)).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_submission WHERE attempt_id=?",Long.class,attempt.id())).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tbl_assignment_code_job WHERE attempt_id=?",Long.class,attempt.id())).isZero();
+        assertThat(attempts.findById(attempt.id()).orElseThrow().getSubmittedAt()).isNull();
+    }
+
     @Test void allowLateUntimedAttemptCanStartAndSubmitAfterDeadlineWithoutPenalty() {
         var s=seed(null,NOW.minusSeconds(1),true,null,CodeFeedbackLevel.SUMMARY);
         var q=choice(s);publish(s);var attempt=start(s);saveCorrect(s,attempt,q);

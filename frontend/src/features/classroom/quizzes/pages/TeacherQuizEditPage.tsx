@@ -224,18 +224,35 @@ function TeacherQuizEditContent({ model }: { model: ClassroomShellModel }) {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
-            <span className="font-semibold text-slate-900">Status: {quiz?.status ?? <LoadingValue width="7ch" />}</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">{config?.kind ?? <LoadingValue width="8ch" />}</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">Max {config?.maxAttempts ?? <LoadingValue width="2ch" />} attempt(s)</span>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium">
-              {config ? config.timeLimitSeconds ? `${Math.round(config.timeLimitSeconds / 60)} mins` : 'Untimed' : <LoadingValue width="8ch" />}
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+              {quiz ? (
+                <>
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      quiz.status === 'PUBLISHED' ? 'bg-emerald-500' : quiz.status === 'CLOSED' ? 'bg-slate-400' : 'bg-amber-500'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {quiz.status === 'PUBLISHED' ? 'Published' : quiz.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                </>
+              ) : (
+                <LoadingValue width="7ch" />
+              )}
+            </span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>{config ? (config.kind === 'GRADED' ? 'Graded' : 'Ungraded') : <LoadingValue width="8ch" />}</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>Max {config?.maxAttempts ?? <LoadingValue width="2ch" />} {config?.maxAttempts === 1 ? 'attempt' : 'attempts'}</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>
+              {config ? config.timeLimitSeconds ? `${Math.round(config.timeLimitSeconds / 60)} min` : 'Untimed' : <LoadingValue width="8ch" />}
             </span>
             <button
               type="button"
               disabled={isLoading || !config}
               onClick={() => setIsSettingsModalOpen(true)}
-              className="ml-auto text-xs font-bold text-indigo-600 hover:underline"
+              className="ml-auto rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50"
             >
               Configure settings →
             </button>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
@@ -21,22 +21,21 @@ import {
   adminSettingsKeys,
   BACKEND_FILE_KINDS,
   isBackendFileKind,
+  MAX_BACKEND_FILE_POLICY_BYTES,
+  type BackendFileKind,
   type CodeLanguageView,
   type FilePolicyView,
+  type UpdateUploadPolicyRequest,
 } from '../api/adminSettingsApi';
+import { MAX_POLICY_REASON_LENGTH, isUploadSizeValid, uploadPolicyMimeTypes, uploadPolicyReasonError } from '../utils/uploadPolicy';
 import type { SupportedCodeLanguageConfig } from '../types/admin';
 import { useAdminMockStore } from '../store/adminMockStore';
 import { formatBytesToMb, formatUtcToVn } from '../utils/adminFormatters';
 import {
-  bytesToMbInput,
-  computeValidMaxBytes,
-  DEMO_PRESET_FILE_KINDS,
+  BYTES_PER_MB,
   formatOutputBytes,
   formatRuntimeVersionLabel,
-  isPolicyDraftDirty,
-  MAX_POLICY_REASON_LENGTH,
-  MIN_UPLOAD_MB,
-  validatePolicyDraft,
+  normalizeAllowedKindsKey,
 } from '../utils/systemConfigModel';
 import {
   AdminPageHeader,
@@ -46,6 +45,8 @@ import {
 } from '../components/AdminEditorialPrimitives';
 import '../styles/admin-runtime-switchboard.css';
 
+const MAX_UPLOAD_MB = MAX_BACKEND_FILE_POLICY_BYTES / BYTES_PER_MB;
+
 interface FeedbackNotice {
   tone: 'sage' | 'crimson';
   message: string;
@@ -54,6 +55,15 @@ interface FeedbackNotice {
 interface PendingLanguageToggle {
   language: SupportedCodeLanguageConfig;
   nextEnabled: boolean;
+}
+
+interface PendingLiveLanguageToggle {
+  language: CodeLanguageView;
+  nextEnabled: boolean;
+}
+
+function formatPolicySizeInput(bytes: number): string {
+  return String(bytes / BYTES_PER_MB);
 }
 
 function extractApiError(error: unknown, fallback: string): string {
@@ -70,10 +80,11 @@ function extractApiError(error: unknown, fallback: string): string {
 interface RuntimeModuleProps {
   language: CodeLanguageView | SupportedCodeLanguageConfig;
   warningId: string;
+  isUpdating: boolean;
   onToggle?: () => void;
 }
 
-function RuntimeModule({ language, warningId, onToggle }: RuntimeModuleProps) {
+function RuntimeModule({ language, warningId, isUpdating, onToggle }: RuntimeModuleProps) {
   const unavailable = !language.enabled && !language.judgeSupported;
   const isLive = 'readOnly' in language;
 
@@ -92,7 +103,7 @@ function RuntimeModule({ language, warningId, onToggle }: RuntimeModuleProps) {
             aria-label={`${language.enabled ? 'Disable' : 'Enable'} ${language.name}`}
             aria-pressed={language.enabled}
             aria-describedby={!language.judgeSupported ? warningId : undefined}
-            disabled={unavailable}
+            disabled={unavailable || isUpdating}
             onClick={onToggle}
           >
             <span aria-hidden="true" />
@@ -177,29 +188,58 @@ export function AdminSettingsPage() {
 
   const liveFilePolicyQuery = useQuery({
     queryKey: adminSettingsKeys.filePolicy(),
-    queryFn: adminSettingsApi.getFilePolicy,
+    queryFn: adminSettingsApi.getUploadPolicy,
     enabled: !isDemoMode,
     retry: false,
   });
 
   const [feedback, setFeedback] = useState<FeedbackNotice | null>(null);
   const [pendingToggle, setPendingToggle] = useState<PendingLanguageToggle | null>(null);
+  const [pendingLiveToggle, setPendingLiveToggle] = useState<PendingLiveLanguageToggle | null>(null);
   const [toggleModalError, setToggleModalError] = useState<string | null>(null);
 
+  const updateLiveLanguageMutation = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      adminSettingsApi.updateCodeLanguage(id, { enabled }),
+    onSuccess: async (updated: CodeLanguageView) => {
+      queryClient.setQueryData<CodeLanguageView[]>(
+        adminSettingsKeys.codeLanguages(),
+        (prev) => (prev ? prev.map((item) => (item.id === updated.id ? updated : item)) : [updated]),
+      );
+      await queryClient.invalidateQueries({ queryKey: adminSettingsKeys.codeLanguages() });
+      setPendingLiveToggle(null);
+      setToggleModalError(null);
+      setFeedback({
+        tone: 'sage',
+        message: `${updated.name} (${updated.version}) ${
+          updated.enabled ? 'enabled' : 'disabled'
+        } and persisted to the Judge configuration.`,
+      });
+    },
+    onError: (error) => {
+      setToggleModalError(
+        extractApiError(error, 'Unable to update code language capability on the backend.'),
+      );
+    },
+  });
+
   const [maxSizeMbInput, setMaxSizeMbInput] = useState<string>(() =>
-    bytesToMbInput(demoFileUploadPolicy.maxBytes),
+    formatPolicySizeInput(demoFileUploadPolicy.maxBytes),
   );
-  const [selectedKinds, setSelectedKinds] = useState<string[]>(() => [
-    ...demoFileUploadPolicy.allowedKinds,
+  const [selectedKinds, setSelectedKinds] = useState<BackendFileKind[]>(() => [
+    ...demoFileUploadPolicy.allowedKinds.filter(isBackendFileKind),
   ]);
   const [policyReason, setPolicyReason] = useState<string>('');
   const [sizeError, setSizeError] = useState<string | null>(null);
   const [kindsError, setKindsError] = useState<string | null>(null);
   const [reasonError, setReasonError] = useState<string | null>(null);
+  const [pendingPolicy, setPendingPolicy] = useState<UpdateUploadPolicyRequest | null>(null);
+  const [policySaveError, setPolicySaveError] = useState<string | null>(null);
 
   const updateLivePolicyMutation = useMutation({
-    mutationFn: adminSettingsApi.updateFilePolicy,
+    mutationFn: adminSettingsApi.updateUploadPolicy,
     onSuccess: async (updated: FilePolicyView) => {
+      setPendingPolicy(null);
       queryClient.setQueryData(adminSettingsKeys.filePolicy(), updated);
       await queryClient.invalidateQueries({ queryKey: adminSettingsKeys.filePolicy() });
       setPolicyReason('');
@@ -211,17 +251,20 @@ export function AdminSettingsPage() {
         message: `File upload policy updated to ${formatBytesToMb(updated.maxBytes)} (${updated.allowedKinds.length} allowed kinds) and recorded in the Security Audit Log.`,
       });
     },
-    onError: (error) => {
-      setFeedback({
-        tone: 'crimson',
-        message: extractApiError(
-          error,
-          'Unable to update file upload policy. Check size limits, allowed kinds, and reason.',
-        ),
-      });
-    },
+    onError: (error) => setPolicySaveError(extractApiError(error, 'Unable to update file upload policy.')),
   });
 
+  useEffect(() => {
+    setPendingPolicy(null);
+    setPolicySaveError(null);
+    setPolicyReason('');
+    setPendingToggle(null);
+    setPendingLiveToggle(null);
+    setToggleModalError(null);
+    setFeedback(null);
+  }, [isDemoMode]);
+
+  // Sync draft state when active source or policy values change (immune to unchanged refetches)
   const livePolicyMaxBytes = liveFilePolicyQuery.data?.maxBytes;
   const livePolicyAllowedKindsKey = liveFilePolicyQuery.data?.allowedKinds
     ? BACKEND_FILE_KINDS.filter((kind) => liveFilePolicyQuery.data.allowedKinds.includes(kind)).join(',')
@@ -230,8 +273,8 @@ export function AdminSettingsPage() {
 
   useEffect(() => {
     if (isDemoMode) {
-      setMaxSizeMbInput(bytesToMbInput(demoFileUploadPolicy.maxBytes));
-      setSelectedKinds([...demoFileUploadPolicy.allowedKinds]);
+      setMaxSizeMbInput(formatPolicySizeInput(demoFileUploadPolicy.maxBytes));
+      setSelectedKinds(demoFileUploadPolicy.allowedKinds.filter(isBackendFileKind));
       setSizeError(null);
       setKindsError(null);
       setReasonError(null);
@@ -239,7 +282,7 @@ export function AdminSettingsPage() {
     }
 
     if (typeof livePolicyMaxBytes === 'number') {
-      setMaxSizeMbInput(bytesToMbInput(livePolicyMaxBytes));
+      setMaxSizeMbInput(formatPolicySizeInput(livePolicyMaxBytes));
       setSelectedKinds(
         livePolicyAllowedKindsKey
           ? livePolicyAllowedKindsKey.split(',').filter(isBackendFileKind)
@@ -259,19 +302,8 @@ export function AdminSettingsPage() {
     livePolicyUpdatedAt,
   ]);
 
-  const availableFileKinds: readonly string[] = useMemo(() => {
-    if (!isDemoMode) return BACKEND_FILE_KINDS;
-    const merged = new Set<string>(DEMO_PRESET_FILE_KINDS);
-    for (const kind of demoFileUploadPolicy.allowedKinds) {
-      merged.add(kind.toUpperCase());
-    }
-    return Array.from(merged);
-  }, [demoFileUploadPolicy.allowedKinds, isDemoMode]);
-
-  const { maxUploadMb, computedBytes: computedMaxBytes } = computeValidMaxBytes(
-    maxSizeMbInput,
-    isDemoMode,
-  );
+  const draftMaxBytes = Math.round(Number(maxSizeMbInput) * BYTES_PER_MB);
+  const computedMaxBytes = isUploadSizeValid(draftMaxBytes) ? draftMaxBytes : null;
 
   const handleConfirmLanguageToggle = (reason: string) => {
     if (!pendingToggle) return;
@@ -295,7 +327,7 @@ export function AdminSettingsPage() {
     });
   };
 
-  const handleToggleFileKind = (kind: string) => {
+  const handleToggleFileKind = (kind: BackendFileKind) => {
     setSelectedKinds((prev) => {
       const exists = prev.includes(kind);
       const next = exists ? prev.filter((item) => item !== kind) : [...prev, kind];
@@ -306,13 +338,11 @@ export function AdminSettingsPage() {
 
   const handleResetPolicyForm = () => {
     if (isDemoMode) {
-      setMaxSizeMbInput(bytesToMbInput(demoFileUploadPolicy.maxBytes));
-      setSelectedKinds([...demoFileUploadPolicy.allowedKinds]);
+      setMaxSizeMbInput(formatPolicySizeInput(demoFileUploadPolicy.maxBytes));
+      setSelectedKinds(demoFileUploadPolicy.allowedKinds.filter(isBackendFileKind));
     } else if (liveFilePolicyQuery.data) {
-      setMaxSizeMbInput(bytesToMbInput(liveFilePolicyQuery.data.maxBytes));
-      setSelectedKinds(
-        liveFilePolicyQuery.data.allowedKinds.filter((kind) => isBackendFileKind(kind)),
-      );
+      setMaxSizeMbInput(formatPolicySizeInput(liveFilePolicyQuery.data.maxBytes));
+      setSelectedKinds([...liveFilePolicyQuery.data.allowedKinds]);
     }
     setPolicyReason('');
     setSizeError(null);
@@ -323,43 +353,32 @@ export function AdminSettingsPage() {
 
   const handleSavePolicy = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!isDemoMode && updateLivePolicyMutation.isPending) return;
+    if (updateLivePolicyMutation.isPending) return;
     setFeedback(null);
+    const reason = policyReason.trim();
+    const validation = uploadPolicyReasonError(reason);
+    setReasonError(validation);
+    setSizeError(computedMaxBytes === null ? 'Enter a valid file size from 1 byte to 20 MB.' : null);
+    setKindsError(selectedKinds.length ? null : 'Select at least one allowed file kind.');
+    if (computedMaxBytes === null || !selectedKinds.length || validation) return;
+    setPolicySaveError(null);
+    setPendingPolicy({ maxBytes: computedMaxBytes, allowedKinds: selectedKinds, reason });
+  };
 
-    const validation = validatePolicyDraft({
-      maxSizeMbInput,
-      selectedKinds,
-      reason: policyReason,
-      isDemoMode,
-    });
-    setSizeError(validation.sizeError);
-    setKindsError(validation.kindsError);
-    setReasonError(validation.reasonError);
-
-    if (!validation.isValid || validation.computedMaxBytes === null) return;
-
+  const confirmPolicy = () => {
+    if (!pendingPolicy) return;
+    setPolicySaveError(null);
     if (!isDemoMode) {
-      updateLivePolicyMutation.mutate({
-        policy: {
-          maxBytes: validation.computedMaxBytes,
-          allowedKinds: validation.validLiveKinds,
-        },
-        reason: validation.trimmedReason,
-      });
+      updateLivePolicyMutation.mutate(pendingPolicy);
       return;
     }
 
-    const result = updateFileUploadPolicy({
-      maxBytes: validation.computedMaxBytes,
-      allowedKinds: selectedKinds,
-      reason: validation.trimmedReason,
-    });
-
+    const result = updateFileUploadPolicy(pendingPolicy);
     if (!result.ok) {
-      setFeedback({ tone: 'crimson', message: result.error });
+      setPolicySaveError(result.error);
       return;
     }
-
+    setPendingPolicy(null);
     setPolicyReason('');
     setFeedback({
       tone: 'sage',
@@ -373,29 +392,11 @@ export function AdminSettingsPage() {
     : liveLanguages.filter((lang) => lang.enabled).length;
   const totalLanguageCount = isDemoMode ? demoCodeLanguages.length : liveLanguages.length;
 
-  const activePolicySnapshot = isDemoMode
-    ? {
-        maxBytes: demoFileUploadPolicy.maxBytes,
-        allowedKinds: demoFileUploadPolicy.allowedKinds,
-        updatedAt: demoFileUploadPolicy.updatedAt,
-        updatedBy: demoFileUploadPolicy.updatedBy,
-      }
-    : liveFilePolicyQuery.data
-      ? {
-          maxBytes: liveFilePolicyQuery.data.maxBytes,
-          allowedKinds: liveFilePolicyQuery.data.allowedKinds,
-          updatedAt: liveFilePolicyQuery.data.updatedAt ?? null,
-          updatedBy: 'Server Policy Store',
-        }
-      : null;
+  const activePolicySnapshot = isDemoMode ? demoFileUploadPolicy : liveFilePolicyQuery.data;
 
-  const hasUnsavedPolicyChanges = isPolicyDraftDirty({
-    savedMaxBytes: activePolicySnapshot?.maxBytes ?? null,
-    savedAllowedKinds: activePolicySnapshot?.allowedKinds ?? null,
-    draftMaxSizeMbInput: maxSizeMbInput,
-    draftAllowedKinds: selectedKinds,
-    isDemoMode,
-  });
+  const hasUnsavedPolicyChanges = activePolicySnapshot !== undefined &&
+    (computedMaxBytes !== activePolicySnapshot.maxBytes ||
+      normalizeAllowedKindsKey(selectedKinds) !== normalizeAllowedKindsKey(activePolicySnapshot.allowedKinds));
 
   const isLivePolicyFormDisabled =
     !isDemoMode &&
@@ -499,18 +500,19 @@ export function AdminSettingsPage() {
                     key={language.id}
                     language={language}
                     warningId={`${isDemoMode ? 'judge-rule' : 'live-judge-rule'}-${language.id}`}
+                    isUpdating={updateLiveLanguageMutation.isPending}
                     onToggle={
-                      isDemoMode
-                        ? () => {
-                            if (!language.enabled && !language.judgeSupported) return;
+                      'readOnly' in language && (language.readOnly || !language.judgeSupported)
+                        ? undefined
+                        : () => {
                             setToggleModalError(null);
                             setFeedback(null);
-                            setPendingToggle({
-                              language: language as SupportedCodeLanguageConfig,
-                              nextEnabled: !language.enabled,
-                            });
+                            if ('readOnly' in language) {
+                              setPendingLiveToggle({ language, nextEnabled: !language.enabled });
+                            } else {
+                              setPendingToggle({ language, nextEnabled: !language.enabled });
+                            }
                           }
-                        : undefined
                     }
                   />
                 ))}
@@ -542,7 +544,7 @@ export function AdminSettingsPage() {
                 </h2>
                 <p className="admin-page-subtitle">
                   Applies to lesson materials, assignment submissions, and editorial assets.
-                  {!isDemoMode ? ' Backend ceiling: 20 MB (20,971,520 bytes).' : ''}
+                  Maximum 20 MB (20,971,520 bytes).
                 </p>
               </div>
               <div className="admin-system-policy-header-right">
@@ -576,6 +578,7 @@ export function AdminSettingsPage() {
                 <button
                   type="button"
                   className="admin-btn admin-btn-secondary"
+                  aria-label="Retry loading upload policy"
                   onClick={() => void liveFilePolicyQuery.refetch()}
                 >
                   Retry
@@ -591,9 +594,9 @@ export function AdminSettingsPage() {
                     <input
                       id="upload-max-size-mb"
                       type="number"
-                      min={MIN_UPLOAD_MB}
-                      max={maxUploadMb}
-                      step={isDemoMode ? 1 : 'any'}
+                      min={1 / BYTES_PER_MB}
+                      max={MAX_UPLOAD_MB}
+                      step="any"
                       disabled={isLivePolicyFormDisabled}
                       className="admin-input admin-system-size-input"
                       value={maxSizeMbInput}
@@ -611,7 +614,7 @@ export function AdminSettingsPage() {
                     <span id="upload-max-size-bytes" className="admin-system-policy-bytes">
                       {computedMaxBytes !== null
                         ? `API value: ${computedMaxBytes.toLocaleString('en-US')} bytes`
-                        : `Allowed range: ${MIN_UPLOAD_MB}–${maxUploadMb} MB`}
+                        : 'Allowed range: 1 byte to 20 MB'}
                     </span>
                   </div>
                   {sizeError && (
@@ -630,13 +633,14 @@ export function AdminSettingsPage() {
                     aria-label="Allowed file kinds"
                     className="admin-system-policy-kinds"
                   >
-                    {availableFileKinds.map((kind) => {
+                    {BACKEND_FILE_KINDS.map((kind) => {
                       const selected = selectedKinds.includes(kind);
                       return (
                         <button
                           key={kind}
                           type="button"
                           disabled={isLivePolicyFormDisabled}
+                          aria-label={kind}
                           aria-pressed={selected}
                           onClick={() => handleToggleFileKind(kind)}
                           className="admin-system-file-kind"
@@ -654,9 +658,13 @@ export function AdminSettingsPage() {
                   )}
                 </fieldset>
 
+                <div className="admin-detail-item" aria-live="polite">
+                  <strong>Allowed MIME types</strong>
+                  <p className="break-all text-sm text-slate-700">{uploadPolicyMimeTypes(selectedKinds).join(', ') || 'Select a file kind to preview its MIME types.'}</p>
+                </div>
                 <div className="admin-system-policy-field">
                   <label htmlFor="upload-policy-reason" className="admin-field-label">
-                    Change Reason (Required for Audit Log){' '}
+                    Audit Reason (at least 6 characters){' '}
                     <span className="admin-system-required-mark" aria-hidden="true">
                       *
                     </span>
@@ -665,13 +673,13 @@ export function AdminSettingsPage() {
                     id="upload-policy-reason"
                     className="admin-input admin-reason-input"
                     rows={4}
-                    maxLength={isDemoMode ? undefined : MAX_POLICY_REASON_LENGTH}
+                    maxLength={MAX_POLICY_REASON_LENGTH}
                     disabled={isLivePolicyFormDisabled}
                     placeholder="Describe why this upload limit or file type allowlist is being updated..."
                     value={policyReason}
                     onChange={(event) => {
                       setPolicyReason(event.target.value);
-                      if (reasonError && event.target.value.trim()) setReasonError(null);
+                      if (reasonError && !uploadPolicyReasonError(event.target.value)) setReasonError(null);
                     }}
                     aria-required="true"
                     aria-invalid={Boolean(reasonError) || undefined}
@@ -774,11 +782,14 @@ export function AdminSettingsPage() {
                 </div>
 
                 <div className="admin-detail-item admin-system-snapshot-last-item">
-                  <dt>{isDemoMode ? 'Updated By' : 'Policy Source'}</dt>
+                  <dt>Updated By</dt>
                   <dd className="admin-system-snapshot-source">
-                    {activePolicySnapshot.updatedBy}
+                    {activePolicySnapshot.updatedBy ?? 'System default'}
                   </dd>
                 </div>
+                {activePolicySnapshot.reason && <div className="admin-detail-item">
+                  <dt>Reason</dt><dd className="break-words">{activePolicySnapshot.reason}</dd>
+                </div>}
               </dl>
             ) : (
               <p className="admin-system-snapshot-fallback">
@@ -799,7 +810,26 @@ export function AdminSettingsPage() {
           </aside>
         </section>
 
-        {isDemoMode && (
+        <ReasonConfirmModal
+          open={Boolean(pendingPolicy)}
+          requireReason={false}
+          title="Confirm upload policy changes"
+          description="Review the new upload limit, allowed kinds, and audit reason before saving."
+          confirmLabel="Confirm Save"
+          isSubmitting={updateLivePolicyMutation.isPending}
+          errorMessage={policySaveError}
+          onClose={() => { if (!updateLivePolicyMutation.isPending) setPendingPolicy(null); }}
+          onConfirm={confirmPolicy}
+        >
+          {pendingPolicy && <dl className="space-y-2 text-sm text-slate-800">
+            <div><dt className="font-semibold">Maximum upload size</dt><dd>{formatBytesToMb(pendingPolicy.maxBytes)} ({pendingPolicy.maxBytes.toLocaleString('en-US')} bytes)</dd></div>
+            <div><dt className="font-semibold">Allowed file kinds</dt><dd>{pendingPolicy.allowedKinds.join(', ')}</dd></div>
+            <div><dt className="font-semibold">Audit Reason</dt><dd className="break-words">{pendingPolicy.reason}</dd></div>
+          </dl>}
+        </ReasonConfirmModal>
+
+        {/* Reason Confirmation Modal for Supported Code Language Toggle (Demo Mode) */}
+        {isDemoMode ? (
           <ReasonConfirmModal
             open={Boolean(pendingToggle)}
             onClose={() => {
@@ -827,10 +857,45 @@ export function AdminSettingsPage() {
             }
             errorMessage={toggleModalError}
           >
-            <p className="admin-system-modal-audit-note">
-              All changes are recorded in Security Audit Log.
-            </p>
+            <p className="admin-system-modal-audit-note">All changes are recorded in Security Audit Log.</p>
           </ReasonConfirmModal>
+        ) : (
+          <ReasonConfirmModal
+            open={Boolean(pendingLiveToggle)}
+            requireReason={false}
+            isSubmitting={updateLiveLanguageMutation.isPending}
+            onClose={() => {
+              if (updateLiveLanguageMutation.isPending) return;
+              setPendingLiveToggle(null);
+              setToggleModalError(null);
+            }}
+            onConfirm={() => {
+              if (!pendingLiveToggle) return;
+              updateLiveLanguageMutation.mutate({
+                id: pendingLiveToggle.language.id,
+                enabled: pendingLiveToggle.nextEnabled,
+              });
+            }}
+            title={
+              pendingLiveToggle
+                ? `${pendingLiveToggle.nextEnabled ? 'Enable' : 'Disable'} ${pendingLiveToggle.language.name} (${pendingLiveToggle.language.version})`
+                : 'Confirm Language Update'
+            }
+            description={
+              pendingLiveToggle
+                ? pendingLiveToggle.nextEnabled
+                  ? `Allow students and teachers to submit ${pendingLiveToggle.language.name} code to the Judge Service.`
+                  : `Prevent new ${pendingLiveToggle.language.name} submissions across classrooms and practice. Existing historical submissions remain readable.`
+                : undefined
+            }
+            tone={pendingLiveToggle?.nextEnabled ? 'sage' : 'crimson'}
+            confirmLabel={
+              pendingLiveToggle
+                ? `${pendingLiveToggle.nextEnabled ? 'Enable' : 'Disable'} ${pendingLiveToggle.language.name}`
+                : 'Confirm'
+            }
+            errorMessage={toggleModalError}
+          />
         )}
       </div>
     </WorkspaceLayout>

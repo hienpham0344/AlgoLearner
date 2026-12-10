@@ -375,6 +375,143 @@ test('AutosaveManager: debounces and guarantees sequential processing without ra
   manager.destroy();
 });
 
+test('AutosaveManager: flush rejects failed answers until a successful retry', async (t) => {
+  let failSave = true;
+  const saved = [];
+  const manager = new QuizAutosaveManager(async (qId, optionIds) => {
+    if (failSave) throw new Error('Network unavailable');
+    saved.push({ qId, optionIds: [...optionIds] });
+  }, 10000);
+  t.after(() => manager.destroy());
+
+  manager.enqueue('q1', ['o2']);
+  await assert.rejects(manager.flush(), /saved|saving/i);
+  assert.equal(manager.getGlobalStatus(), 'error');
+  assert.deepEqual(manager.getEntry('q1').optionIds, ['o2']);
+  // A second submit must not bypass an error with no remaining debounce timer.
+  await assert.rejects(manager.flush(), /saved|saving/i);
+
+  failSave = false;
+  manager.retryAll();
+  await manager.flush();
+  assert.deepEqual(saved, [{ qId: 'q1', optionIds: ['o2'] }]);
+  assert.equal(manager.getGlobalStatus(), 'saved');
+});
+
+test('AutosaveManager: flush waits for every question and the latest in-flight selection, including clearing it', async (t) => {
+  const saves = [];
+  const manager = new QuizAutosaveManager((qId, optionIds) => new Promise((resolve) => {
+    saves.push({ qId, optionIds: [...optionIds], resolve });
+  }), 10000);
+  t.after(() => manager.destroy());
+
+  manager.enqueue('q1', ['o1']);
+  manager.enqueue('q2', ['o2']);
+  let flushed = false;
+  const flushing = manager.flush().then(() => { flushed = true; });
+  assert.equal(saves.length, 2);
+  manager.enqueue('q1', []);
+  saves[0].resolve();
+  await Promise.resolve();
+  assert.equal(saves.length, 3);
+  assert.deepEqual(saves[2].optionIds, []);
+  assert.equal(flushed, false);
+  saves[2].resolve();
+  await Promise.resolve();
+  assert.equal(flushed, false, 'the other question must also finish saving');
+  saves[1].resolve();
+  await flushing;
+  assert.equal(manager.getGlobalStatus(), 'saved');
+  assert.deepEqual(manager.getEntry('q1').optionIds, []);
+});
+
+test('AutosaveManager: a failed newer selection blocks flush even if the older one was saved', async (t) => {
+  let finishFirst;
+  const manager = new QuizAutosaveManager((qId, optionIds) => {
+    if (optionIds[0] === 'o1') return new Promise((resolve) => { finishFirst = resolve; });
+    return Promise.reject(new Error('Connection lost'));
+  }, 10000);
+  t.after(() => manager.destroy());
+  manager.enqueue('q1', ['o1']);
+  const flushing = manager.flush();
+  manager.enqueue('q1', ['o2']);
+  finishFirst();
+
+  await assert.rejects(flushing, /saved|saving/i);
+  assert.equal(manager.getGlobalStatus(), 'error');
+  assert.deepEqual(manager.getEntry('q1').optionIds, ['o2']);
+});
+
+test('AutosaveManager: a failed older request does not lose the newer pending answer', async (t) => {
+  let failFirst;
+  const saved = [];
+  const manager = new QuizAutosaveManager((qId, optionIds) => {
+    if (optionIds[0] === 'o1') return new Promise((resolve, reject) => { failFirst = reject; });
+    saved.push([...optionIds]);
+    return Promise.resolve();
+  }, 10000);
+  t.after(() => manager.destroy());
+  manager.enqueue('q1', ['o1']);
+  const flushing = manager.flush();
+  manager.enqueue('q1', ['o2']);
+  failFirst(new Error('Old request failed'));
+
+  await flushing;
+  assert.deepEqual(saved, [['o2']]);
+  assert.equal(manager.getGlobalStatus(), 'saved');
+  assert.deepEqual(manager.getEntry('q1').optionIds, ['o2']);
+});
+
+test('QuizApi: rejected or missing acceptance never confirms a save or advances the answer version', async (t) => {
+  const previousAdapter = apiClient.defaults.adapter;
+  t.after(() => { apiClient.defaults.adapter = previousAdapter; });
+  for (const accepted of [false, undefined]) {
+    const versions = [];
+    apiClient.defaults.adapter = async (config) => {
+      const input = JSON.parse(config.data);
+      versions.push(input.expectedVersion);
+      return {
+        status: 200, statusText: 'OK', headers: {}, config,
+        data: { success: true, data: {
+          accepted: versions.length === 1 ? accepted : true,
+          attemptStatus: versions.length === 1 ? 'LOCKED' : 'IN_PROGRESS',
+          questionId: 'q1', version: versions.length === 1 ? 99 : 1,
+        } },
+      };
+    };
+    const attemptId = `rejected-receipt-${accepted}`;
+    await assert.rejects(quizApi.autosaveAnswer('c1', 'quiz-1', attemptId, 'q1', ['o1']), /not saved/i);
+    await quizApi.autosaveAnswer('c1', 'quiz-1', attemptId, 'q1', ['o1']);
+    assert.deepEqual(versions, [0, 0]);
+  }
+});
+
+test('QuizApi: rejection on the version-conflict retry still fails autosave', async (t) => {
+  const previousAdapter = apiClient.defaults.adapter;
+  t.after(() => { apiClient.defaults.adapter = previousAdapter; });
+  const versions = [];
+  apiClient.defaults.adapter = async (config) => {
+    if (config.method === 'get') {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: { success: true, data: {
+        id: 'conflict-rejected', quizId: 'quiz-1', status: 'IN_PROGRESS',
+        startedAt: '2026-12-04T01:00:00Z', cutoffAt: null, submittedAt: null,
+        score: null, gradePublished: false, questions: [], serverTime: '2026-12-04T01:01:00Z', late: false,
+        answers: [{ questionId: 'q1', selectedOptionIds: [], version: 3 }],
+      } } };
+    }
+    const input = JSON.parse(config.data);
+    versions.push(input.expectedVersion);
+    if (versions.length === 1) {
+      throw { isAxiosError: true, response: { status: 409, data: { errorCode: 'ANSWER_VERSION_CONFLICT' } } };
+    }
+    return { status: 200, statusText: 'OK', headers: {}, config, data: { success: true, data: {
+      accepted: false, attemptStatus: 'LOCKED', questionId: 'q1', version: 3,
+    } } };
+  };
+  await assert.rejects(quizApi.autosaveAnswer('c1', 'quiz-1', 'conflict-rejected', 'q1', ['o1']), /not saved/i);
+  assert.deepEqual(versions, [0, 3]);
+});
+
 test('QuizKeys: factory returns structured and segregable query keys', () => {
   assert.deepEqual(quizKeys.all, ['quizzes']);
   assert.deepEqual(quizKeys.list('c1', 0, 20), ['quizzes', 'list', 'c1', { page: 0, size: 20 }]);

@@ -335,6 +335,28 @@ class AccountAdministrationServiceTest {
                 .isEqualTo(ErrorCode.VALIDATION_FAILED.name());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "a", "test", "123", "aaaaaa", "111111", "------"})
+    void suspendAndUnsuspendRejectVagueOrRepetitiveAuditReasons(String invalidReason) {
+        var admin = activeAdmin();
+        var activeTarget = account(AccountRole.STUDENT);
+        when(accounts.findForUpdateById(activeTarget.getId())).thenReturn(Optional.of(activeTarget));
+
+        assertThatThrownBy(() -> service.suspend(admin.getId(), activeTarget.getId(),
+                new AccountAdminDtos.SuspendRequest(invalidReason, clock.instant().plusSeconds(3600))))
+                .isInstanceOfSatisfying(ApiException.class, ex ->
+                        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED.getCode()));
+
+        if (!invalidReason.isBlank()) {
+            var suspendedTarget = account(AccountRole.STUDENT);
+            suspendedTarget.setStatus(AccountStatus.SUSPENDED);
+            when(accounts.findForUpdateById(suspendedTarget.getId())).thenReturn(Optional.of(suspendedTarget));
+            assertThatThrownBy(() -> service.unsuspend(admin.getId(), suspendedTarget.getId(), invalidReason))
+                    .isInstanceOfSatisfying(ApiException.class, ex ->
+                            assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED.getCode()));
+        }
+    }
+
     private AccountEntity activeAdmin() {
         var admin = account(AccountRole.ADMIN);
         when(accounts.findById(admin.getId())).thenReturn(Optional.of(admin));

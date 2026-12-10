@@ -47,7 +47,7 @@ export const QuizResultSummary: React.FC<QuizResultSummaryProps> = ({
         ) : quizKind === 'GRADED' ? (
           scoreAvailable ? (
             <div className="mt-6 flex flex-col items-center">
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 mb-3">
+              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-100 text-slate-700 mb-3">
                 <Award size={40} />
               </div>
               <p className="text-4xl font-extrabold text-slate-900 tracking-tight">

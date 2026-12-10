@@ -1,6 +1,6 @@
 import { apiClient } from '@/services/apiClient';
 import type { ApiResponse, PaginatedData } from '@/types/api';
-import type { AuditCategory, AuditLogEntry, AuditOutcome } from '../types/admin';
+import type { AuditCategory, AuditLogEntry, AuditOutcome, SystemLogItem, SystemLogService, TechnicalLogLevel } from '../types/admin';
 
 const VALID_AUDIT_CATEGORIES = new Set<AuditCategory>([
   'AUTH',
@@ -23,6 +23,45 @@ export interface AdminAuditLogQueryParams {
   to?: string;
   page?: number;
   size?: number;
+}
+
+export interface SystemLogQueryParams {
+  level?: TechnicalLogLevel;
+  service?: SystemLogService;
+  q?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  size?: number;
+}
+
+interface RawSystemLogItem extends Partial<SystemLogItem> {
+  id: string;
+  createdAt?: string | null;
+  module?: string | null;
+  requestId?: string | null;
+}
+
+interface RawSystemLogPage {
+  items?: RawSystemLogItem[];
+  pagination?: RawPagination;
+}
+
+function normalizeSystemLogItem(raw: RawSystemLogItem): SystemLogItem {
+  return {
+    id: raw.id,
+    timestamp: raw.timestamp ?? raw.createdAt ?? '',
+    level: raw.level ?? 'INFO',
+    service: raw.service ?? raw.module ?? '',
+    event: raw.event ?? '',
+    message: raw.message ?? '',
+    correlationId: raw.correlationId ?? raw.requestId ?? '',
+    httpMethod: raw.httpMethod ?? null,
+    path: raw.path ?? null,
+    statusCode: raw.statusCode ?? null,
+    durationMs: raw.durationMs ?? null,
+    actorUsername: raw.actorUsername ?? null,
+  };
 }
 
 export interface LiveAuditLogEntry extends AuditLogEntry {
@@ -205,10 +244,23 @@ function normalizePagination(
 export const adminAuditKeys = {
   all: ['admin', 'audit-logs'] as const,
   list: (params: AdminAuditLogQueryParams) => [...adminAuditKeys.all, 'list', params] as const,
+  systemLogs: (params: SystemLogQueryParams) => [...adminAuditKeys.all, 'system-logs', params] as const,
   detail: (id: string) => [...adminAuditKeys.all, 'detail', id] as const,
 };
 
 export const adminAuditApi = {
+  listSystemLogs: async (params: SystemLogQueryParams = {}, signal?: AbortSignal): Promise<PaginatedData<SystemLogItem>> => {
+    const { level, service, q, from, to, page = 0, size = 20 } = params;
+    const response = await apiClient.get<ApiResponse<RawSystemLogPage | ApiResponse<RawSystemLogPage>>>('/admin/system-logs', {
+      params: { level, service, q: q?.trim() || undefined, from, to, page, size },
+      signal,
+    });
+    const data = response.data.data;
+    const payload = data && 'data' in data ? data.data : data;
+    const items = payload?.items?.map(normalizeSystemLogItem) ?? [];
+    return { items, pagination: normalizePagination(payload?.pagination, page, size, items.length) };
+  },
+
   list: async (
     params: AdminAuditLogQueryParams = {},
     signal?: AbortSignal,

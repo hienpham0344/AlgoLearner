@@ -8,26 +8,31 @@ export type TeacherReportCategory =
   | 'QUIZ_PERFORMANCE'
   | 'CODING_PRACTICE';
 
+export type SystemReportType = 'USERS' | 'CLASSROOMS' | 'CONTENT' | 'JUDGE';
+
 export type AdminReportCategory =
+  | SystemReportType
   | 'PLATFORM_ACTIVITY'
   | 'CLASSROOM_ENGAGEMENT';
 
 export interface ReportDateRange {
-  /** Date-only string in YYYY-MM-DD (interpreted in UTC+7) */
+  /** Date-only string in YYYY-MM-DD (interpreted in UTC+7, inclusive) */
   fromDate: string;
-  /** Date-only string in YYYY-MM-DD (interpreted in UTC+7) */
+  /** Date-only string in YYYY-MM-DD (interpreted in UTC+7, inclusive in UI) */
   toDate: string;
 }
 
 export interface TeacherReportFilters extends ReportDateRange {
   classroomId: string;
   category: TeacherReportCategory;
+  search?: string;
   page: number;
   size: number;
 }
 
 export interface AdminReportFilters extends ReportDateRange {
   category: AdminReportCategory;
+  search?: string;
   page: number;
   size: number;
 }

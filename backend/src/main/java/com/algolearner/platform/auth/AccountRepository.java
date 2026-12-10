@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 public interface AccountRepository extends JpaRepository<AccountEntity, UUID> {
+    long countByRole(AccountRole role);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from AccountEntity a where a.id = :id")
     Optional<AccountEntity> findForUpdateById(@Param("id") UUID id);

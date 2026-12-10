@@ -31,4 +31,9 @@ public class SubmissionEvaluationEntity extends BaseAuditableEntity {
     @Column(name = "error_message") private String errorMessage;
     @Column(name = "started_at") private Instant startedAt;
     @Column(name = "completed_at") private Instant completedAt;
+    @Enumerated(EnumType.STRING) @Column(name="problem_format",length=30) private JudgeProblemFormat problemFormat;
+    @Column(name="time_limit_ms") private Integer timeLimitMs;
+    @Column(name="memory_limit_mb") private Integer memoryLimitMb;
+    @Convert(converter = JudgeFunctionSpecConverter.class)
+    @Column(name = "function_spec", columnDefinition = "TEXT") private JudgeFunctionSpec functionSpec;
 }

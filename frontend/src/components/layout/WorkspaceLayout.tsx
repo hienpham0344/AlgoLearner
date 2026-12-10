@@ -21,7 +21,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { NotificationDropdown } from '@/features/notification/components/NotificationDropdown';
 import logoMark from '@/assets/logo-mark.svg';
-import { getWorkspaceNavItems, type WorkspaceNavIconKey, type WorkspaceRole } from './workspaceNav';
+import { getWorkspaceNavItems, isTeacherProblemProposalRoute, type WorkspaceNavIconKey, type WorkspaceRole } from './workspaceNav';
 import '@/features/dashboard/styles/dashboard.css';
 
 export type { WorkspaceRole };
@@ -42,10 +42,14 @@ const NAV_ICONS: Record<WorkspaceNavIconKey, React.ElementType> = {
   settings: Settings,
 };
 
-function getDefaultBreadcrumbLabel(role: WorkspaceRole, pathname: string): string {
+export function getDefaultBreadcrumbLabel(role: WorkspaceRole, pathname: string): string {
   if (pathname === '/dashboard') {
     return role === 'TEACHER' ? 'Teacher Dashboard' : role === 'ADMIN' ? 'Admin Dashboard' : 'Dashboard';
   }
+  if (pathname === '/admin/courses' || pathname.startsWith('/admin/courses/')) return 'Public Courses';
+  if (pathname === '/admin/reports/system' || pathname.startsWith('/admin/reports/system/')) return 'System Reports';
+  if (pathname === '/teacher/courses' || pathname.startsWith('/teacher/courses/')) return 'Course authoring';
+  if (isTeacherProblemProposalRoute(pathname)) return 'Problem proposals';
   if (pathname.includes('/lessons')) return 'Class lessons';
   if (pathname.includes('/practice')) return 'Coding practice';
   if (pathname.includes('/classrooms')) return 'Classrooms';
@@ -122,8 +126,9 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
   const profileMenu = (mobile: boolean) => (
     <details className={`dashboard-profile${mobile ? ' dashboard-profile--mobile' : ''}`}>
       <summary aria-label="Account menu">
-        <span className="dashboard-avatar">{firstName.slice(0, 1).toUpperCase()}</span>
+        <span className="dashboard-avatar" aria-hidden="true">{firstName.slice(0, 1).toUpperCase()}</span>
         <span className="dashboard-profile-name">{displayName}</span>
+        <span className="sr-only">Account menu</span>
       </summary>
       <div className="dashboard-profile-menu">
         {activeRole !== 'ADMIN' ? (
@@ -215,9 +220,7 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
           <div className="dashboard-topbar-actions">
             {topbarActions ?? (
               <>
-                {activeRole !== 'ADMIN' && (
-                  <NotificationDropdown unreadCount={unreadCount} />
-                )}
+                <NotificationDropdown unreadCount={unreadCount} />
 
                 {profileMenu(false)}
               </>

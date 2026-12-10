@@ -50,6 +50,21 @@ async function installAssessments(page: Page, failures: { classrooms?: boolean; 
       pagination: { page: pageNumber, size: 20, totalElements: 3, totalPages: 2, isFirst: pageNumber === 0, isLast: pageNumber === 1 },
     } } });
   });
+  await page.route(
+    url => /^\/api\/v1\/classrooms\/[^/]+\/quizzes\/[^/]+\/authoring$/.test(url.pathname),
+    route => {
+      expect(route.request().method()).toBe('GET');
+      const [, , , , classId, , quizId] = new URL(route.request().url()).pathname.split('/');
+      const item = quizzes[classId]?.find(value => value.id === quizId);
+      if (!item) return route.fulfill({ status: 404, json: { message: 'Quiz not found.' } });
+      return route.fulfill({ json: { success: true, data: {
+        ...item,
+        shuffleQuestions: false, shuffleAnswers: false, timeoutMode: 'AUTO_SUBMIT',
+        showCorrectAnswers: false, showExplanations: false, passingScore: null,
+        questions: [],
+      } } });
+    },
+  );
   await page.route(url => /^\/api\/v1\/classrooms\/[^/]+(?:\/(assignments|quizzes)(?:\/[^/]+\/(publish|close))?)?$/.test(url.pathname), async route => {
     const [, , , , classId, kind, resourceId, action] = new URL(route.request().url()).pathname.split('/');
     if (!kind) {
@@ -103,9 +118,9 @@ test('hub aggregates every classroom page and filters by class, status, and titl
   await chooseClass(page, algorithmsClass.name);
   await expect(page.getByRole('link', { name: 'Arrays and loops', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Sorting challenge', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Draft', exact: true }).click();
+  await page.getByRole('button', { name: /^Draft \d+$/ }).click();
   await expect(page.getByRole('link', { name: 'Sorting challenge', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Published', exact: true }).click();
+  await page.getByRole('button', { name: /^Published \d+$/ }).click();
   await page.getByPlaceholder('Search assignment title...').fill('missing title');
   await expect(page.getByRole('link', { name: 'Sorting challenge', exact: true })).toHaveCount(0);
   await page.getByPlaceholder('Search assignment title...').fill(' sorting ');
@@ -119,12 +134,12 @@ test('quiz tab loads all quizzes beyond the first 20 and preserves its URL on re
   await expect(page).toHaveURL(/type=quizzes/);
   await page.getByPlaceholder('Search quiz title...').fill('Python Quiz 25');
   await expect(page.getByRole('link', { name: 'Python Quiz 25', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Scheduled', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Scheduled(?: \d+)?$/ })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('navigation', { name: 'Assessment types' }).getByRole('link', { name: 'Quizzes', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByPlaceholder('Search quiz title...').fill('');
   await chooseClass(page, algorithmsClass.name);
-  await page.getByRole('button', { name: 'Published', exact: true }).click();
+  await page.getByRole('button', { name: /^Published \d+$/ }).click();
   await expect(page.getByRole('link', { name: 'Algorithms Check', exact: true })).toBeVisible();
 });
 
@@ -218,12 +233,12 @@ test('hub assignment actions update the status without leaving the global list',
   await page.goto(`${base}/teacher/assessments`);
   await page.getByRole('button', { name: 'Publish assignment Arrays and loops', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
-  await page.getByRole('button', { name: 'Published', exact: true }).click();
+  await page.getByRole('button', { name: /^Published \d+$/ }).click();
   await expect(page.getByRole('link', { name: 'Arrays and loops', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close assignment Arrays and loops', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Arrays and loops', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Closed', exact: true }).click();
+  await page.getByRole('button', { name: /^Closed \d+$/ }).click();
   await expect(page.getByRole('link', { name: 'Arrays and loops', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/teacher\/assessments/);
 });
@@ -264,16 +279,25 @@ for (const kind of ['assignments', 'quizzes'] as const) {
 test('hub quiz actions publish and close the selected quiz in its classroom', async ({ page }) => {
   await installAssessments(page);
   await page.goto(`${base}/teacher/assessments?type=quizzes`);
+  const dialog = page.getByRole('dialog');
+  const quizLink = page.getByRole('link', { name: 'Python Quiz 1', exact: true });
+  const row = page.getByRole('row').filter({ has: quizLink });
   await page.getByRole('button', { name: 'Publish quiz Python Quiz 1', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
-  await page.getByRole('button', { name: 'Published', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Python Quiz 1', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row.getByText('Published', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Published \d+$/ }).click();
+  await expect(quizLink).toBeVisible();
   await expect(page.getByRole('link', { name: 'Algorithms Check', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close quiz Python Quiz 1', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Python Quiz 1', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Closed', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Python Quiz 1', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(quizLink).toHaveCount(0);
+  const closedFilter = page.getByRole('button', { name: 'Closed 1', exact: true });
+  await expect(closedFilter).toBeVisible();
+  await closedFilter.click();
+  await expect(row.getByText('Closed', { exact: true })).toBeVisible();
+  await expect(quizLink).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close quiz Python Quiz 1', exact: true })).toHaveCount(0);
   await expect(page).toHaveURL(/\/teacher\/assessments\?type=quizzes/);
 });
@@ -348,14 +372,14 @@ test('editorial header, scoped counts, metadata and filters stay consistent with
   await expect(page.getByText('Create, schedule, and review assignments and quizzes across your classrooms.', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Assessments', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(tabs.getByRole('link', { name: 'Assignments', exact: true })).toHaveText('Assignments3');
-  await expect(filters.getByRole('button', { name: 'All', exact: true })).toHaveText('All3');
+  await expect(filters.getByRole('button', { name: 'All 3', exact: true })).toBeVisible();
   expect(fixture.requestedKinds).not.toContain('quizzes');
   await chooseClass(page, pythonClass.name);
   await expect(tabs.getByRole('link', { name: 'Assignments', exact: true })).toHaveText('Assignments1');
-  await expect(filters.getByRole('button', { name: 'Draft', exact: true })).toHaveText('Draft1');
-  await expect(filters.getByRole('button', { name: 'Published', exact: true })).toHaveText('Published0');
+  await expect(filters.getByRole('button', { name: 'Draft 1', exact: true })).toBeVisible();
+  await expect(filters.getByRole('button', { name: 'Published 0', exact: true })).toBeVisible();
   await page.getByPlaceholder('Search assignment title...').fill('absent');
-  await expect(filters.getByRole('button', { name: 'All', exact: true })).toHaveText('All1');
+  await expect(filters.getByRole('button', { name: 'All 1', exact: true })).toBeVisible();
   await page.getByPlaceholder('Search assignment title...').fill('');
   await expect(page.getByRole('row').filter({ hasText: 'Arrays and loops' })).toContainText('Graded assignment · 1 attempt');
   await tabs.getByRole('link', { name: 'Quizzes', exact: true }).click();
@@ -478,7 +502,7 @@ test('assessment hub uses Elastic Ink underline and progress bar on Assessment t
     .toBeLessThan(quizInk!.translateX);
 
   // Status filter buttons behave as normal buttons with zero sliding ink pill.
-  await filters.getByRole('button', { name: 'Draft', exact: true }).click();
-  await expect(filters.getByRole('button', { name: 'Draft', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await filters.getByRole('button', { name: /^Draft(?: \d+)?$/ }).click();
+  await expect(filters.getByRole('button', { name: /^Draft(?: \d+)?$/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.elastic-ink-pill')).toHaveCount(0);
 });

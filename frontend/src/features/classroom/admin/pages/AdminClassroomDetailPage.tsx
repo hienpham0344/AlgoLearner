@@ -62,6 +62,6 @@ function AdminClassroomContent({ id, section }: { id: string; section: Classroom
       <p>{canHardDelete ? 'This demo classroom has no retained student records and can be permanently deleted.'
         : 'This classroom has retained student records. Archive it to preserve enrollment history.'}</p>
     </section>
-    <RecentClassroomAuditTrail entries={auditEntries} href="/admin/audit-logs" demo />
+    <RecentClassroomAuditTrail entries={auditEntries} href="/admin/security-audit" demo />
   </div>;
 }

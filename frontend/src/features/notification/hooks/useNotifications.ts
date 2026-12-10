@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { skipToken, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { dashboardDemoData } from '@/features/dashboard/dashboardDemoData';
+import type { DashboardNotification } from '@/features/dashboard/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import type { PaginatedData } from '@/types/api';
@@ -42,7 +44,7 @@ const MARK_READ_MUTATION_KEY = [...notificationKeys.all, 'mark-read'] as const;
 const MARK_ALL_READ_MUTATION_KEY = [...notificationKeys.all, 'mark-all-read'] as const;
 
 function isNotificationRecipient(role?: string): boolean {
-  return role === 'STUDENT' || role === 'TEACHER';
+  return role === 'STUDENT' || role === 'TEACHER' || role === 'ADMIN';
 }
 
 function isNotificationPage(data: unknown): data is NotificationPage {
@@ -53,16 +55,55 @@ function isUnreadCountData(data: unknown): data is UnreadCountResponse {
   return Boolean(data && typeof data === 'object' && typeof (data as UnreadCountResponse).unreadCount === 'number');
 }
 
-export function useNotifications(pageNumber = 0, enabled = true) {
+export function useNotifications(pageNumber = 0, enabled = true, unreadOnly = false) {
   const { user, isLoading } = useAuth();
   const isDemo = useIsDemoMode();
   return useQuery({
-    queryKey: notificationKeys.list(user?.id ?? '', pageNumber),
-    queryFn: ({ signal }) => notificationApi.list(pageNumber, signal),
+    queryKey: notificationKeys.list(user?.id ?? '', pageNumber, unreadOnly),
+    queryFn: ({ signal }) => notificationApi.list(pageNumber, signal, unreadOnly),
     enabled: enabled && !isLoading && isNotificationRecipient(user?.role) && !isDemo,
     staleTime: 30_000,
     retry: false,
   });
+}
+
+export function useNotificationUnreadCount() {
+  const { user, isLoading } = useAuth();
+  const isDemo = useIsDemoMode();
+  return useQuery({
+    queryKey: notificationKeys.unreadCount(user?.id ?? ''),
+    queryFn: ({ signal }) => notificationApi.getUnreadCount(signal),
+    enabled: !isLoading && isNotificationRecipient(user?.role) && !isDemo,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useDemoNotifications() {
+  const { user } = useAuth();
+  const isDemo = useIsDemoMode();
+  const client = useQueryClient();
+  const role = user?.role;
+  const queryKey = ['demo-notifications', user?.id, role, isDemo] as const;
+  const feed = useQuery({
+    queryKey,
+    queryFn: skipToken,
+    initialData: (): DashboardNotification[] => {
+      if (!isDemo || !role) return [];
+      if (role !== 'ADMIN') return dashboardDemoData.notifications;
+      const createdAt = new Date().toISOString();
+      return [
+        { id: 'demo-admin-review', title: 'Problem proposal ready for review', createdAt, read: false, href: '/admin/submissions', detail: 'A teacher submitted a new problem proposal.' },
+        { id: 'demo-admin-audit', title: 'Security audit event recorded', createdAt, read: false, href: '/admin/security-audit', detail: 'Review the latest account activity.' },
+      ];
+    },
+  });
+  const markDemoRead = (ids: string[]) => {
+    if (!isDemo) return;
+    client.setQueryData<DashboardNotification[]>(queryKey, current =>
+      current?.map(item => ids.includes(item.id) ? { ...item, read: true } : item));
+  };
+  return { demoItems: isDemo ? feed.data ?? [] : [], markDemoRead };
 }
 
 /** Updates just this notification, so a failed request cannot undo another item's successful read. */
@@ -72,7 +113,7 @@ export function useMarkNotificationRead() {
   const isDemo = useIsDemoMode();
   const requireRecipient = () => {
     if (isLoading || !isNotificationRecipient(user?.role) || isDemo) {
-      throw new Error('Notifications can only be marked as read by a signed-in student or teacher.');
+      throw new Error('Notifications can only be marked as read by a signed-in account.');
     }
   };
 
@@ -183,7 +224,7 @@ export function useMarkAllNotificationsRead() {
   const isDemo = useIsDemoMode();
   const requireRecipient = () => {
     if (isLoading || !isNotificationRecipient(user?.role) || isDemo) {
-      throw new Error('Notifications can only be marked as read by a signed-in student or teacher.');
+      throw new Error('Notifications can only be marked as read by a signed-in account.');
     }
   };
 

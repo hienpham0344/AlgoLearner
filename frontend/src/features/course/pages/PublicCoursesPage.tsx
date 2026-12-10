@@ -77,16 +77,16 @@ export function PublicCoursesPage() {
     <WorkspaceLayout>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-2">
-          <div className="flex items-center gap-3" role="tablist" aria-label="Course views">
+          <div className="flex items-center gap-6 border-b border-slate-200" role="tablist" aria-label="Course views">
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'catalog'}
               onClick={() => setTab('catalog')}
-              className={`rounded-xl border-b-2 px-4 py-2 text-sm font-medium backdrop-blur-md transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`border-b-2 pb-3 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] ${
                 activeTab === 'catalog'
-                  ? 'border-slate-900 bg-white/70 text-slate-900 shadow-sm ring-1 ring-white/80 -translate-y-0.5'
-                  : 'border-transparent bg-white/30 text-slate-600 hover:bg-white/50 hover:text-slate-900 hover:-translate-y-0.5'
+                  ? 'border-slate-900 text-slate-900'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
               Course Catalog
@@ -96,10 +96,10 @@ export function PublicCoursesPage() {
               role="tab"
               aria-selected={activeTab === 'my-learning'}
               onClick={() => setTab('my-learning')}
-              className={`rounded-xl border-b-2 px-4 py-2 text-sm font-medium backdrop-blur-md transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`border-b-2 pb-3 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] ${
                 activeTab === 'my-learning'
-                  ? 'border-slate-900 bg-white/70 text-slate-900 shadow-sm ring-1 ring-white/80 -translate-y-0.5'
-                  : 'border-transparent bg-white/30 text-slate-600 hover:bg-white/50 hover:text-slate-900 hover:-translate-y-0.5'
+                  ? 'border-slate-900 text-slate-900'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
               My Learning
@@ -179,7 +179,7 @@ export function PublicCoursesPage() {
                 <h3 className="text-base font-medium text-slate-900 dark:text-slate-100">
                   {hasFilters ? 'No courses match your filters' : 'No published courses available yet'}
                 </h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
                   {hasFilters
                     ? 'Try adjusting your search term, level, or topic filter.'
                     : 'Check back later for new public courses.'}
@@ -192,7 +192,7 @@ export function PublicCoursesPage() {
               </Card>
             ) : (
               <>
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
                   <span>
                     Showing {catalogQuery.data.items.length} of {catalogQuery.data.pagination.totalElements} courses
                   </span>
@@ -255,7 +255,7 @@ export function PublicCoursesPage() {
                 <h3 className="text-base font-medium text-slate-900 dark:text-slate-100">
                   You have not enrolled in any public courses yet
                 </h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
                   Browse the catalog to preview lessons and start learning.
                 </p>
                 <Button variant="primary" size="sm" onClick={() => setTab('catalog')}>
@@ -273,7 +273,7 @@ export function PublicCoursesPage() {
                         progressPercent={entry.progress.progressPercent}
                         hasUpdate={entry.progress.hasUpdate}
                       />
-                      <div className="px-1 text-xs text-slate-500 dark:text-slate-400 space-y-0.5">
+                      <div className="px-1 text-xs text-slate-600 dark:text-slate-400 space-y-0.5">
                         <div>Enrolled: {formatUtcToVn(entry.progress.enrolledAt)}</div>
                         {entry.progress.completedAt && (
                           <div>Completed: {formatUtcToVn(entry.progress.completedAt)}</div>

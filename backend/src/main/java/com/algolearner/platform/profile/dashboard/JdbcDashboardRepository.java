@@ -104,7 +104,12 @@ public class JdbcDashboardRepository implements DashboardRepository {
                 (SELECT 1 FROM tbl_assignment_evaluation e WHERE e.id=t.current_evaluation_id AND e.complete)
             """;
     private static final String AUDIT_EVENTS = """
-            SELECT 'audit-'||id AS id,action,outcome,created_at,target_type AS module FROM tbl_audit_log
+            SELECT 'audit-'||a.id AS id,a.action,a.outcome,a.created_at,a.target_type AS module
+            FROM tbl_audit_log a
+            WHERE NOT EXISTS (
+                SELECT 1 FROM tbl_account_audit_log legacy
+                WHERE a.correlation_id = 'account-audit:' || legacy.id::text
+            )
             UNION ALL SELECT 'account-'||id AS id,action,'SUCCESS' AS outcome,created_at,'ACCOUNT' AS module
             FROM tbl_account_audit_log
             """;

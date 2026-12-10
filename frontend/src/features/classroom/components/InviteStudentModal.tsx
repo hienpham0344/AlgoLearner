@@ -13,6 +13,18 @@ interface InviteStudentModalProps {
   onInvite: (email: string, expiresAt: string) => void | boolean | Promise<void | boolean>;
 }
 
+function defaultVietnamExpiryDate(daysAhead = 14): string {
+  const future = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(future);
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 export const InviteStudentModal: React.FC<InviteStudentModalProps> = ({
   isOpen,
   students,
@@ -22,11 +34,7 @@ export const InviteStudentModal: React.FC<InviteStudentModalProps> = ({
   onInvite,
 }) => {
   const [email, setEmail] = useState(students.length > 0 ? students[0].email : '');
-  const [expiresAt, setExpiresAt] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 14);
-    return d.toISOString().slice(0, 10);
-  });
+  const [expiresAt, setExpiresAt] = useState(() => defaultVietnamExpiryDate(14));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busy = pending || saving;

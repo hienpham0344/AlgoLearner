@@ -5,6 +5,7 @@ import com.algolearner.platform.common.exception.*;
 import java.time.*;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
@@ -21,10 +22,18 @@ public class AuthSessionService {
     private final JwtEncoder tokens;
     private final Clock clock;
     private final String issuer;
+    private final AdminMfaPolicy mfa;
 
     public AuthSessionService(AuthSessionRepository sessions, AccountRepository accounts, JwtEncoder tokens,
             Clock clock, @Value("${app.security.internal-issuer}") String issuer) {
+        this(sessions, accounts, tokens, clock, issuer, null);
+    }
+
+    @Autowired
+    public AuthSessionService(AuthSessionRepository sessions, AccountRepository accounts, JwtEncoder tokens,
+            Clock clock, @Value("${app.security.internal-issuer}") String issuer, AdminMfaPolicy mfa) {
         this.sessions = sessions; this.accounts = accounts; this.tokens = tokens; this.clock = clock; this.issuer = issuer;
+        this.mfa = mfa;
     }
 
     @Transactional
@@ -34,12 +43,25 @@ public class AuthSessionService {
 
     @Transactional
     public AuthResult issue(AccountEntity account, boolean rememberMe, String userAgent) {
+        if (mfa != null && mfa.requires(account.getRole())) throw AdminMfaException.invalid();
+        return issueSession(account, rememberMe, userAgent, false);
+    }
+
+    @Transactional
+    public AuthResult issueMfa(AccountEntity account, boolean rememberMe, String userAgent) {
+        if (account.getRole() != AccountRole.ADMIN || account.getStatus() != AccountStatus.ACTIVE)
+            throw AdminMfaException.invalid();
+        return issueSession(account, rememberMe, userAgent, true);
+    }
+
+    private AuthResult issueSession(AccountEntity account, boolean rememberMe, String userAgent, boolean verified) {
         var session = new AuthSessionEntity();
         session.setId(UUID.randomUUID());
         session.setAccount(account);
         session.setRememberMe(rememberMe);
         session.setUserAgent(userAgent == null ? null : userAgent.substring(0, Math.min(255, userAgent.length())));
         Instant now = clock.instant();
+        if (verified) session.setMfaVerifiedAt(now);
         session.setExpiresAt(now.plus(Duration.ofDays(rememberMe ? 30 : 7)));
         return rotate(session, now);
     }
@@ -49,6 +71,8 @@ public class AuthSessionService {
         var session = lockedSession(refreshToken);
         if (session == null || session.getRevokedAt() != null || !session.getExpiresAt().isAfter(clock.instant())
                 || session.getAccount().getStatus() != AccountStatus.ACTIVE)
+            throw new ApiException(ErrorCode.UNAUTHORIZED_ACCESS);
+        if (mfa != null && mfa.requires(session.getAccount().getRole()) && session.getMfaVerifiedAt() == null)
             throw new ApiException(ErrorCode.UNAUTHORIZED_ACCESS);
         return rotate(session, clock.instant());
     }
@@ -119,6 +143,7 @@ public class AuthSessionService {
         String token = tokens.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
                 JwtClaimsSet.builder().issuer(issuer).audience(List.of("algolearner"))
                         .subject(account.getId().toString()).claim("sid", session.getId().toString())
+                        .claim("amr", session.getMfaVerifiedAt() == null ? List.of("pwd") : List.of("pwd", "mfa"))
                         .issuedAt(now).expiresAt(now.plus(ACCESS_LIFETIME)).build())).getTokenValue();
         return new AuthResult(token, new AuthUser(account.getId(), account.getUsername(), account.getEmail(),
                 account.getRole(), account.getStatus().name()), ACCESS_LIFETIME.toSeconds(), raw,

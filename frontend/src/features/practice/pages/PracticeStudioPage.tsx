@@ -44,7 +44,7 @@ export const PracticeStudioPage: React.FC = () => {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const scopeParam = searchParams.get('scope') === 'public' ? 'public' : 'classroom';
+  const scopeParam = searchParams.get('scope') === 'public' || user?.role === 'TEACHER' ? 'public' : 'classroom';
   const activeScope = routeClassroomId ? 'classroom' : scopeParam;
 
   const page = Math.max(0, Number(searchParams.get('page') || '0') || 0);

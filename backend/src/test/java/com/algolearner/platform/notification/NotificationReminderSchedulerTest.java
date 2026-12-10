@@ -95,13 +95,13 @@ class NotificationReminderSchedulerTest {
                 now.plus(Duration.ofHours(12)), studentId);
 
         when(jdbc.query(anyString(), anyMap(), any(RowMapper.class))).thenReturn(List.of(candidate));
-        when(notifications.insertReminderIfAbsent(
+        when(notifications.insertQuizReminderIfAbsent(
                 eq(studentId),
-                eq("QUIZ_DEADLINE"),
                 eq("Quiz due soon: Midterm Quiz"),
                 anyString(),
                 eq("/classrooms/" + classroomId + "/quizzes/" + quizId),
-                isNull(),
+                eq(classroomId),
+                eq(quizId),
                 eq("QUIZ_DEADLINE:" + quizId + ":24h")))
                 .thenReturn(true);
 

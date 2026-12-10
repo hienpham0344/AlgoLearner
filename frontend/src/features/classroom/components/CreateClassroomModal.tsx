@@ -68,8 +68,15 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
     if (busy) return;
     setError(null);
 
-    if (!name.trim()) {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
       setError('Classroom name is required.');
+      nameInputRef.current?.focus();
+      return;
+    }
+    if (trimmedName.length < 3) {
+      setError('Classroom name must be at least 3 characters.');
+      nameInputRef.current?.focus();
       return;
     }
 
@@ -125,7 +132,7 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
         </div>
 
         {(error || errorMessage) && (
-          <div role="alert" className="p-3 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
+          <div id="create-class-error" role="alert" className="p-3 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
             <ShieldAlert size={15} className="shrink-0" aria-hidden="true" />
             <span>{error || errorMessage}</span>
           </div>
@@ -177,10 +184,16 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
               aria-label="Classroom name"
               type="text"
               required
+              minLength={3}
               maxLength={150}
+              aria-invalid={Boolean(error || errorMessage) || undefined}
+              aria-describedby={error || errorMessage ? 'create-class-error' : undefined}
               placeholder="e.g. Advanced Graph Theory & Network Flow"
               value={name}
-              onChange={e => setName(e.target.value)}
+              onChange={e => {
+                setName(e.target.value);
+                if (error) setError(null);
+              }}
               className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
             />
           </div>
@@ -265,7 +278,7 @@ export const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={busy} className="bg-slate-900 text-white">
+            <Button type="submit" size="sm" disabled={busy}>
               {busy ? 'Creating…' : 'Create Classroom'}
             </Button>
           </div>

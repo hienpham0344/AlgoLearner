@@ -48,6 +48,12 @@ public class CourseAccessPolicy {
         return role;
     }
 
+    public String catalogViewer(UUID actor) {
+        String role = accounts.activeRole(actor);
+        if (!Set.of("STUDENT", "TEACHER", "ADMIN").contains(role)) throw CourseException.forbidden("Course access denied");
+        return role;
+    }
+
     public void teacher(UUID actor) { require(actor, "TEACHER"); }
 
     public void admin(UUID actor) { require(actor, "ADMIN"); }

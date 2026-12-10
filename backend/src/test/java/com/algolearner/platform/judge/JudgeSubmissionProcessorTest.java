@@ -1,9 +1,12 @@
 package com.algolearner.platform.judge;
 
+import com.algolearner.platform.audit.diagnostic.SystemDiagnosticLogService;
+import com.algolearner.platform.audit.diagnostic.SystemLogItem;
 import com.algolearner.platform.auth.AccountEntity;
 import com.algolearner.platform.auth.AccountRole;
 import com.algolearner.platform.auth.AccountStatus;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -111,7 +114,35 @@ class JudgeSubmissionProcessorTest {
         verify(evaluations).flush();
         verify(results).save(argThat(result -> result.getSnapshot() == snapshot && result.isPassed()));
         verify(events).publishEvent(new SubmissionResultChangedEvent(submission.getId(),
-                submission.getSubmitter().getId(), JudgeStatus.WRONG_ANSWER, JudgeStatus.ACCEPTED));
+                submission.getSubmitter().getId(), JudgeStatus.WRONG_ANSWER, JudgeStatus.ACCEPTED,next.getId(),
+                submission.getProblem().getContextId(),submission.getProblem().getContextType(),submission.getProblem().getClassroomId()));
+    }
+
+    @Test
+    void abandonedRejudgeBecomesFailedWithoutReplacingTheOfficialResult() {
+        var submission=submission(JudgeStatus.ACCEPTED);
+        var previous=evaluation(submission,EvaluationTrigger.INITIAL);previous.setCurrentOfficial(true);
+        var next=evaluation(submission,EvaluationTrigger.REJUDGE);next.setStatus(JudgeStatus.JUDGING);next.setStartedAt(NOW.minusSeconds(15000));
+        var history=history(submission,previous,next);history.setStatus(RejudgeStatus.RUNNING);
+        when(rejudges.findByIdForUpdate(history.getId())).thenReturn(Optional.of(history));
+        processor.expireRejudge(history.getId(),NOW.minusSeconds(14400));
+        assertThat(history.getStatus()).isEqualTo(RejudgeStatus.FAILED);
+        assertThat(submission.getStatus()).isEqualTo(JudgeStatus.ACCEPTED);
+        assertThat(previous.isCurrentOfficial()).isTrue();
+        assertThat(next.isCurrentOfficial()).isFalse();
+        processor.processRejudge(history.getId());
+        verifyNoInteractions(execution);
+    }
+
+    @Test
+    void activeRejudgeDoesNotExpireBeforeItsExecutionBudget() {
+        var submission=submission(JudgeStatus.ACCEPTED);
+        var next=evaluation(submission,EvaluationTrigger.REJUDGE);next.setStatus(JudgeStatus.JUDGING);next.setStartedAt(NOW);
+        var history=history(submission,null,next);history.setStatus(RejudgeStatus.RUNNING);
+        when(rejudges.findByIdForUpdate(history.getId())).thenReturn(Optional.of(history));
+        processor.expireRejudge(history.getId(),NOW.minusSeconds(14400));
+        assertThat(history.getStatus()).isEqualTo(RejudgeStatus.RUNNING);
+        assertThat(next.getStatus()).isEqualTo(JudgeStatus.JUDGING);
     }
 
     @Test
@@ -166,6 +197,109 @@ class JudgeSubmissionProcessorTest {
         processor.processSubmission(evaluation.getId());
 
         verifyNoInteractions(execution, results);
+    }
+
+    @Test
+    void asyncSubmissionAndRejudgeProviderFailuresRecordStructuredDiagnosticsWithoutLeakingSecrets() {
+        SystemDiagnosticLogService diagnostics = mock(SystemDiagnosticLogService.class);
+        processor.useDiagnostics(diagnostics);
+
+        SubmissionEntity initialSubmission = submission(JudgeStatus.QUEUED);
+        initialSubmission.setSourceCode("class Main { String secretCode = \"LEARNER_PRIVATE_SOURCE\"; }");
+        SubmissionEvaluationEntity initialEval = evaluation(initialSubmission, EvaluationTrigger.INITIAL);
+        when(evaluations.findByIdForUpdate(initialEval.getId())).thenReturn(Optional.of(initialEval));
+        when(snapshots.findByEvaluationIdOrderByOrdinalNumber(initialEval.getId()))
+                .thenReturn(List.of(snapshot(initialEval, 1)));
+        when(execution.execute(any())).thenThrow(new JudgeProviderException(
+                "docker daemon failed: password=superSecretDbPass token=Bearer eyJhbGciOiJIUzI1NiJ9"));
+
+        processor.processSubmission(initialEval.getId());
+
+        assertThat(initialEval.getStatus()).isEqualTo(JudgeStatus.JUDGE_ERROR);
+        assertThat(initialSubmission.getStatus()).isEqualTo(JudgeStatus.JUDGE_ERROR);
+
+        SubmissionEntity rejudgeSubmission = submission(JudgeStatus.ACCEPTED);
+        SubmissionEvaluationEntity previous = evaluation(rejudgeSubmission, EvaluationTrigger.INITIAL);
+        previous.setStatus(JudgeStatus.ACCEPTED);
+        previous.setCurrentOfficial(true);
+        SubmissionEvaluationEntity next = evaluation(rejudgeSubmission, EvaluationTrigger.REJUDGE);
+        RejudgeHistoryEntity history = history(rejudgeSubmission, previous, next);
+        when(rejudges.findByIdForUpdate(history.getId())).thenReturn(Optional.of(history));
+        when(snapshots.findByEvaluationIdOrderByOrdinalNumber(next.getId()))
+                .thenReturn(List.of(snapshot(next, 1)));
+        doReturn(new JudgeExecutionPort.ExecutionResult(
+                JudgeStatus.JUDGE_ERROR, null, "internal-secret-token", 0, 0, List.of(), "isolated"))
+                .when(execution).execute(any());
+
+        processor.processRejudge(history.getId());
+
+        assertThat(history.getStatus()).isEqualTo(RejudgeStatus.FAILED);
+        assertThat(rejudgeSubmission.getStatus()).isEqualTo(JudgeStatus.ACCEPTED);
+
+        SubmissionEntity expiredSubmission = submission(JudgeStatus.JUDGING);
+        SubmissionEvaluationEntity expiredEval = evaluation(expiredSubmission, EvaluationTrigger.INITIAL);
+        expiredEval.setStatus(JudgeStatus.JUDGING);
+        expiredEval.setStartedAt(NOW.minusSeconds(15_000));
+        when(evaluations.findByIdForUpdate(expiredEval.getId())).thenReturn(Optional.of(expiredEval));
+        processor.expireSubmission(expiredEval.getId(), NOW.minusSeconds(14_400));
+        assertThat(expiredEval.getStatus()).isEqualTo(JudgeStatus.JUDGE_ERROR);
+
+        ArgumentCaptor<SystemLogItem.Level> levels = ArgumentCaptor.forClass(SystemLogItem.Level.class);
+        ArgumentCaptor<SystemLogItem.Service> services = ArgumentCaptor.forClass(SystemLogItem.Service.class);
+        ArgumentCaptor<String> eventNames = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> correlationIds = ArgumentCaptor.forClass(String.class);
+        verify(diagnostics, times(3)).record(
+                levels.capture(), services.capture(), eventNames.capture(), messages.capture(), correlationIds.capture());
+
+        assertThat(levels.getAllValues())
+                .containsExactly(SystemLogItem.Level.ERROR, SystemLogItem.Level.ERROR, SystemLogItem.Level.WARN);
+        assertThat(services.getAllValues()).containsExactly(
+                SystemLogItem.Service.JUDGE_SANDBOX,
+                SystemLogItem.Service.JUDGE_SANDBOX,
+                SystemLogItem.Service.JUDGE_SANDBOX);
+        assertThat(eventNames.getAllValues()).containsExactly(
+                "JUDGE_SUBMISSION_EVALUATION_FAILED",
+                "JUDGE_REJUDGE_EVALUATION_FAILED",
+                "JUDGE_SUBMISSION_EXPIRED");
+        assertThat(correlationIds.getAllValues()).containsExactly(
+                initialSubmission.getId().toString(),
+                rejudgeSubmission.getId().toString(),
+                expiredSubmission.getId().toString());
+        assertThat(messages.getAllValues().get(0))
+                .contains("evaluationId=" + initialEval.getId())
+                .contains("submissionId=" + initialSubmission.getId())
+                .contains("language=JAVA")
+                .doesNotContain("superSecretDbPass", "eyJhbGciOiJIUzI1NiJ9", "LEARNER_PRIVATE_SOURCE", "secret");
+        assertThat(messages.getAllValues().get(1))
+                .contains("historyId=" + history.getId())
+                .contains("evaluationId=" + next.getId())
+                .contains("submissionId=" + rejudgeSubmission.getId())
+                .contains("language=JAVA")
+                .doesNotContain("internal-secret-token", "secret");
+        assertThat(messages.getAllValues().get(2))
+                .contains("evaluationId=" + expiredEval.getId())
+                .contains("submissionId=" + expiredSubmission.getId());
+    }
+
+    @Test
+    void diagnosticSinkFailureNeverPreventsJudgeErrorPersistence() {
+        SystemDiagnosticLogService diagnostics = mock(SystemDiagnosticLogService.class);
+        doThrow(new IllegalStateException("diagnostic sink unavailable"))
+                .when(diagnostics).record(any(), any(), anyString(), anyString(), anyString());
+        processor.useDiagnostics(diagnostics);
+
+        SubmissionEntity submission = submission(JudgeStatus.QUEUED);
+        SubmissionEvaluationEntity evaluation = evaluation(submission, EvaluationTrigger.INITIAL);
+        when(evaluations.findByIdForUpdate(evaluation.getId())).thenReturn(Optional.of(evaluation));
+        when(snapshots.findByEvaluationIdOrderByOrdinalNumber(evaluation.getId()))
+                .thenReturn(List.of(snapshot(evaluation, 1)));
+        when(execution.execute(any())).thenThrow(new JudgeProviderException("provider down"));
+
+        processor.processSubmission(evaluation.getId());
+
+        assertThat(evaluation.getStatus()).isEqualTo(JudgeStatus.JUDGE_ERROR);
+        assertThat(submission.getStatus()).isEqualTo(JudgeStatus.JUDGE_ERROR);
     }
 
     private static SubmissionEntity submission(JudgeStatus status) {

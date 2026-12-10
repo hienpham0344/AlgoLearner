@@ -109,13 +109,19 @@ export const ClassroomCardView: React.FC<ClassroomCardViewProps> = ({
         header={<>
           <div className="flex items-center gap-1.5 flex-wrap">
             <span
-              className={`inline-flex items-center text-[10.5px] font-bold px-2.5 py-0.5 rounded-md ${
+              className={`inline-flex items-center gap-1.5 text-xs font-medium ${
                 classroom.status === 'ACTIVE'
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-500 border border-slate-200'
+                  ? 'text-slate-700'
+                  : 'text-slate-500'
               }`}
             >
-              {classroom.status}
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  classroom.status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-slate-400'
+                }`}
+                aria-hidden="true"
+              />
+              {classroom.status === 'ACTIVE' ? 'Active' : classroom.status === 'ARCHIVED' ? 'Archived' : String(classroom.status).toLowerCase()}
             </span>
 
             <span className="inline-flex items-center text-[10.5px] font-medium px-2 py-0.5 rounded-md bg-white/80 text-slate-600 border border-slate-200/80">

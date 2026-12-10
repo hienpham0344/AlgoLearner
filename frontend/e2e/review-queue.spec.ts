@@ -309,12 +309,18 @@ async function selectClassroomFilter(page: Page, classroomLabel: string) {
   await page.getByRole('option', { name: classroomLabel, exact: true }).click();
 }
 
+function pendingSubmissionCount(page: Page) {
+  return page.locator('dl[aria-label="Assessment summary"] div')
+    .filter({ has: page.locator('dt').filter({ hasText: /^Pending submissions$/ }) })
+    .locator('dd');
+}
+
 test('renders pending ungraded items and filters by classroom and search query', async ({ page }) => {
   const fixture = await installReviewQueueFixture(page);
   await page.goto(`${base}/teacher/review-queue`);
 
   await expect(page.getByRole('heading', { name: 'Review Queue', level: 1 })).toBeVisible();
-  await expect(page.getByText('3 pending submissions', { exact: true })).toBeVisible();
+  await expect(pendingSubmissionCount(page)).toHaveText('3');
 
   await expect(page.locator('tr[data-attempt-id="attempt-1"]')).toContainText('Nguyen An');
   await expect(page.locator('tr[data-attempt-id="attempt-1"]')).toContainText('2 pending essays');
@@ -331,21 +337,22 @@ test('renders pending ungraded items and filters by classroom and search query',
   await expect(page.locator('tr[data-attempt-id="attempt-1"]')).toHaveCount(0);
   await expect(page.locator('tr[data-attempt-id="attempt-2"]')).toBeVisible();
   await expect(page.locator('tr[data-attempt-id="attempt-3"]')).toBeVisible();
-  await expect(page.getByText('2 pending submissions', { exact: true })).toBeVisible();
+  await expect(pendingSubmissionCount(page)).toHaveText('2');
   expect(fixture.requests.some(req => req.classroomId === 'class-two')).toBe(true);
 
   const searchBox = page.getByRole('searchbox', { name: 'Search by student or assignment' });
   await searchBox.fill('Dynamic');
   await expect(page.locator('tr[data-attempt-id="attempt-2"]')).toBeVisible();
   await expect(page.locator('tr[data-attempt-id="attempt-3"]')).toHaveCount(0);
-  await expect(page.getByText('1 pending submission', { exact: true })).toBeVisible();
+  await expect(pendingSubmissionCount(page)).toHaveText('1');
   expect(fixture.requests.some(req => req.classroomId === 'class-two' && req.q === 'Dynamic')).toBe(true);
 
   // Filtered empty state and reset
   await searchBox.fill('nonexistent-student');
   await expect(page.getByRole('heading', { name: 'No matching submissions' })).toBeVisible();
+  await expect(pendingSubmissionCount(page)).toHaveText('0');
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await expect(page.getByText('3 pending submissions', { exact: true })).toBeVisible();
+  await expect(pendingSubmissionCount(page)).toHaveText('3');
   await expect(page.locator('tr[data-attempt-id="attempt-1"]')).toBeVisible();
 });
 
@@ -354,7 +361,7 @@ test('displays empty state when review queue has no pending submissions', async 
   await page.goto(`${base}/teacher/review-queue`);
 
   await expect(page.getByRole('heading', { name: 'Review Queue', level: 1 })).toBeVisible();
-  await expect(page.getByText('0 pending submissions', { exact: true })).toBeVisible();
+  await expect(pendingSubmissionCount(page)).toHaveText('0');
   await expect(page.getByRole('heading', { name: 'Review queue is all caught up' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Browse all assessments' })).toHaveAttribute('href', '/teacher/assessments');
 });

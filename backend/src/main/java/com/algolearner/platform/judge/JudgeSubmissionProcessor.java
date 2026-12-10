@@ -1,5 +1,8 @@
 package com.algolearner.platform.judge;
 
+import com.algolearner.platform.audit.diagnostic.SystemDiagnosticLogService;
+import com.algolearner.platform.audit.diagnostic.SystemLogItem;
+import com.algolearner.platform.audit.diagnostic.SystemLogItem.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +32,12 @@ public class JudgeSubmissionProcessor {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final TransactionOperations transactions;
+    private SystemDiagnosticLogService diagnostics;
+
+    @Autowired(required = false)
+    void useDiagnostics(SystemDiagnosticLogService diagnostics) {
+        this.diagnostics = diagnostics;
+    }
 
     @Autowired
     public JudgeSubmissionProcessor(SubmissionEvaluationRepository evaluations,
@@ -61,10 +70,22 @@ public class JudgeSubmissionProcessor {
         try {
             JudgeExecutionPort.ExecutionResult outcome = executeOutsideTransaction(claimed.request());
             transactions.executeWithoutResult(status -> completeSubmission(claimed.evaluationId(), outcome));
+            if (outcome.status() == JudgeStatus.JUDGE_ERROR) {
+                recordDiagnostic(Level.ERROR, "JUDGE_SUBMISSION_EVALUATION_FAILED",
+                        "Async judge evaluation returned JUDGE_ERROR: evaluationId=" + claimed.evaluationId()
+                                + ", submissionId=" + claimed.submissionId()
+                                + ", language=" + languageOf(claimed.request()),
+                        claimed.submissionId());
+            }
         } catch (JudgeProviderException exception) {
             LOG.warn("Initial Judge evaluation failed: evaluationId={}, submissionId={}",
                     claimed.evaluationId(), claimed.submissionId());
             transactions.executeWithoutResult(status -> failSubmission(claimed.evaluationId()));
+            recordDiagnostic(Level.ERROR, "JUDGE_SUBMISSION_EVALUATION_FAILED",
+                    "Async judge evaluation failed: evaluationId=" + claimed.evaluationId()
+                            + ", submissionId=" + claimed.submissionId()
+                            + ", language=" + languageOf(claimed.request()),
+                    claimed.submissionId());
         }
     }
 
@@ -82,6 +103,49 @@ public class JudgeSubmissionProcessor {
             LOG.warn("Rejudge failed: historyId={}, evaluationId={}, submissionId={}",
                     claimed.historyId(), claimed.evaluationId(), claimed.submissionId());
             transactions.executeWithoutResult(status -> failRejudge(claimed.historyId()));
+            recordDiagnostic(Level.ERROR, "JUDGE_REJUDGE_EVALUATION_FAILED",
+                    "Async judge rejudge failed: historyId=" + claimed.historyId()
+                            + ", evaluationId=" + claimed.evaluationId()
+                            + ", submissionId=" + claimed.submissionId()
+                            + ", language=" + languageOf(claimed.request()),
+                    claimed.submissionId());
+        }
+    }
+
+    void expireSubmission(UUID id, java.time.Instant cutoff) {
+        UUID expiredSubmissionId = transactions.execute(tx -> {
+            var evaluation = evaluations.findByIdForUpdate(id).orElse(null);
+            if (evaluation != null && evaluation.getStatus() == JudgeStatus.JUDGING && evaluation.getStartedAt() != null
+                    && evaluation.getStartedAt().isBefore(cutoff)) {
+                failSubmission(id);
+                return evaluation.getSubmission() != null ? evaluation.getSubmission().getId() : id;
+            }
+            return null;
+        });
+        if (expiredSubmissionId != null) {
+            recordDiagnostic(Level.WARN, "JUDGE_SUBMISSION_EXPIRED",
+                    "Abandoned judge evaluation expired: evaluationId=" + id
+                            + ", submissionId=" + expiredSubmissionId,
+                    expiredSubmissionId);
+        }
+    }
+
+    void expireRejudge(long id, java.time.Instant cutoff) {
+        ExpiredRejudge expired = transactions.execute(tx -> {
+            var history = rejudges.findByIdForUpdate(id).orElse(null);
+            if (history != null && history.getStatus() == RejudgeStatus.RUNNING && history.getNewEvaluation().getStartedAt() != null
+                    && history.getNewEvaluation().getStartedAt().isBefore(cutoff)) {
+                failRejudge(id);
+                UUID submissionId = history.getSubmission() != null ? history.getSubmission().getId() : null;
+                return new ExpiredRejudge(history.getNewEvaluation().getId(), submissionId);
+            }
+            return null;
+        });
+        if (expired != null) {
+            recordDiagnostic(Level.WARN, "JUDGE_REJUDGE_EXPIRED",
+                    "Abandoned judge rejudge expired: historyId=" + id
+                            + ", evaluationId=" + expired.evaluationId(),
+                    expired.submissionId());
         }
     }
 
@@ -94,7 +158,7 @@ public class JudgeSubmissionProcessor {
         SubmissionEntity submission = evaluation.getSubmission();
         List<SubmissionTestCaseSnapshotEntity> testCases = snapshots
                 .findByEvaluationIdOrderByOrdinalNumber(evaluation.getId());
-        JudgeExecutionPort.ExecutionRequest request = buildRequest(submission, testCases);
+        JudgeExecutionPort.ExecutionRequest request = buildRequest(submission, evaluation, testCases);
         evaluation.setStatus(JudgeStatus.JUDGING);
         evaluation.setStartedAt(clock.instant());
         submission.setStatus(JudgeStatus.JUDGING);
@@ -130,7 +194,7 @@ public class JudgeSubmissionProcessor {
         SubmissionEntity submission = history.getSubmission();
         List<SubmissionTestCaseSnapshotEntity> testCases = snapshots
                 .findByEvaluationIdOrderByOrdinalNumber(next.getId());
-        JudgeExecutionPort.ExecutionRequest request = buildRequest(submission, testCases);
+        JudgeExecutionPort.ExecutionRequest request = buildRequest(submission, next, testCases);
 
         history.setStatus(RejudgeStatus.RUNNING);
         next.setStatus(JudgeStatus.JUDGING);
@@ -164,7 +228,8 @@ public class JudgeSubmissionProcessor {
 
         if (previousStatus != next.getStatus()) {
             events.publishEvent(new SubmissionResultChangedEvent(submission.getId(),
-                    submission.getSubmitter().getId(), previousStatus, next.getStatus()));
+                    submission.getSubmitter().getId(), previousStatus, next.getStatus(), next.getId(),
+                    submission.getProblem().getContextId(), submission.getProblem().getContextType(), submission.getProblem().getClassroomId()));
         }
     }
 
@@ -180,7 +245,7 @@ public class JudgeSubmissionProcessor {
         history.setCompletedAt(clock.instant());
     }
 
-    private JudgeExecutionPort.ExecutionRequest buildRequest(SubmissionEntity submission,
+    private JudgeExecutionPort.ExecutionRequest buildRequest(SubmissionEntity submission, SubmissionEvaluationEntity evaluation,
             List<SubmissionTestCaseSnapshotEntity> testCases) {
         if (testCases.isEmpty()) return null;
         List<JudgeExecutionPort.TestCase> requestCases = testCases.stream()
@@ -189,9 +254,11 @@ public class JudgeSubmissionProcessor {
                 .toList();
         JudgeProblemEntity problem = submission.getProblem();
         return new JudgeExecutionPort.ExecutionRequest(
-                submission.getLanguage(), problem.getFormat(), submission.getSourceCode(),
+                submission.getLanguage(), evaluation.getProblemFormat()==null?problem.getFormat():evaluation.getProblemFormat(), submission.getSourceCode(),
                 starterCode(problem, submission.getLanguage()),
-                submission.getTimeLimitMs(), submission.getMemoryLimitMb(), true, requestCases);
+                evaluation.getTimeLimitMs()==null?submission.getTimeLimitMs():evaluation.getTimeLimitMs(),
+                evaluation.getMemoryLimitMb()==null?submission.getMemoryLimitMb():evaluation.getMemoryLimitMb(), true, requestCases,
+                evaluation.getFunctionSpec());
     }
 
     private JudgeExecutionPort.ExecutionResult executeOutsideTransaction(JudgeExecutionPort.ExecutionRequest request) {
@@ -281,6 +348,24 @@ public class JudgeSubmissionProcessor {
         return language == JudgeLanguage.JAVA ? problem.getStarterCodeJava() : problem.getStarterCodePython();
     }
 
+    private static String languageOf(JudgeExecutionPort.ExecutionRequest request) {
+        return request == null || request.language() == null ? "UNKNOWN" : request.language().name();
+    }
+
+    private void recordDiagnostic(Level level, String event, String message, UUID correlationId) {
+        if (diagnostics == null) return;
+        try {
+            if (correlationId == null) {
+                diagnostics.record(level, SystemLogItem.Service.JUDGE_SANDBOX, event, message);
+            } else {
+                diagnostics.record(level, SystemLogItem.Service.JUDGE_SANDBOX, event, message, correlationId.toString());
+            }
+        } catch (RuntimeException ignored) {
+            // Diagnostic logging must never disrupt judge persistence or recovery.
+        }
+    }
+
     private record ClaimedSubmission(UUID evaluationId, UUID submissionId, JudgeExecutionPort.ExecutionRequest request) {}
     private record ClaimedRejudge(long historyId, UUID evaluationId, UUID submissionId, JudgeExecutionPort.ExecutionRequest request) {}
+    private record ExpiredRejudge(UUID evaluationId, UUID submissionId) {}
 }

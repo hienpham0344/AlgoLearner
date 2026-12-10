@@ -80,8 +80,17 @@ public final class AssignmentDtos {
             UUID publicProblemId,
             List<com.algolearner.platform.judge.JudgeGateway.TestCaseSnapshot> testCases,
             BigDecimal questionWeight,
-            List<BigDecimal> codeCaseWeights
+            List<BigDecimal> codeCaseWeights,
+            com.algolearner.platform.judge.JudgeFunctionSpec functionSpec
     ) {
+        public AddQuestionRequest(QuestionType questionType, String title, String prompt, BigDecimal points,
+                GradingPolicy gradingPolicy, EssayFormat essayFormat, String explanation, String codeTemplate,
+                String codeLanguage, List<OptionRequest> options, UUID publicProblemId,
+                List<com.algolearner.platform.judge.JudgeGateway.TestCaseSnapshot> testCases,
+                BigDecimal questionWeight, List<BigDecimal> codeCaseWeights) {
+            this(questionType,title,prompt,points,gradingPolicy,essayFormat,explanation,codeTemplate,codeLanguage,
+                    options,publicProblemId,testCases,questionWeight,codeCaseWeights,null);
+        }
         public AddQuestionRequest(QuestionType questionType, String title, String prompt, BigDecimal points,
                 GradingPolicy gradingPolicy, EssayFormat essayFormat, String explanation, String codeTemplate,
                 String codeLanguage, List<OptionRequest> options) {

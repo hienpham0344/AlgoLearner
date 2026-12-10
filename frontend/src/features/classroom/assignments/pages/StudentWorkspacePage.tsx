@@ -56,6 +56,7 @@ export const StudentWorkspacePage: React.FC = () => {
 
   return (
     <AssessmentWorkspace
+      key={activeAttempt.id}
       classId={classId}
       assignmentId={assignmentId}
       assignmentTitle={assignment?.title || 'Assignment Assessment'}

@@ -1,4 +1,5 @@
-import { apiClient, logoutSession } from '@/services/apiClient';
+import { apiClient, logoutSession, SESSION_REFRESHED_EVENT } from '@/services/apiClient';
+import { isAxiosError, type AxiosRequestConfig } from 'axios';
 import { getApiSource } from '@/services/apiSource';
 import { ApiResponse } from '@/types/api';
 import {
@@ -22,10 +23,74 @@ export interface SessionView {
   userAgent: string | null;
 }
 
+export interface AdminMfaChallenge {
+  challengeToken: string;
+  expiresAt: string;
+  enrollmentRequired: boolean;
+}
+
+export interface AdminMfaEnrollment {
+  secret: string;
+  provisioningUri: string;
+  expiresAt: string;
+}
+
+export interface AdminMfaVerification {
+  authentication: AuthResponseData;
+  recoveryCodes: string[];
+}
+
+type MfaErrorBody = {
+  mfaRequired?: boolean;
+  data?: { mfaRequired?: boolean };
+  errorCode?: string;
+  message?: string;
+  error?: { code?: string; message?: string };
+};
+
+export function getAdminMfaErrorCode(error: unknown): string | undefined {
+  const body = isAxiosError<MfaErrorBody>(error) ? error.response?.data : undefined;
+  if (body?.mfaRequired || body?.data?.mfaRequired) return 'MFA_REQUIRED';
+  const message = body?.error?.message ?? body?.message ?? (error instanceof Error ? error.message : '');
+  return body?.error?.code ?? body?.errorCode ?? message.match(/\bMFA_[A-Z_]+\b/)?.[0];
+}
+
+export function adminMfaErrorMessage(error: unknown, fallback: string): string {
+  switch (getAdminMfaErrorCode(error)) {
+    case 'MFA_NOT_CONFIGURED':
+      return 'Two-factor authentication is temporarily unavailable. Try again later.';
+    case 'MFA_VERIFICATION_FAILED':
+      return 'The code is incorrect or the challenge has expired. Check the code or start again.';
+    default: {
+      const body = isAxiosError<MfaErrorBody>(error) ? error.response?.data : undefined;
+      return body?.error?.message ?? body?.message ?? fallback;
+    }
+  }
+}
+
+async function postMfa<T>(path: string, payload: object): Promise<T> {
+  const config: AxiosRequestConfig & { skipAuthRefresh: boolean } = { skipAuthRefresh: true };
+  const response = await apiClient.post<ApiResponse<T>>(`/auth/admin/mfa/${path}`, payload, config);
+  return response.data.data;
+}
+
 export const authApi = {
+  startAdminMfaChallenge: (credentials: LoginRequest) => postMfa<AdminMfaChallenge>('challenge', credentials),
+  getAdminMfaEnrollment: (challengeToken: string) => postMfa<AdminMfaEnrollment>('enrollment', { challengeToken }),
+  verifyAdminMfa: (challengeToken: string, code: string) => postMfa<AdminMfaVerification>('verify', { challengeToken, code }),
+  verifyAdminMfaRecovery: (challengeToken: string, code: string) => postMfa<AdminMfaVerification>('recovery', { challengeToken, code }),
+  changeAdminMfa: (currentPassword: string, code: string) => postMfa<AdminMfaChallenge>('change', { currentPassword, code }),
+
+  commitAuthenticatedSession: (auth: AuthResponseData): void => {
+    localStorage.setItem('algolearner_token', auth.token);
+    localStorage.setItem('algolearner_user', JSON.stringify(auth.user));
+    window.dispatchEvent(new Event(SESSION_REFRESHED_EVENT));
+  },
+
   // Login with credentials
   login: async (payload: LoginRequest): Promise<AuthResponseData> => {
-    const response = await apiClient.post<ApiResponse<AuthResponseData>>('/auth/login', payload);
+    const response = await apiClient.post<ApiResponse<AuthResponseData & MfaErrorBody> & MfaErrorBody>('/auth/login', payload);
+    if (response.data.mfaRequired || response.data.data?.mfaRequired) throw new Error('MFA_REQUIRED');
     return response.data.data;
   },
 

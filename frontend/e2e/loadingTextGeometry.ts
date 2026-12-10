@@ -10,7 +10,7 @@ export async function pendingTextPosition(slot: Locator) {
   return { x: rect.x, centerY: rect.y + rect.height / 2 };
 }
 
-export async function expectTextPosition(slot: Locator, before: Awaited<ReturnType<typeof pendingTextPosition>>) {
+export async function expectTextPosition(slot: Locator, before: Awaited<ReturnType<typeof pendingTextPosition>>, verticalTolerance = 2) {
   const text = await slot.evaluate(element => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -25,5 +25,5 @@ export async function expectTextPosition(slot: Locator, before: Awaited<ReturnTy
     throw new Error('Missing loaded text');
   });
   expect(Math.abs(before.x - text.x), 'skeleton/text horizontal anchor').toBeLessThanOrEqual(1);
-  expect(Math.abs(before.centerY - text.centerY), 'skeleton/text line center').toBeLessThanOrEqual(2);
+  expect(Math.abs(before.centerY - text.centerY), 'skeleton/text line center').toBeLessThanOrEqual(verticalTolerance);
 }
