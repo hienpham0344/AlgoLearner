@@ -4,7 +4,23 @@ Build backend with Java 21. Resolve its existing runtime dependencies and set `J
 
 Required worker environment: `JUDGE_DB_URL`, `JUDGE_DB_USERNAME`, `JUDGE_DB_PASSWORD`, `JUDGE_WORK_DIR` (absolute, private local directory), `JUDGE_JAVA_IMAGE`, `JUDGE_PYTHON_IMAGE`. Images must be preloaded references containing `@sha256:` plus 64 lowercase hex digits. Use Java 21 JDK and Python 3.11+ images providing `javac`, `java`, or `python3`; tags and runtime pulls are rejected. Supply credentials through service configuration, never learner mounts or CLI arguments.
 
-Provision a dedicated worker database role on staging. The runtime needs to read/lease/update `tbl_judge_job` and delete expired RUN jobs; its grants and RLS policies must permit those operations. Restrict writable columns to job status/result/lease/retry metadata, and scope deletion to RUN. Schema ownership, account tables, Storage credentials and SMTP credentials belong to the API/operator context. Verify the role against the actual schema before rollout; application migrations currently revoke browser roles and do not provision this deployment-specific worker login.
+Provision the dedicated least-privilege worker database role `algolearner_judge_worker` after Flyway migrations have created `public.tbl_judge_job` by running the idempotent bootstrap script `docker/init-judge-role.sql`:
+
+```bash
+# Local Docker PostgreSQL (after backend Flyway migrations have run):
+docker exec -i algolearner-postgres psql -U algolearner -d algolearner \
+  -v ON_ERROR_STOP=1 \
+  -v judge_worker_password="$JUDGE_DB_PASSWORD" \
+  < docker/init-judge-role.sql
+
+# Staging / remote PostgreSQL:
+psql "$ADMIN_DATABASE_URL" \
+  -v ON_ERROR_STOP=1 \
+  -v judge_worker_password="$JUDGE_DB_PASSWORD" \
+  -f docker/init-judge-role.sql
+```
+
+Then configure the worker with `JUDGE_DB_USERNAME=algolearner_judge_worker` and `JUDGE_DB_PASSWORD`. The script grants `SELECT`, column-restricted `UPDATE (status, attempts, lease_token, lease_until, available_at, result, last_error, updated_at)`, and `DELETE` on `public.tbl_judge_job`, backed by RLS policies (`judge_worker_select_jobs`, `judge_worker_update_jobs`, `judge_worker_delete_run_jobs`) that restrict updates to active (`QUEUED`/`RUNNING`) jobs and scope deletions strictly to non-running `mode = 'RUN'` jobs while revoking access to all other schema tables (`tbl_submission`, account/session/audit tables, Storage credentials, and SMTP credentials remain owned by the API/operator context).
 
 The compiler runs inside an isolated container with `javac -proc:none`; artifacts use a bounded 32 MiB Docker tmpfs volume held mounted by a hardened trusted sleeper container for the job lifetime; cleanup removes the holder and volume independently. Every testcase uses a fresh runtime container, read-only artifacts, network disabled, configured memory (default 256 MiB, allowed 16–512 MiB), one CPU, PID limit 32, dropped capabilities, read-only root, unprivileged UID and no-new-privileges. Only source is bind mounted. Expected outputs remain in worker memory/database. Stdout/stderr drain concurrently with 64 KiB maximum retained each. Compiler deadline <=10 seconds, case deadline <=5 seconds (default caller limit 2 seconds). Container cleanup failure is an infrastructure error. Jobs retry at most three leases; stale tokens/generations cannot overwrite results.
 
