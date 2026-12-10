@@ -40,7 +40,7 @@ export function useQuizAttemptDetail(
     queryKey: quizKeys.attempt(classroomId, quizId, attemptId),
     queryFn: ({ signal }) => quizApi.getAttempt(classroomId, quizId, attemptId, signal),
     enabled: Boolean(classroomId && quizId && attemptId) && enabled,
-    staleTime: 10_000,
+    staleTime: 2_000,
   });
 }
 

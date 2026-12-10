@@ -19,6 +19,9 @@ public interface SubmissionEvaluationRepository extends JpaRepository<Submission
     @Query("select e from SubmissionEvaluationEntity e where e.id = :id")
     Optional<SubmissionEvaluationEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    @Query("select e.id from SubmissionEvaluationEntity e where e.triggerType='INITIAL' and e.status='JUDGING' and e.startedAt < :before order by e.startedAt")
+    List<UUID> findStaleInitialIds(@Param("before") java.time.Instant before, Pageable pageable);
+
     @Query("select e.id from SubmissionEvaluationEntity e where e.triggerType = 'INITIAL' and e.status = 'QUEUED' order by e.createdAt")
     List<UUID> findQueuedInitialIds(Pageable pageable);
 }

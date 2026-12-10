@@ -83,7 +83,9 @@ public class NotificationService {
     public NotificationDtos.OpenResult open(UUID accountId, UUID notificationId) {
         var notification = markReadInternal(accountId, notificationId);
         var targetType = NotificationTargetType.valueOf(notification.getTargetType());
-        var outcome = targetAccess.check(accountId, targetType, notification.getTargetId());
+        var outcome = notification.getType().equals("QUIZ_DEADLINE") && targetType != NotificationTargetType.QUIZ
+                ? NotificationTargetAccess.Outcome.TARGET_NOT_FOUND
+                : targetAccess.check(accountId, targetType, notification.getTargetId());
         boolean accessible = outcome == NotificationTargetAccess.Outcome.ACCESSIBLE;
         return new NotificationDtos.OpenResult(notification.getId(), targetType.name(), notification.getTargetId(), accessible,
                 accessible ? route(notification) : null,
@@ -114,6 +116,13 @@ public class NotificationService {
                                           String linkUrl, UUID assignmentId, String dedupKey) {
         return notifications.insertReminderIfAbsent(UUID.randomUUID(), recipientId, type, title, message, linkUrl,
                 assignmentId == null ? null : assignmentId.toString(), dedupKey, clock.instant()) > 0;
+    }
+
+    @Transactional
+    public boolean insertQuizReminderIfAbsent(UUID recipientId, String title, String message,
+            String linkUrl, UUID classroomId, UUID quizId, String dedupKey) {
+        return notifications.insertQuizReminderIfAbsent(UUID.randomUUID(), recipientId, title, message, linkUrl,
+                classroomId, quizId, dedupKey, clock.instant()) > 0;
     }
 
     private NotificationEntity markReadInternal(UUID accountId, UUID notificationId) {

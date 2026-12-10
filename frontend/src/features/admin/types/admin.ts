@@ -1,3 +1,4 @@
+import type { BackendFileKind } from '../utils/uploadPolicy';
 // Timestamps in the mock state are serialized as ISO-8601 UTC.
 export type AdminAccountStatus =
   | 'PENDING_VERIFICATION'
@@ -224,11 +225,29 @@ export interface AuditLogEntry {
 
 export type TechnicalLogLevel = 'INFO' | 'WARN' | 'ERROR';
 
-export interface TechnicalLogEntry {
+export const SYSTEM_LOG_SERVICES = [
+  'API_GATEWAY', 'AUTH_SERVICE', 'JUDGE_SANDBOX', 'CLASSROOM_LMS', 'STORAGE_ENGINE', 'SCHEDULER',
+] as const;
+
+export type SystemLogService = typeof SYSTEM_LOG_SERVICES[number];
+
+export interface SystemLogItem {
   id: string;
+  timestamp: string;
   level: TechnicalLogLevel;
-  module: string;
+  service: SystemLogService | string;
+  event: string;
   message: string;
+  correlationId: string;
+  httpMethod: string | null;
+  path: string | null;
+  statusCode: number | null;
+  durationMs: number | null;
+  actorUsername: string | null;
+}
+
+export interface TechnicalLogEntry extends SystemLogItem {
+  module: string;
   requestId: string;
   createdAt: string;
 }
@@ -248,9 +267,11 @@ export interface SupportedCodeLanguageConfig {
 
 export interface FileUploadPolicyConfig {
   maxBytes: number;
-  allowedKinds: string[];
-  updatedAt: string;
-  updatedBy: string;
+  allowedKinds: BackendFileKind[];
+  allowedMimeTypes: string[];
+  updatedAt: string | null;
+  updatedBy: string | null;
+  reason: string | null;
 }
 
 export interface AdminMockState {

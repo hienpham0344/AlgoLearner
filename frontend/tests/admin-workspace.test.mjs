@@ -485,3 +485,36 @@ test('confirmViolation rejects cross-account requestId collision', () => {
   );
   assert.equal(store.getAdminMockSnapshot().auditLogs.length, auditCountAfterFirst);
 });
+
+test('demo technical logs carry the same diagnostics as the live contract and retain legacy aliases', () => {
+  const { technicalLogs } = makeStore().getAdminMockSnapshot();
+  assert.deepEqual(new Set(technicalLogs.map(log => log.service)), new Set([
+    'API_GATEWAY', 'AUTH_SERVICE', 'JUDGE_SANDBOX', 'CLASSROOM_LMS', 'STORAGE_ENGINE', 'SCHEDULER',
+  ]));
+  for (const log of technicalLogs) {
+    assert.match(log.timestamp, UTC_ISO_RE);
+    assert.equal(log.timestamp, log.createdAt);
+    assert.equal(log.correlationId, log.requestId);
+    assert.ok(log.event && log.message);
+    for (const key of ['httpMethod', 'path', 'statusCode', 'durationMs', 'actorUsername']) assert.ok(key in log);
+  }
+  assert.ok(technicalLogs.some(log => log.statusCode === 200 && log.durationMs > 0 && log.actorUsername));
+});
+
+test('demo upload policy validates the live bounds and records canonical kinds, MIME types and audit metadata', () => {
+  const store = makeStore();
+  const input = { maxBytes: 20_971_520, allowedKinds: ['IMAGE', 'PDF', 'IMAGE'], reason: '  Enable assessment images  ' };
+  assert.equal(store.updateFileUploadPolicy({ ...input, maxBytes: 20_971_521 }).ok, false);
+  assert.equal(store.updateFileUploadPolicy({ ...input, reason: 'change' }).ok, false);
+  assert.equal(store.updateFileUploadPolicy({ ...input, allowedKinds: [] }).ok, false);
+  const result = store.updateFileUploadPolicy(input);
+  assert.equal(result.ok, true);
+  assert.equal(result.data.reason, 'Enable assessment images');
+  assert.deepEqual(result.data.allowedKinds, ['PDF', 'IMAGE']);
+  assert.deepEqual(result.data.allowedMimeTypes, ['application/pdf', 'image/png', 'image/jpeg']);
+  assert.ok(result.data.updatedBy);
+  assert.match(result.data.updatedAt, UTC_ISO_RE);
+  const [audit] = store.getAdminMockSnapshot().auditLogs;
+  assert.equal(audit.action, 'UPDATE_FILE_UPLOAD_POLICY');
+  assert.equal(audit.reason, result.data.reason);
+});

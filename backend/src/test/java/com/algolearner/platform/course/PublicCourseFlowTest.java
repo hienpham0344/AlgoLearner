@@ -99,7 +99,12 @@ class PublicCourseFlowTest extends PostgresIntegrationTest {
         http.perform(get("/api/v1/courses").param("q", "HTTP cour").param("level", "BEGINNER").with(identity(student)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].course.id").value(course.toString()))
                 .andExpect(jsonPath("$.data.items[0].course.createdAt").value(org.hamcrest.Matchers.endsWith("Z")));
-        http.perform(get("/api/v1/courses/{id}", course).with(identity(adminAccount))).andExpect(status().isForbidden());
+        http.perform(get("/api/v1/courses")).andExpect(status().isUnauthorized());
+        http.perform(get("/api/v1/courses/{id}", course)).andExpect(status().isUnauthorized());
+        for (var viewer : java.util.List.of(student, teacher, adminAccount)) {
+            http.perform(get("/api/v1/courses").with(identity(viewer))).andExpect(status().isOk());
+            http.perform(get("/api/v1/courses/{id}", course).with(identity(viewer))).andExpect(status().isOk());
+        }
         http.perform(get("/api/v1/courses/{id}/lessons/{unit}", course, unit).with(identity(student)))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("COURSE_NOT_ENROLLED"));
         http.perform(post("/api/v1/courses/{id}/enrollments", course).with(identity(student))).andExpect(status().isOk())

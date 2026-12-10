@@ -50,6 +50,8 @@ public class AdminBootstrap implements ApplicationRunner {
                 || !password.matches("(?s)(?=.*[A-Za-z])(?=.*[0-9]).*")) {
             throw new IllegalStateException("Admin bootstrap configuration is incomplete or invalid.");
         }
+        // Serialize deployment initializers even if two instances use different configured identities.
+        accounts.lockIdentity("algolearner:fixed-admin-bootstrap");
         AccountIdentityRegistration.lock(accounts, normalizedEmail, normalizedUsername);
         var byEmail = accounts.findByEmailIgnoreCase(normalizedEmail);
         var byUsername = accounts.findByUsernameIgnoreCase(normalizedUsername);
@@ -65,8 +67,12 @@ public class AdminBootstrap implements ApplicationRunner {
                     || byEmail.get().getStatus() != AccountStatus.ACTIVE) {
                 throw new IllegalStateException("Admin bootstrap identity conflicts with an existing account.");
             }
+            if (accounts.countByRole(AccountRole.ADMIN) > 1)
+                throw new IllegalStateException("More than one fixed Admin exists; deployment requires manual resolution.");
             return;
         }
+        if (accounts.countByRole(AccountRole.ADMIN) > 0)
+            throw new IllegalStateException("A fixed Admin already exists; bootstrap cannot create another identity.");
         AccountIdentityRegistration.validateUsername(username);
         var admin = new AccountEntity();
         admin.setId(UUID.randomUUID());

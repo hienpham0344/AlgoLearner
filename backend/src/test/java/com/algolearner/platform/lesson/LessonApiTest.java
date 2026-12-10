@@ -236,6 +236,7 @@ public class LessonApiTest extends com.algolearner.platform.support.PostgresInte
                 com.algolearner.platform.judge.JudgeGateway.Feedback.PASS_FAIL));
         problemService.submitReview(teacher.getId(), problemId);
         problemService.review(admin.getId(), problemId, true, null);
+        problemService.publication(admin.getId(), problemId, com.algolearner.platform.problem.ProblemDtos.Publication.PUBLISHED);
         UUID practiceId = practiceService.copy(teacher.getId(), classId, problemId);
         practiceService.publish(teacher.getId(), classId, practiceId);
 
@@ -582,6 +583,30 @@ public class LessonApiTest extends com.algolearner.platform.support.PostgresInte
                 .andExpect(jsonPath("$.data.items[0].completed").value(true))
                 .andExpect(jsonPath("$.data.pagination.totalElements").value(1))
                 .andExpect(jsonPath("$.data.data").doesNotExist());
+    }
+
+    @Test
+    void aggregateHttpContractExposesRevisionAndRejectsStaleOrInvalidVersion() throws Exception {
+        var createdClass=mvc.perform(post("/api/v1/classrooms").with(actor(teacher)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Atomic lesson\",\"joinMode\":\"AUTO_JOIN\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String classId=objectMapper.readTree(createdClass).path("data").path("id").asText();
+        var createdLesson=mvc.perform(post("/api/v1/classrooms/{id}/lessons",classId).with(actor(teacher))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Original\",\"completionMode\":\"MANUAL\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.version").value(0))
+                .andReturn().getResponse().getContentAsString();
+        String lessonId=objectMapper.readTree(createdLesson).path("data").path("id").asText();
+        String body="{\"expectedVersion\":0,\"lesson\":{\"title\":\"Atomic saved\",\"completionMode\":\"MANUAL\"},\"items\":[],\"completionRule\":null}";
+        mvc.perform(put("/api/v1/classrooms/{id}/lessons/{lesson}/aggregate",classId,lessonId)
+                .with(actor(teacher)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.title").value("Atomic saved"))
+                .andExpect(jsonPath("$.data.version").value(1));
+        mvc.perform(put("/api/v1/classrooms/{id}/lessons/{lesson}/aggregate",classId,lessonId)
+                .with(actor(teacher)).contentType(MediaType.APPLICATION_JSON).content(body.replace("\"expectedVersion\":0","\"expectedVersion\":-1")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/v1/classrooms/{id}/lessons/{lesson}/aggregate",classId,lessonId)
+                .with(actor(teacher)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("LESSON_VERSION_CONFLICT"));
     }
 
     private AccountEntity account(String username, AccountRole role) {

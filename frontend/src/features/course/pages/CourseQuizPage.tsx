@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, RefreshCw, XCircle } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/layout/WorkspaceLayout';
-import { Badge } from '@/components/ui/Badge';
+import { Badge } from '../components/CourseBadge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { courseApi, extractCourseError } from '../courseApi';
@@ -189,7 +189,7 @@ export function CourseQuizPage() {
         <div>
           <Link
             to={`/student/courses/${courseId}`}
-            className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+            className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to course
@@ -207,48 +207,46 @@ export function CourseQuizPage() {
         )}
 
         {activeAttempt && activeAttempt.status === 'IN_PROGRESS' ? (
-          <Card className="p-6 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
+          <Card className="bg-[#141518] border-[#26272b] p-6 space-y-6 shadow-none">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                <h2 className="text-base font-semibold text-slate-100">
                   Attempt #{activeAttempt.attemptNo}
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   {saveState === 'saving' && 'Saving answers...'}
                   {saveState === 'saved' && 'All changes saved'}
                   {saveState === 'error' && (
-                    <span className="text-red-600 dark:text-red-400">{saveError}</span>
+                    <span className="text-red-400">{saveError}</span>
                   )}
                   {saveState === 'idle' && 'Answers are saved automatically'}
                 </p>
               </div>
               {remainingSeconds !== null && (
                 <div
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-mono font-medium ${
-                    remainingSeconds <= 60
-                      ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300'
-                      : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200'
+                  className={`inline-flex items-center gap-1.5 text-sm font-mono font-medium ${
+                    remainingSeconds <= 60 ? 'text-red-400' : 'text-slate-200'
                   }`}
                   aria-live="polite"
                 >
-                  <Clock className="h-4 w-4" aria-hidden="true" />
+                  <Clock className="h-4 w-4 text-slate-400" aria-hidden="true" />
                   <span>{formatTimerSeconds(remainingSeconds)}</span>
                 </div>
               )}
             </div>
 
-            <div className="space-y-6">
+            <div className="divide-y divide-slate-800">
               {activeAttempt.questions.map((q, qIdx) => {
                 const selected = answersMap[q.id] ?? [];
                 const isMultiple = q.type === 'MULTIPLE_CHOICE';
                 return (
                   <fieldset
                     key={q.id}
-                    className="rounded-lg border border-slate-200 p-4 space-y-3 dark:border-slate-800"
+                    className="border-0 p-0 pt-6 first:pt-0 pb-6 last:pb-0 space-y-3"
                   >
-                    <legend className="px-1 text-sm font-medium text-slate-900 dark:text-slate-100">
+                    <legend className="text-sm font-medium text-slate-100">
                       {qIdx + 1}. {q.prompt}{' '}
-                      <span className="text-xs font-normal text-slate-500">({q.points} pts)</span>
+                      <span className="text-xs font-normal text-slate-600">({q.points} pts)</span>
                     </legend>
                     <div className="space-y-2">
                       {q.options.map((opt) => {
@@ -256,10 +254,10 @@ export function CourseQuizPage() {
                         return (
                           <label
                             key={opt.id}
-                            className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition ${
+                            className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors ${
                               checked
-                                ? 'border-blue-500 bg-blue-50/60 dark:border-blue-500 dark:bg-blue-950/30'
-                                : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50'
+                                ? 'border-slate-600 bg-slate-800/70 text-slate-100'
+                                : 'border-slate-800 text-slate-300 hover:bg-slate-800/40'
                             }`}
                           >
                             <input
@@ -267,9 +265,9 @@ export function CourseQuizPage() {
                               name={`question-${q.id}`}
                               checked={checked}
                               onChange={() => handleSelectOption(q.id, opt.id, isMultiple)}
-                              className="h-4 w-4 text-blue-600 focus:ring-blue-500"
+                              className="h-4 w-4 accent-[#d64527] focus:ring-[#d64527]"
                             />
-                            <span className="text-slate-800 dark:text-slate-200">{opt.text}</span>
+                            <span>{opt.text}</span>
                           </label>
                         );
                       })}
@@ -279,38 +277,47 @@ export function CourseQuizPage() {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-800 pt-4">
               {!confirmSubmit ? (
-                <Button variant="primary" onClick={() => setConfirmSubmit(true)}>
+                <button
+                  type="button"
+                  onClick={() => setConfirmSubmit(true)}
+                  className="inline-flex items-center justify-center rounded-lg bg-[#d64527] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#b8381d] active:bg-[#9f2f18] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] focus-visible:ring-offset-2 focus-visible:ring-offset-[#141518]"
+                >
                   Submit quiz
-                </Button>
+                </button>
               ) : (
                 <div className="flex items-center gap-2">
-                  <span className="text-sm text-slate-600 dark:text-slate-400">
+                  <span className="text-sm text-slate-400">
                     Submit this attempt?
                   </span>
-                  <Button
-                    variant="primary"
+                  <button
+                    type="button"
                     onClick={handleSubmitAttempt}
                     disabled={submitMutation.isPending}
+                    className="inline-flex items-center justify-center rounded-lg bg-[#d64527] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#b8381d] active:bg-[#9f2f18] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] focus-visible:ring-offset-2 focus-visible:ring-offset-[#141518] disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {submitMutation.isPending ? 'Submitting...' : 'Confirm submit'}
-                  </Button>
-                  <Button variant="ghost" onClick={() => setConfirmSubmit(false)}>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmSubmit(false)}
+                    className="inline-flex items-center justify-center rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                  >
                     Cancel
-                  </Button>
+                  </button>
                 </div>
               )}
             </div>
           </Card>
         ) : activeAttempt && activeAttempt.status === 'SUBMITTED' ? (
-          <Card className="p-6 space-y-6">
+          <Card className="bg-[#141518] border-[#26272b] p-6 space-y-6 shadow-none">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   Attempt #{activeAttempt.attemptNo} Result
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Submitted: {formatUtcToVn(activeAttempt.submittedAt)}
                 </p>
               </div>
@@ -386,90 +393,105 @@ export function CourseQuizPage() {
           </Card>
         ) : (
           <div className="space-y-6">
-            <Card className="p-6 space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={quiz.mandatory ? 'warning' : 'default'}>
-                  {quiz.mandatory ? 'Mandatory' : 'Optional'}
-                </Badge>
-                <Badge variant="default">
-                  {quiz.completionRule === 'PASSING_SCORE'
-                    ? `Passing score: ${quiz.passingScore ?? 0}%`
-                    : 'Complete by submitting'}
-                </Badge>
-                {quiz.completed && <Badge variant="success">Completed</Badge>}
+            <Card className="bg-[#141518] border-[#26272b] p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#A1A1AA]">
+                  <span>{quiz.mandatory ? 'Mandatory' : 'Optional'}</span>
+                  <span aria-hidden="true" className="text-[#52525B]">·</span>
+                  <span>{quiz.questionCount} {quiz.questionCount === 1 ? 'question' : 'questions'}</span>
+                  <span aria-hidden="true" className="text-[#52525B]">·</span>
+                  <span>
+                    {quiz.completionRule === 'PASSING_SCORE'
+                      ? `Passing score: ${quiz.passingScore ?? 0}%`
+                      : 'Complete by submitting'}
+                  </span>
+                  {quiz.completed && (
+                    <>
+                      <span aria-hidden="true" className="text-[#52525B]">·</span>
+                      <span className="inline-flex items-center gap-1 text-slate-300">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                        Completed
+                      </span>
+                    </>
+                  )}
+                </div>
+                {quiz.title && (
+                  <h1 className="text-xl font-bold text-slate-100">{quiz.title}</h1>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 border-y border-slate-800 py-4 text-sm sm:grid-cols-4">
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Attempts used</div>
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Attempts used</div>
                   <div className="font-semibold text-slate-900 dark:text-slate-100">{attemptsUsed}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Remaining</div>
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Remaining</div>
                   <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {attemptsRemaining === null ? 'Unlimited' : attemptsRemaining}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Time limit</div>
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Time limit</div>
                   <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {quiz.timeLimitSeconds ? formatTimerSeconds(quiz.timeLimitSeconds) : 'No limit'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Official score</div>
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Official score</div>
                   <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {officialScore !== null ? `${officialScore}%` : '—'}
                   </div>
                 </div>
               </div>
 
-              <div className="pt-2">
-                <Button
-                  variant="primary"
+              <div>
+                <button
+                  type="button"
                   onClick={handleStartOrResume}
                   disabled={!canStart || startMutation.isPending}
+                  className="inline-flex items-center justify-center rounded-lg bg-[#d64527] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#b8381d] active:bg-[#9f2f18] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] focus-visible:ring-offset-2 focus-visible:ring-offset-[#141518] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {startMutation.isPending
                     ? 'Loading...'
                     : inProgressAttemptId
                       ? 'Resume attempt'
                       : 'Start new attempt'}
-                </Button>
+                </button>
               </div>
             </Card>
 
             {attempts.length > 0 && (
-              <Card className="p-5 space-y-3">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              <Card className="bg-[#141518] border-[#26272b] p-5 space-y-3">
+                <h2 className="text-base font-semibold text-slate-100">
                   Attempt History
                 </h2>
-                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                <ul className="divide-y divide-slate-800">
                   {attempts.map((att) => (
                     <li key={att.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                       <div className="space-y-0.5">
-                        <div className="font-medium text-slate-900 dark:text-slate-100">
+                        <div className="font-medium text-slate-100">
                           Attempt #{att.attemptNo} · {att.status === 'IN_PROGRESS' ? 'In progress' : 'Submitted'}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                        <div className="text-xs text-slate-600 dark:text-slate-400">
                           Started: {formatUtcToVn(att.startedAt)}
                         </div>
                       </div>
                       <div className="flex items-center gap-3">
                         {att.score !== null && (
-                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          <span className="font-semibold text-slate-100">
                             {att.score}%
                           </span>
                         )}
-                        <Button
-                          variant="secondary"
-                          size="sm"
+                        <button
+                          type="button"
                           onClick={() =>
                             att.status === 'IN_PROGRESS' ? handleStartOrResume() : setActiveAttempt(att)
                           }
+                          className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-900 transition-colors hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-100"
                         >
                           {att.status === 'IN_PROGRESS' ? 'Resume' : 'View'}
-                        </Button>
+                        </button>
                       </div>
                     </li>
                   ))}

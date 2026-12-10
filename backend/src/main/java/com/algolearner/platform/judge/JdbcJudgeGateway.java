@@ -11,17 +11,24 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import com.algolearner.platform.common.exception.AppException;
+import com.algolearner.platform.admin.CodeLanguagePolicyService;
 
 /** No process execution exists in this API-side adapter. A separate worker leases persisted jobs. */
 @Service
 @Profile("!mock")
 public class JdbcJudgeGateway implements JudgeGateway {
+    private CodeLanguagePolicyService languagePolicy;
+
+    void languagePolicy(CodeLanguagePolicyService policy) { this.languagePolicy = policy; }
+
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
     @Autowired
-    public JdbcJudgeGateway(NamedParameterJdbcTemplate jdbc,ObjectMapper json,PlatformTransactionManager manager) {
+    public JdbcJudgeGateway(NamedParameterJdbcTemplate jdbc,ObjectMapper json,PlatformTransactionManager manager,
+            CodeLanguagePolicyService languagePolicy) {
         this(jdbc,json,new TransactionTemplate(manager));
+        this.languagePolicy = languagePolicy;
     }
     public JdbcJudgeGateway(NamedParameterJdbcTemplate jdbc,ObjectMapper json,TransactionTemplate tx) {
         this.jdbc=jdbc;this.json=json;this.tx=tx;
@@ -30,10 +37,11 @@ public class JdbcJudgeGateway implements JudgeGateway {
     @Override public UUID run(CodeEvaluationRequest r) { return enqueue(r,true,false); }
     @Override public UUID rejudge(CodeEvaluationRequest r) { return enqueue(r,false,true); }
     private UUID enqueue(CodeEvaluationRequest original,boolean run,boolean rejudge) {
+        if(original.customRun() && !run)throw new IllegalArgumentException("Custom input is available only for RUN");
         JudgePolicy.validate(original);
         var r=run ? new CodeEvaluationRequest(original.ownerId(),original.questionId(),original.attemptId(),original.source(),original.language(),
                 original.testCases().stream().filter(TestCaseSnapshot::sample).toList(),original.requestKey(),original.generation(),original.feedback(),
-                original.scope(),original.resourceId(),original.revisionId(),original.limits()) : original;
+                original.scope(),original.resourceId(),original.revisionId(),original.limits(),original.functionSpec(),original.customRun()) : original;
         if(r.testCases().isEmpty()) throw new IllegalArgumentException("RUN requires sample testcases");
         return tx.execute(status -> {
             // Serialize each owner's admission and rolling RUN quota atomically across API instances.
@@ -47,6 +55,7 @@ public class JdbcJudgeGateway implements JudgeGateway {
                 if(!previous.equals(r)) throw failure(HttpStatus.CONFLICT,"JUDGE_IDEMPOTENCY_CONFLICT");
                 return (UUID)existing.getFirst().get("id");
             }
+            if (!rejudge && languagePolicy != null) languagePolicy.requireEnabled(r.language().name());
             if(run && jdbc.queryForObject("SELECT COUNT(*) FROM tbl_judge_job WHERE owner_id=:owner AND mode='RUN' AND created_at>clock_timestamp()-INTERVAL '60 seconds'",params,Long.class)>=5)
                 throw failure(HttpStatus.TOO_MANY_REQUESTS,"JUDGE_RUN_RATE_LIMIT");
             UUID submission = null;
@@ -62,7 +71,7 @@ public class JdbcJudgeGateway implements JudgeGateway {
                 } else {
                     var previous = decode((String)previousJobs.getFirst().get("payload"),CodeEvaluationRequest.class);
                     var sameGeneration = new CodeEvaluationRequest(r.ownerId(),r.questionId(),r.attemptId(),r.source(),r.language(),
-                            r.testCases(),r.requestKey(),previous.generation(),r.feedback(),r.scope(),r.resourceId(),r.revisionId(),r.limits());
+                            r.testCases(),r.requestKey(),previous.generation(),r.feedback(),r.scope(),r.resourceId(),r.revisionId(),r.limits(),r.functionSpec(),r.customRun());
                     if(rejudge) {
                         if(!sameSubmissionIdentity(previous,r))throw failure(HttpStatus.CONFLICT,"JUDGE_IDEMPOTENCY_CONFLICT");
                         long latest=jdbc.queryForObject("SELECT MAX(generation) FROM tbl_judge_job WHERE owner_id=:owner AND request_key=:key AND mode='SUBMIT'",params,Long.class);

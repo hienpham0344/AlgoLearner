@@ -115,9 +115,9 @@ for (const username of ['learner', 'teacher']) {
   test(`4.2 ${username} account menu opens profile and matching settings tabs`, async ({ page }) => {
     await signIn(page, 'http://127.0.0.1:3100', `${username}@example.test`);
     const menu = page.locator('.dashboard-profile-menu');
-    await expect(page.getByLabel('Account menu')).toBeVisible();
+    await expect(page.locator('summary:visible').filter({ hasText: 'Account menu' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'My profile', exact: true })).toHaveCount(0);
-    await page.getByLabel('Account menu').click();
+    await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
     const profileLink = menu.getByRole('link', { name: username, exact: true });
     await expect(profileLink).toBeVisible();
     await profileLink.focus();
@@ -127,7 +127,7 @@ for (const username of ['learner', 'teacher']) {
 
     for (const [label, tab] of [['Profile settings', 'profile'], ['Account security', 'security']]) {
       await page.getByRole('link', { name: 'Workspace', exact: true }).click();
-      await page.getByLabel('Account menu').click();
+      await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
       await menu.getByRole('link', { name: label, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/profile\\?tab=${tab}$`));
       await expect(page.getByRole('tab', { name: tab === 'profile' ? 'Profile' : 'Security', exact: true }))
@@ -414,7 +414,8 @@ test('4.3 does not reuse a previous account classroom list after sign out', asyn
   await page.goto(`${base}/teacher/classrooms`);
   await expect(page.getByRole('heading', { name: 'Teacher private classroom' })).toBeVisible();
   await page.getByRole('link', { name: 'Dashboard' }).click();
-  await page.getByLabel('Account menu').click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, base, 'student');
   await page.evaluate(() => {
@@ -449,10 +450,10 @@ test('4.2 does not reuse another teacher profile after sign out', async ({ page 
   await page.goto(`${base}/profile`);
   await expect(page.getByRole('textbox', { name: 'Display name' })).toHaveValue('Private teacher profile');
   await page.getByRole('link', { name: 'Workspace' }).click();
-  await page.getByLabel('Account menu').click();
+  await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, base, 'teacher2');
-  await page.getByLabel('Account menu').click();
+  await page.locator('summary:visible').filter({ hasText: 'Account menu' }).click();
   await page.locator('.dashboard-profile-menu').getByRole('link', { name: 'teacher2', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Display name' })).toHaveValue('Second teacher profile');
 });

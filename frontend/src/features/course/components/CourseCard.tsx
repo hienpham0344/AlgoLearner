@@ -11,40 +11,57 @@ interface CourseCardProps {
   hasUpdate?: boolean;
 }
 
-function getLevelPillClass(level: CourseLevel | null | undefined): string {
+function getActiveDifficultyBars(level: CourseLevel | null | undefined): number {
   switch (level) {
     case 'BEGINNER':
-      return 'border border-emerald-400/40 bg-emerald-500/10 text-emerald-300 backdrop-blur-sm';
+      return 1;
     case 'INTERMEDIATE':
-      return 'border border-amber-400/40 bg-amber-500/10 text-amber-300 backdrop-blur-sm';
+      return 2;
     case 'ADVANCED':
-      return 'border border-rose-400/40 bg-rose-500/10 text-rose-300 backdrop-blur-sm';
+      return 3;
     default:
-      return 'border border-slate-400/40 bg-slate-500/10 text-slate-300 backdrop-blur-sm';
+      return 0;
   }
 }
 
-function getTopicPillClass(topic: string): string {
-  const normalized = topic.trim().toLowerCase();
-  if (normalized === 'algorithms') {
-    return 'border border-sky-400/30 bg-sky-500/10 text-sky-300';
-  }
-  if (normalized === 'dynamic programming') {
-    return 'border border-indigo-400/30 bg-indigo-500/10 text-indigo-300';
-  }
-  if (normalized === 'graphs') {
-    return 'border border-cyan-400/30 bg-cyan-500/10 text-cyan-300';
-  }
-  if (normalized === 'data structures') {
-    return 'border border-purple-400/30 bg-purple-500/10 text-purple-300';
-  }
-  if (normalized === 'mathematics') {
-    return 'border border-fuchsia-400/30 bg-fuchsia-500/10 text-fuchsia-300';
-  }
-  return 'border border-slate-400/30 bg-slate-500/10 text-slate-300';
+export function DifficultyBars({ level }: { level: CourseLevel | null | undefined }) {
+  const activeBars = getActiveDifficultyBars(level);
+  return (
+    <svg
+      viewBox="0 0 14 14"
+      className="h-3.5 w-3.5 shrink-0"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="1.5"
+        y="8.5"
+        width="2.5"
+        height="4"
+        rx="0.75"
+        fill={activeBars >= 1 ? '#A1A1AA' : '#3F3F46'}
+      />
+      <rect
+        x="5.75"
+        y="5.5"
+        width="2.5"
+        height="7"
+        rx="0.75"
+        fill={activeBars >= 2 ? '#A1A1AA' : '#3F3F46'}
+      />
+      <rect
+        x="10"
+        y="2.5"
+        width="2.5"
+        height="10"
+        rx="0.75"
+        fill={activeBars >= 3 ? '#A1A1AA' : '#3F3F46'}
+      />
+    </svg>
+  );
 }
 
-function StatusIndicator({ status }: { status: ProgressStatus }) {
+export function StatusIndicator({ status }: { status: ProgressStatus }) {
   if (status === 'COMPLETED') {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
@@ -83,14 +100,16 @@ export function CourseCard({ course, enrollmentStatus, progressPercent, hasUpdat
     <Card className="relative z-0 flex flex-col justify-between gap-4 bg-[#141518] border-[#26272b] p-5 transition-[transform,box-shadow,border-color] duration-300 delay-75 ease-[cubic-bezier(0.22,1,0.36,1)] hover:z-10 hover:delay-0 hover:-translate-y-1 hover:scale-[1.015] hover:border-[#d64527]/70 hover:shadow-[0_18px_36px_-12px_rgba(0,0,0,0.55)] focus-within:z-10 focus-within:delay-0 focus-within:-translate-y-1 focus-within:scale-[1.015] focus-within:border-[#d64527]/70 focus-within:shadow-[0_18px_36px_-12px_rgba(0,0,0,0.55)] motion-reduce:transition-none motion-reduce:hover:transform-none motion-reduce:focus-within:transform-none">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-medium ${getLevelPillClass(course.level)}`}>
-              {formatLevelLabel(course.level)}
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-[#A1A1AA]">
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              <DifficultyBars level={course.level} />
+              <span>{formatLevelLabel(course.level)}</span>
             </span>
             {course.topic && (
-              <span className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-medium ${getTopicPillClass(course.topic)}`}>
-                {course.topic}
-              </span>
+              <>
+                <span aria-hidden="true" className="text-[#52525B]">·</span>
+                <span className="truncate">{course.topic}</span>
+              </>
             )}
           </div>
           {enrollmentStatus && <StatusIndicator status={enrollmentStatus} />}
@@ -159,7 +178,11 @@ export function CourseCard({ course, enrollmentStatus, progressPercent, hasUpdat
 
         <Link
           to={`/student/courses/${course.id}`}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-900 transition hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 ${
+            enrollmentStatus === 'IN_PROGRESS'
+              ? 'bg-[#d64527] text-white hover:bg-[#b8381d] focus-visible:ring-[#d64527]'
+              : 'bg-slate-100 text-slate-900 hover:bg-white focus-visible:ring-sky-500'
+          }`}
         >
           <span>{ctaLabel}</span>
           <ArrowRight className="h-4 w-4" aria-hidden="true" />

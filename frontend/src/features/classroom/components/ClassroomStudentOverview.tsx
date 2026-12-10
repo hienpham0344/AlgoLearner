@@ -5,7 +5,6 @@ import type { ClassroomShellModel } from '../hooks/useClassroomShellData';
 import { classroomHref } from '../navigation/classroomNavigation';
 import { ClassroomAnnouncementPreview } from './ClassroomAnnouncementPreview';
 import { ClassroomModuleSkeleton, ClassroomPendingText } from './ClassroomContentSkeletons';
-import { AvailabilityBadge } from './AvailabilityBadge';
 
 export function ClassroomStudentOverview({ model }: { model: ClassroomShellModel }) {
   const source = useClassroomSource();
@@ -37,7 +36,7 @@ export function ClassroomStudentOverview({ model }: { model: ClassroomShellModel
               <div className="flex items-center gap-3.5 min-w-0"><span className="classroom-module-number-card" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                 <div className="min-w-0"><h3 className="text-sm font-bold text-slate-900 truncate">{lesson.title}</h3><p className="text-xs text-slate-600">{lesson.completionMode === 'MANUAL' ? 'Manual completion' : 'Linked activity required'} · {lesson.materialCount ?? lesson.attachments.length} materials</p></div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">{!source.isPreview && lesson.progress?.completed ? <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800"><CheckCircle2 size={12} aria-hidden="true" />Completed</span> : <AvailabilityBadge status="AVAILABLE" />}<ArrowUpRight size={15} className="text-slate-600" aria-hidden="true" /></div>
+              <div className="flex items-center gap-2 shrink-0">{!source.isPreview && lesson.progress?.completed ? <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><CheckCircle2 size={14} aria-hidden="true" />Completed</span> : <span className="inline-flex items-center gap-1.5 text-xs text-slate-600"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />Available</span>}<ArrowUpRight size={15} className="text-slate-600" aria-hidden="true" /></div>
             </Link>)}</div>}
       </section>
       <section className="classroom-glass-card p-6"><h2 className="text-base font-bold text-slate-900 mb-2">Class Syllabus &amp; Description</h2><p className="text-sm text-slate-600 whitespace-pre-wrap leading-relaxed">{classroom.description || 'No description provided yet.'}</p></section>
@@ -80,7 +79,7 @@ export function ClassroomStudentOverview({ model }: { model: ClassroomShellModel
         loading={model.announcementsPending} error={model.announcementsError}
         onViewAll={() => navigate(href('announcements'))} onOpen={id => navigate(href('announcements', id))} />
       {counts.classmates.status === 'ready' && <section className="classroom-glass-card p-5 flex items-center justify-between gap-3">
-        <p className="text-sm font-bold text-slate-900">{counts.classmates.value} active classmates</p><Link to={href('classmates')} className="text-xs font-bold text-indigo-700 hover:underline">View roster →</Link>
+        <p className="text-sm font-bold text-slate-900">{counts.classmates.value} active classmates</p><Link to={href('classmates')} className="text-xs font-bold text-[#d64527] hover:underline">View roster →</Link>
       </section>}
     </aside>
   </div>;

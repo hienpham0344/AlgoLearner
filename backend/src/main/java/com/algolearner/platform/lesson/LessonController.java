@@ -83,6 +83,14 @@ public class LessonController {
         return ApiResponse.success(service.update(actor(auth), classId, lessonId, request));
     }
 
+    @PutMapping("/{lessonId}/aggregate")
+    @Operation(summary = "Atomically save lesson content, ordered activity links and completion rule using its current version")
+    public ApiResponse<LessonDtos.LessonDetailView> updateAggregate(Authentication auth,
+            @PathVariable UUID classId, @PathVariable UUID lessonId,
+            @Valid @RequestBody LessonDtos.UpdateAggregateLessonRequest request) {
+        return ApiResponse.success(service.updateAggregate(actor(auth), classId, lessonId, request));
+    }
+
     @DeleteMapping("/{lessonId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Permanently delete a lesson if no progress/submissions exist (Teacher owner only)")

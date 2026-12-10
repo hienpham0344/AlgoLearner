@@ -32,11 +32,11 @@ export function useJudgeSubmit(options: UseJudgeSubmitOptions = {}) {
   const isSubmittingRef = useRef<boolean>(false);
   const lastSubmitTimeRef = useRef<number>(0);
   const lastSubmittedSignatureRef = useRef<string>('');
-  const pollTimerRef = useRef<any>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isMountedRef = useRef<boolean>(true);
 
   const cleanupPolling = useCallback(() => {
-    if (pollTimerRef.current) {
+    if (pollTimerRef.current !== null) {
       clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
@@ -105,7 +105,7 @@ export function useJudgeSubmit(options: UseJudgeSubmitOptions = {}) {
               setPipelineState('timeout');
             }
           }
-        } catch (err: any) {
+        } catch (err) {
           if (!isMountedRef.current) return;
           // In case of transient network error during polling, keep polling up to maxAttempts
           if (attempts >= maxAttempts) {
@@ -166,7 +166,7 @@ export function useJudgeSubmit(options: UseJudgeSubmitOptions = {}) {
         pollSubmission(initialSubmission.id, request.problemId);
 
         return initialSubmission;
-      } catch (err: any) {
+      } catch (err) {
         isSubmittingRef.current = false;
         cleanupPolling();
 

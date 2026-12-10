@@ -283,7 +283,9 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
   try {
     storage.setItem('algolearner_token', 'real-admin-jwt');
     let listCalls = 0;
+    const backendRequests = [];
     axios.defaults.adapter = async config => {
+      backendRequests.push(config.url);
       if (config.url === '/admin/accounts') {
         listCalls += 1;
         return {
@@ -293,6 +295,18 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
             data: {
               items: [{ id: 'stu-1', username: 'student1', email: 's1@example.test', role: 'STUDENT', status: 'ACTIVE', createdAt: '2026-11-19T00:00:00Z' }],
               pagination: { page: 0, size: 20, totalElements: 1, totalPages: 1, isFirst: true, isLast: true },
+            },
+          },
+        };
+      }
+      if (config.url === '/notifications' || config.url === '/notifications/unread-count') {
+        return {
+          status: 200, statusText: 'OK', config, headers: {},
+          data: {
+            success: true,
+            data: config.url.endsWith('/unread-count') ? { unreadCount: 0 } : {
+              items: [],
+              pagination: { page: 0, size: 20, totalElements: 0, totalPages: 0, isFirst: true, isLast: true },
             },
           },
         };
@@ -328,8 +342,11 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
     });
     await flush();
 
-    assert.ok(listCalls >= 1, 'the live list and derived overview must use the backend');
+    assert.equal(listCalls, 7, 'the live list and six status totals must use the backend');
     const liveListCalls = listCalls;
+    assert.ok(backendRequests.includes('/notifications'));
+    assert.ok(backendRequests.includes('/notifications/unread-count'));
+    const liveRequestCount = backendRequests.length;
     assert.match(container.textContent, /student1/);
     assert.doesNotMatch(container.textContent, /Backend connection is required/);
 
@@ -345,7 +362,10 @@ test('CRITICAL-1: AdminAccountsPage loads accounts when source is unknown in pro
     assert.ok(resetButton);
     assert.equal(resetButton.disabled, false);
     assert.match(container.textContent, /alex_chen/);
+    await act(async () => { await queryClient.invalidateQueries(); });
+    await flush();
     assert.equal(listCalls, liveListCalls);
+    assert.equal(backendRequests.length, liveRequestCount);
   } finally {
     await act(async () => { root.unmount(); });
     queryClient.clear();

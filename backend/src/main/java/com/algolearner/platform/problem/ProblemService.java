@@ -33,7 +33,12 @@ public class ProblemService implements PublicProblemCatalog {
             Feedback feedback,
             ProblemDtos.Difficulty difficulty,
             @Size(max = 30) Set<@NotBlank @Size(max = 80) String> tags,
-            @Size(max = 100000) String editorial) {
+            @Size(max = 100000) String editorial,
+            com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) {
+        public Content(String title, String statement, Set<Language> languages, List<TestCaseSnapshot> testCases,
+                Limits limits, Feedback feedback, ProblemDtos.Difficulty difficulty, Set<String> tags, String editorial) {
+            this(title,statement,languages,testCases,limits,feedback,difficulty,tags,editorial,null);
+        }
         public Content(
                 String title,
                 String statement,
@@ -48,7 +53,10 @@ public class ProblemService implements PublicProblemCatalog {
     public record CodeInput(
             @NotBlank @Size(max = 65536) String source,
             @NotNull Language language,
-            @NotBlank @Size(max = 64) String requestKey) {}
+            @NotBlank @Size(max = 64) String requestKey,
+            @Size(max = 65536) String customInput) {
+        public CodeInput(String source, Language language, String requestKey) { this(source,language,requestKey,null); }
+    }
 
     public record View(
             UUID id,
@@ -58,7 +66,13 @@ public class ProblemService implements PublicProblemCatalog {
             Set<Language> languages,
             List<TestCaseSnapshot> samples,
             Limits limits,
-            String status) {}
+            String status,
+            com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) {
+        public View(UUID id, UUID revisionId, String title, String statement, Set<Language> languages,
+                List<TestCaseSnapshot> samples, Limits limits, String status) {
+            this(id,revisionId,title,statement,languages,samples,limits,status,null);
+        }
+    }
 
     public record Contribution(
             UUID id,
@@ -142,6 +156,12 @@ public class ProblemService implements PublicProblemCatalog {
                 || !Set.of("DRAFT", "REJECTED", "CHANGES_REQUESTED")
                         .contains(row.get("review_status")))
             throw failure(HttpStatus.CONFLICT, "PROBLEM_NOT_EDITABLE");
+        // Older authoring clients omit the new signature field; do not silently change execution format.
+        var previousSignature = snapshot(row).functionSpec();
+        if (content != null && content.functionSpec() == null && previousSignature != null) {
+            content = new Content(content.title(),content.statement(),content.languages(),content.testCases(),
+                    content.limits(),content.feedback(),content.difficulty(),content.tags(),content.editorial(),previousSignature);
+        }
         validate(content);
         revision(id, content);
         jdbc.update(
@@ -173,7 +193,7 @@ public class ProblemService implements PublicProblemCatalog {
                 id,
                 approve ? ProblemDtos.ReviewDecision.APPROVE : ProblemDtos.ReviewDecision.REJECT,
                 reason,
-                approve);
+                false);
     }
 
     @Transactional
@@ -412,6 +432,9 @@ SELECT p.id,r.title,p.review_status AS status,p.status AS publication_status,p.r
     @Transactional
     public UUID evaluate(UUID actor, UUID id, CodeInput input, boolean run) {
         requireRole(actor, "STUDENT", "TEACHER");
+        if(input.source()==null || input.source().isBlank()
+                || input.source().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536)
+            throw failure(HttpStatus.BAD_REQUEST,"INVALID_SOURCE");
         if (input.requestKey() == null || input.requestKey().length() > 64)
             throw failure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_KEY");
         var row = problem(id, true);
@@ -419,6 +442,13 @@ SELECT p.id,r.title,p.review_status AS status,p.status AS publication_status,p.r
         var content = snapshot(row);
         if (!content.languages().contains(input.language()))
             throw failure(HttpStatus.BAD_REQUEST, "LANGUAGE_NOT_ALLOWED");
+        boolean customRun = input.customInput() != null;
+        if (customRun && (!run || input.customInput().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 65536))
+            throw failure(HttpStatus.BAD_REQUEST,"INVALID_CUSTOM_RUN");
+        if (customRun && content.functionSpec()!=null) {
+            try { content.functionSpec().validateInput(input.customInput()); }
+            catch(IllegalArgumentException invalid) { throw failure(HttpStatus.BAD_REQUEST,"INVALID_FUNCTION_INPUT"); }
+        }
         var r =
                 new CodeEvaluationRequest(
                         actor,
@@ -426,14 +456,14 @@ SELECT p.id,r.title,p.review_status AS status,p.status AS publication_status,p.r
                         null,
                         input.source(),
                         input.language(),
-                        content.testCases(),
+                        customRun ? List.of(new TestCaseSnapshot(input.customInput(),null,true,false)) : content.testCases(),
                         "public:" + id + ":" + input.requestKey(),
                         0,
-                        content.feedback(),
+                        run ? Feedback.FULL_DETAILS : content.feedback(),
                         SubmissionScope.PUBLIC_PROBLEM,
                         id,
                         content.revisionId(),
-                        content.limits());
+                        content.limits(), content.functionSpec(), customRun);
         return run ? judge.run(r) : judge.submit(r);
     }
 
@@ -557,7 +587,7 @@ WHERE owner_id=:owner AND status='ACCEPTED' ORDER BY created_at
                 s.languages(),
                 ProblemPolicy.publicSamples(s.testCases()),
                 s.limits(),
-                status);
+                status, s.functionSpec());
     }
 
     public static PageResponse<Submission> submissionHistory(
@@ -687,7 +717,7 @@ SELECT EXISTS(SELECT FROM tbl_submission WHERE scope='PUBLIC_PROBLEM' AND resour
                         c.feedback(),
                         c.difficulty(),
                         c.tags(),
-                        c.editorial());
+                        c.editorial(), c.functionSpec());
         var params = new HashMap<String, Object>();
         params.put("revision", revision);
         params.put("problem", id);
@@ -788,6 +818,8 @@ SELECT EXISTS(SELECT FROM tbl_submission WHERE scope='PUBLIC_PROBLEM' AND resour
                 || c.limits().compileSeconds() > 10
                 || c.limits().runtimeMillis() < 1
                 || c.limits().runtimeMillis() > 5000
+                || c.limits().memoryLimitMb() < 16
+                || c.limits().memoryLimitMb() > 512
                 || c.limits().outputBytes() < 1
                 || c.limits().outputBytes() > 65536
                 || c.feedback() == null)
@@ -800,6 +832,10 @@ SELECT EXISTS(SELECT FROM tbl_submission WHERE scope='PUBLIC_PROBLEM' AND resour
                     b = t.expectedOutput().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             if (a > 65536 || b > 65536) throw failure(HttpStatus.BAD_REQUEST, "INVALID_TESTCASE");
             bytes += a + b;
+            if (c.functionSpec() != null) {
+                try { c.functionSpec().validateTestCase(t.input(), t.expectedOutput()); }
+                catch (IllegalArgumentException failure) { throw failure(HttpStatus.BAD_REQUEST, "INVALID_FUNCTION_TESTCASE"); }
+            }
         }
         if (bytes > 1048576 || c.testCases().stream().noneMatch(TestCaseSnapshot::sample))
             throw failure(HttpStatus.BAD_REQUEST, "INVALID_TESTCASE");

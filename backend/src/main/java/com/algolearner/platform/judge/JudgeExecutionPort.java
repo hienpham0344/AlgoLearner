@@ -10,9 +10,14 @@ public interface JudgeExecutionPort {
 
     record ExecutionRequest(JudgeLanguage language, JudgeProblemFormat format, String sourceCode,
             String starterCode, int timeLimitMs, int memoryLimitMb, boolean official,
-            List<TestCase> testCases) {
+            List<TestCase> testCases, JudgeFunctionSpec functionSpec) {
+        public ExecutionRequest(JudgeLanguage language, JudgeProblemFormat format, String sourceCode, String starterCode,
+                int timeLimitMs, int memoryLimitMb, boolean official, List<TestCase> testCases) {
+            this(language,format,sourceCode,starterCode,timeLimitMs,memoryLimitMb,official,testCases,null);
+        }
         public ExecutionRequest {
             testCases = List.copyOf(testCases);
+            functionSpec = format == JudgeProblemFormat.FUNCTION_METHOD ? (functionSpec == null ? JudgeFunctionSpec.DEFAULT : functionSpec) : null;
         }
     }
 

@@ -67,6 +67,8 @@ export interface RunCaseResult {
 export interface RunResult {
   verdict: PracticeVerdict;
   cases: RunCaseResult[];
+  runtimeMs?: number | null;
+  compilerOutput?: string | null;
 }
 
 /** SRS 4.8 Official submission returned by POST .../submit and GET .../submissions/me */
@@ -158,7 +160,11 @@ export interface PublicEvaluationResult {
     input: string | null;
     expectedOutput: string | null;
     actualOutput: string | null;
+    stdout?: string | null;
+    stderr?: string | null;
+    runtimeMs?: number | null;
   }>;
+  compilerOutput?: string | null;
   runtimeMs: number | null;
   memoryUsedKb: number | null;
 }
@@ -255,3 +261,60 @@ export interface SavedDraftMetadata {
   updatedAt: string;
 }
 
+
+
+export type ProblemReviewStatus = 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'CHANGES_REQUESTED' | 'REJECTED';
+export type ProblemPublicationStatus = 'DRAFT' | 'PUBLISHED' | 'UNPUBLISHED' | 'ARCHIVED';
+export type ProblemFeedbackMode = 'PASS_FAIL' | 'TESTCASE_STATUS' | 'FULL_DETAILS';
+
+export type JudgeValueType =
+  | 'INT' | 'LONG' | 'DOUBLE' | 'BOOLEAN' | 'STRING'
+  | 'INT_ARRAY' | 'LONG_ARRAY' | 'DOUBLE_ARRAY' | 'BOOLEAN_ARRAY' | 'STRING_ARRAY';
+
+export interface TeacherProblemTestCase {
+  input: string;
+  expectedOutput: string;
+  sample: boolean;
+  allowDetails: boolean;
+}
+
+export interface TeacherProblemLimits {
+  compileSeconds: number;
+  runtimeMillis: number;
+  outputBytes: number;
+  memoryLimitMb: number;
+}
+
+export interface TeacherProblemFunctionSpec {
+  name: string;
+  parameterTypes: JudgeValueType[];
+  returnType: JudgeValueType;
+}
+
+export interface TeacherProblemContent {
+  title: string;
+  statement: string;
+  languages: PracticeLanguage[];
+  testCases: TeacherProblemTestCase[];
+  limits: TeacherProblemLimits;
+  feedback: ProblemFeedbackMode;
+  difficulty: PublicProblemDifficulty;
+  tags: string[];
+  editorial: string | null;
+  functionSpec?: TeacherProblemFunctionSpec | null;
+}
+
+export interface TeacherProblemSummary {
+  id: string;
+  title: string;
+  status: ProblemReviewStatus;
+  createdAt: string;
+}
+
+export interface TeacherProblemContribution {
+  id: string;
+  status: ProblemReviewStatus;
+  reviewReason: string | null;
+  publicationStatus: ProblemPublicationStatus;
+  content: TeacherProblemContent & { revisionId?: string };
+}

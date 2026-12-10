@@ -561,6 +561,7 @@ function AccountStatusTabs({ tabs, active, onSelect }: {
   }
 
   return (
+    <>
       <div className="admin-acct-tabs" role="tablist" aria-label="Filter accounts by status">
         <div className="admin-acct-tab-rail" ref={railRef} role="none">
         {tabs.map((tab, index) => (
@@ -584,6 +585,26 @@ function AccountStatusTabs({ tabs, active, onSelect }: {
         {indicator && <span className="admin-acct-tab-indicator" style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width }} aria-hidden="true" />}
         </div>
       </div>
+      <div className="admin-acct-mobile-status" role="group" aria-label="Account status navigation">
+        {tabs.slice(0, 3).map((tab) => (
+          <button key={tab.id} type="button" aria-pressed={active === tab.id} onClick={() => onSelect(tab.id)}>
+            <span>{tab.label}</span>{tab.count !== undefined && <small>{tab.count}</small>}
+          </button>
+        ))}
+        <div className="admin-acct-mobile-more" data-active={tabs.slice(3).some((tab) => tab.id === active)}>
+          <Select
+            aria-label="More account statuses"
+            value={tabs.slice(3).some((tab) => tab.id === active) ? active : 'MORE'}
+            onValueChange={(value) => onSelect(value as LiveStatusTab)}
+            className="admin-acct-mobile-more-trigger"
+            menuClassName="admin-acct-status-menu"
+          >
+            <option value="MORE" disabled>More</option>
+            {tabs.slice(3).map((tab) => <option key={tab.id} value={tab.id}>{tab.label}{tab.count === undefined ? '' : ` ${tab.count}`}</option>)}
+          </Select>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -666,13 +687,14 @@ interface AccountOverviewProps {
   active: number | null;
   suspended: number | null;
   flagged: number | null;
+  selectedStatus: LiveStatusTab;
   flaggedSelected: boolean;
   onShowAll: () => void;
   onShowActive: () => void;
   onShowFlagged?: () => void;
 }
 
-function AccountOverview({ total, active, suspended, flagged, flaggedSelected, onShowAll, onShowActive, onShowFlagged }: AccountOverviewProps) {
+function AccountOverview({ total, active, suspended, flagged, selectedStatus, flaggedSelected, onShowAll, onShowActive, onShowFlagged }: AccountOverviewProps) {
   const segmentCount = total === null ? 0 : Math.min(total, 16);
   const activeSegments = total && active !== null ? Math.round(active / total * segmentCount) : 0;
   const suspendedSegments = total && suspended !== null
@@ -682,7 +704,7 @@ function AccountOverview({ total, active, suspended, flagged, flaggedSelected, o
 
   return (
     <section className="admin-acct-overview" aria-label="Account overview">
-      <button type="button" className="admin-acct-overview-panel admin-acct-overview-panel--total" onClick={onShowAll}>
+      <button type="button" className="admin-acct-overview-panel admin-acct-overview-panel--total" aria-pressed={selectedStatus === 'ALL' && !flaggedSelected} onClick={onShowAll}>
         <span className="admin-acct-overview-label">Total accounts</span>
         <span className="admin-acct-total-layout">
           <strong className="admin-acct-overview-value">{formatCount(total)}</strong>
@@ -697,7 +719,7 @@ function AccountOverview({ total, active, suspended, flagged, flaggedSelected, o
           </span>
         </span>
       </button>
-      <button type="button" className="admin-acct-overview-panel admin-acct-overview-panel--active" onClick={onShowActive}>
+      <button type="button" className="admin-acct-overview-panel admin-acct-overview-panel--active" aria-pressed={selectedStatus === 'ACTIVE' && !flaggedSelected} onClick={onShowActive}>
         <span className="admin-acct-overview-label">Active accounts</span>
         <strong className="admin-acct-overview-value">{formatCount(active)}</strong>
         <small>{suspended === null ? 'Suspended count unavailable' : `${formatCount(suspended)} suspended`}</small>
@@ -1325,7 +1347,7 @@ export function AdminAccountsPage() {
               actions={addAccountAction}
             />
             <AccountOverview total={metrics.total} active={metrics.activeCount} suspended={metrics.suspendedCount}
-              flagged={metrics.flaggedCount} flaggedSelected={flaggedOnly}
+              flagged={metrics.flaggedCount} selectedStatus={statusTab} flaggedSelected={flaggedOnly}
               onShowAll={() => { setStatusTab('ALL'); setFlaggedOnly(false); }}
               onShowActive={() => { setStatusTab('ACTIVE'); setFlaggedOnly(false); }}
               onShowFlagged={() => setFlaggedOnly((current) => !current)} />
@@ -1339,7 +1361,7 @@ export function AdminAccountsPage() {
             >
               <div className="admin-acct-directory-heading">
                 <h2>Account directory</h2>
-                <span className="admin-acct-summary sr-only" aria-live="polite">{accountResultLabel(filteredDemoAccounts.length, demoAccounts.length, hasActiveFilters)}</span>
+                <span className="admin-acct-summary" aria-live="polite">{accountResultLabel(filteredDemoAccounts.length, demoAccounts.length, hasActiveFilters)}</span>
                 <div className="admin-acct-directory-utility">
                   <AdminPrototypeBanner onReset={handleResetDemoData} dismissible={false} label="Demo · Backend offline · Saved locally" />
                   <AccountEnvironmentIndicator onReset={handleResetDemoData} />
@@ -1634,7 +1656,7 @@ export function AdminAccountsPage() {
             <AccountOverview total={liveOverviewQuery.data?.ALL ?? (liveStatusTab === 'ALL' && accountsQuery.data ? liveMetrics.totalElements : null)}
               active={liveOverviewQuery.data?.ACTIVE ?? (liveStatusTab === 'ACTIVE' && accountsQuery.data ? liveMetrics.totalElements : null)}
               suspended={liveOverviewQuery.data?.SUSPENDED ?? (liveStatusTab === 'SUSPENDED' && accountsQuery.data ? liveMetrics.totalElements : null)}
-              flagged={null} flaggedSelected={false}
+              flagged={null} selectedStatus={liveStatusTab} flaggedSelected={false}
               onShowAll={() => { setLiveStatusTab('ALL'); setPage(0); }}
               onShowActive={() => { setLiveStatusTab('ACTIVE'); setPage(0); }} />
             {createDrawerMode === 'live' && (
@@ -1644,7 +1666,7 @@ export function AdminAccountsPage() {
             <section className="admin-card admin-acct-card" aria-label="Live accounts directory">
               <div className="admin-acct-directory-heading">
                 <h2>Account directory</h2>
-                <span className="admin-acct-summary sr-only" aria-live="polite">
+                <span className="admin-acct-summary" aria-live="polite">
                   {accountsQuery.isPending || liveSearchInput.trim() !== debouncedLiveSearch ? 'Updating accounts…'
                     : accountsQuery.isError ? 'Unable to load accounts'
                       : accountResultLabel(liveMetrics.totalElements, liveOverviewQuery.data?.ALL ?? null, liveHasActiveFilters)}
@@ -1964,6 +1986,7 @@ export function AdminAccountsPage() {
               confirmLabel={
                 liveMutation.isPending ? 'Saving…' : (liveModalMeta?.confirmLabel ?? 'Confirm')
               }
+              isSubmitting={liveMutation.isPending}
               errorMessage={liveModalError}
             >
               {pendingLiveAction?.kind === 'suspend' && (

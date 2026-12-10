@@ -49,7 +49,7 @@ function PreviewNotice({ student, announcement, onOpen }: { student: boolean; an
     aria-hidden={!announcement || undefined}>
     <div className="w-full min-w-0 whitespace-normal">
       <div className="flex flex-wrap items-center gap-1.5 mb-1">
-        {announcement?.isPinned && <span className="inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"><Pin size={10} aria-hidden="true" />{student ? 'Pinned Notice' : 'Pinned'}</span>}
+        {announcement?.isPinned && <span title={student ? 'Pinned Notice' : 'Pinned'} aria-label={student ? 'Pinned Notice' : 'Pinned'} className="inline-flex items-center text-slate-600"><Pin size={13} aria-hidden="true" /></span>}
         <span className="text-xs font-bold text-slate-900 break-words min-w-0">{announcement?.title ?? <ClassroomPendingText className="w-28 max-w-full" />}</span>
         {student && <time dateTime={announcement?.createdAt} className="ml-auto text-[11px] text-slate-500">{announcement ? new Date(announcement.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }) : <ClassroomPendingText className="w-16" />}</time>}
       </div>

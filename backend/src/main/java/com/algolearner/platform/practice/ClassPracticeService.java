@@ -57,8 +57,17 @@ public class ClassPracticeService implements LessonProgressProvider {
     @Transactional public UUID evaluate(UUID student,UUID classroom,UUID practice,ProblemService.CodeInput input,boolean run) {
         actors.requireRole(student,"STUDENT");if(!"ACTIVE".equals(lockClass(classroom).get("owner_status")))throw ProblemService.failure(HttpStatus.FORBIDDEN,"FORBIDDEN_OPERATION");var row=practice(classroom,practice,true);requireStudent(student,classroom,row);var content=snapshot(row);
         if(input.requestKey()==null || input.requestKey().length()>64 || !content.languages().contains(input.language()))throw ProblemService.failure(HttpStatus.BAD_REQUEST,"INVALID_CODE_REQUEST");
-        var r=new CodeEvaluationRequest(student,null,null,input.source(),input.language(),content.testCases(),"practice:"+practice+":"+input.requestKey(),0,
-                content.feedback(),SubmissionScope.CLASS_PRACTICE,practice,content.revisionId(),content.limits());return run?judge.run(r):judge.submit(r);
+        boolean customRun=input.customInput()!=null;
+        if(customRun && (!run || input.customInput().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536))
+            throw ProblemService.failure(HttpStatus.BAD_REQUEST,"INVALID_CUSTOM_RUN");
+        if(customRun && content.functionSpec()!=null) {
+            try {content.functionSpec().validateInput(input.customInput());}
+            catch(IllegalArgumentException invalid) {throw ProblemService.failure(HttpStatus.BAD_REQUEST,"INVALID_FUNCTION_INPUT");}
+        }
+        var r=new CodeEvaluationRequest(student,null,null,input.source(),input.language(),
+                customRun?List.of(new TestCaseSnapshot(input.customInput(),null,true,false)):content.testCases(),"practice:"+practice+":"+input.requestKey(),0,
+                run?Feedback.FULL_DETAILS:content.feedback(),SubmissionScope.CLASS_PRACTICE,practice,content.revisionId(),content.limits(),content.functionSpec(),customRun);
+        return run?judge.run(r):judge.submit(r);
     }
     public PageResponse<ProblemService.Submission> history(UUID student,UUID classroom,UUID practice,Pageable page) {
         actors.requireRole(student,"STUDENT");requireStudent(student,classroom,practice(classroom,practice,false));

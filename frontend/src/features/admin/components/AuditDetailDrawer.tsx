@@ -5,12 +5,12 @@ import { AlertCircle, Code2, Filter, RefreshCw, ShieldCheck } from 'lucide-react
 import { useIsDemoMode } from '@/components/BackendStatusBanner';
 import type { ApiErrorResponse } from '@/types/api';
 import { adminAuditApi, adminAuditKeys } from '../api/adminAuditApi';
-import type { AuditLogEntry } from '../types/admin';
+import type { AuditLogEntry, SystemLogItem } from '../types/admin';
 import {
   formatUtcToVn,
   SENSITIVE_EXPORT_KEY_PATTERN,
 } from '../utils/adminFormatters';
-import { AdminSlideDrawer } from './AdminEditorialPrimitives';
+import { AdminSlideDrawer, AdminStatusPill } from './AdminEditorialPrimitives';
 import '../styles/admin-audit-receipt.css';
 
 export type AuditStateInput = Record<string, unknown> | string | null;
@@ -495,4 +495,61 @@ export function AuditDetailDrawer({
       )}
     </AdminSlideDrawer>
   );
+}
+
+const technicalTimestamp = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium', timeStyle: 'long', timeZone: 'Asia/Ho_Chi_Minh',
+});
+
+export const systemLogLevelTone = { INFO: 'neutral', WARN: 'amber', ERROR: 'crimson' } as const;
+
+export function TechnicalLogDetailDrawer({ entry, onClose, onFilterCorrelation }: {
+  entry: SystemLogItem;
+  onClose: () => void;
+  onFilterCorrelation: (id: string) => void;
+}) {
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'failed'>();
+  const timestamp = Date.parse(entry.timestamp);
+  const details = [
+    ['Timestamp (UTC+7)', Number.isFinite(timestamp) ? technicalTimestamp.format(timestamp) : '—'],
+    ['Raw UTC timestamp', entry.timestamp],
+    ['Service', entry.service],
+    ['Event', entry.event],
+    ['Actor username', entry.actorUsername],
+    ['HTTP method', entry.httpMethod],
+    ['HTTP path', entry.path],
+    ['Status code', entry.statusCode],
+    ['Duration', entry.durationMs === null ? null : `${entry.durationMs} ms`],
+  ] as const;
+
+  return <AdminSlideDrawer open onClose={onClose} title="Technical log details"
+    headerBadge={<AdminStatusPill tone={systemLogLevelTone[entry.level]} dot mono>{entry.level}</AdminStatusPill>}>
+    <dl className="grid gap-3 sm:grid-cols-2">
+      {details.map(([label, value]) => <div className="admin-detail-item" key={label}>
+        <dt>{label}</dt><dd className="break-all">{value ?? '—'}</dd>
+      </div>)}
+      <div className="admin-detail-item sm:col-span-2">
+        <dt>Correlation ID</dt>
+        <dd><code className="break-all">{entry.correlationId || '—'}</code></dd>
+        {entry.correlationId && <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className="admin-btn admin-btn-secondary" aria-label="Copy correlation ID" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(entry.correlationId);
+              setCopyStatus('copied');
+            } catch {
+              setCopyStatus('failed');
+            }
+          }}>Copy correlation ID</button>
+          <button type="button" className="admin-btn admin-btn-secondary" aria-label="Filter by correlation ID"
+            onClick={() => onFilterCorrelation(entry.correlationId)}>Filter by correlation ID</button>
+        </div>}
+        {copyStatus && <p className="mt-2 text-sm text-slate-800" role={copyStatus === 'failed' ? 'alert' : 'status'}>
+          {copyStatus === 'copied' ? 'Copied correlation ID.' : 'Clipboard unavailable. Select and copy the ID manually.'}
+        </p>}
+      </div>
+      <div className="admin-detail-item sm:col-span-2">
+        <dt>Message</dt><dd className="whitespace-pre-wrap break-words">{entry.message}</dd>
+      </div>
+    </dl>
+  </AdminSlideDrawer>;
 }

@@ -7,6 +7,7 @@ interface CodeAnswerInputProps {
   templateCode?: string;
   onChange: (code: string) => void;
   disabled?: boolean;
+  onRun?: () => void;
 }
 
 export const CodeAnswerInput: React.FC<CodeAnswerInputProps> = ({
@@ -15,11 +16,28 @@ export const CodeAnswerInput: React.FC<CodeAnswerInputProps> = ({
   templateCode = '',
   onChange,
   disabled = false,
+  onRun,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const allowTabExit = useRef(false);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Tab') {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (!disabled && !e.repeat) onRun?.();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      allowTabExit.current = true;
+      return;
+    }
+
+    if (e.key === 'Tab' && !e.shiftKey) {
+      if (allowTabExit.current) {
+        allowTabExit.current = false;
+        return;
+      }
       e.preventDefault();
       const textarea = textareaRef.current;
       if (!textarea) return;
@@ -61,6 +79,7 @@ export const CodeAnswerInput: React.FC<CodeAnswerInputProps> = ({
             type="button"
             onClick={handleReset}
             className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 transition-colors"
+            aria-label="Reset to template"
             title="Reset code to starter template"
           >
             <RotateCcw size={12} /> Reset to template
@@ -80,6 +99,8 @@ export const CodeAnswerInput: React.FC<CodeAnswerInputProps> = ({
           className="w-full p-4 font-mono text-xs leading-relaxed bg-slate-950 text-slate-100 focus:outline-hidden resize-y border-none"
           placeholder="// Write your code solution here..."
           aria-label="Code solution editor"
+          aria-description="Press Escape followed by Tab to move focus out of the editor."
+          aria-keyshortcuts="Control+Enter Meta+Enter"
         />
       </div>
     </div>

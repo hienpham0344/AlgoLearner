@@ -1,15 +1,13 @@
-import { QUIZ_LIST_ROW_CLASS, QuizListLoading } from '../components/shared/QuizLoading';
+import { QuizListLoading } from '../components/shared/QuizLoading';
 import React, { useState } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
-import { FileQuestion, ArrowRight, Clock } from 'lucide-react';
+import { FileQuestion, ArrowRight } from 'lucide-react';
 import { ClassroomShell, useClassroomPrimaryOutlet } from '@/features/classroom/components/ClassroomShell';
 import type { ClassroomShellModel } from '@/features/classroom/hooks/useClassroomShellData';
 import { useClassroomSource } from '@/features/classroom/context/ClassroomSourceContext';
 import type { QuizView } from '../types';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuizList } from '../hooks/useQuizzes';
-import { QuizStatusBadge } from '../components/shared/QuizStatusBadge';
-import { QuizKindBadge } from '../components/shared/QuizKindBadge';
 import { formatVietnamDateTime, formatDurationHuman, isPastDeadline } from '../utils/timeUtils';
 import { quizError } from '../api/quizApi';
 
@@ -119,17 +117,30 @@ export function StudentQuizzesContent({
               return (
                 <div
                   key={quiz.id}
-                  className={QUIZ_LIST_ROW_CLASS}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white p-5 transition-colors hover:border-slate-300"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <QuizStatusBadge status={quiz.status} />
-                      <QuizKindBadge kind={quiz.kind} />
+                    <div className="flex flex-wrap items-center gap-2 mb-1.5 text-xs text-slate-600">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            quiz.status === 'PUBLISHED'
+                              ? 'bg-emerald-500'
+                              : quiz.status === 'CLOSED'
+                                ? 'bg-slate-400'
+                                : 'bg-amber-500'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {quiz.status === 'PUBLISHED' ? 'Published' : quiz.status === 'CLOSED' ? 'Closed' : 'Draft'}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <span>{quiz.kind === 'GRADED' ? 'Graded' : 'Ungraded'}</span>
                       {quiz.timeLimitSeconds && (
-                        <span className="flex items-center gap-1 text-xs text-slate-500">
-                          <Clock size={12} />
-                          {formatDurationHuman(quiz.timeLimitSeconds)}
-                        </span>
+                        <>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span>{formatDurationHuman(quiz.timeLimitSeconds)}</span>
+                        </>
                       )}
                     </div>
 
@@ -158,10 +169,10 @@ export function StudentQuizzesContent({
                   <div className="shrink-0">
                     <Link
                       to={itemHref(quiz)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition-colors"
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#d64527] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#b8381d] active:bg-[#9f2f18] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d64527] focus-visible:ring-offset-2"
                     >
                       <span>{isPreview ? 'Preview Quiz' : 'View Quiz'}</span>
-                      <ArrowRight size={13} />
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </Link>
                   </div>
                 </div>

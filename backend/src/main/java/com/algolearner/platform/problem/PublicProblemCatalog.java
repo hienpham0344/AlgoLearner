@@ -18,7 +18,13 @@ public interface PublicProblemCatalog {
             Feedback feedback,
             ProblemDtos.Difficulty difficulty,
             Set<String> tags,
-            String editorial) {
+            String editorial,
+            com.algolearner.platform.judge.JudgeFunctionSpec functionSpec) {
+        public ContentSnapshot(UUID revisionId, String title, String statement, Set<Language> languages,
+                List<TestCaseSnapshot> testCases, Limits limits, Feedback feedback, ProblemDtos.Difficulty difficulty,
+                Set<String> tags, String editorial) {
+            this(revisionId,title,statement,languages,testCases,limits,feedback,difficulty,tags,editorial,null);
+        }
         public ContentSnapshot {
             languages = Set.copyOf(languages);
             testCases = List.copyOf(testCases);

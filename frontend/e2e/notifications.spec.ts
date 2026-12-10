@@ -257,10 +257,10 @@ test('student notifications paginate the complete feed and reuse the previous pa
   await page.goto(`${base}/notifications`);
   const pagination = page.getByRole('navigation', { name: 'Notification pages' });
   await expect(page.getByRole('link', { name: /Class update 1$/ })).toBeVisible();
-  await pagination.getByRole('button', { name: 'Next', exact: true }).click();
+  await pagination.getByRole('button', { name: 'Next notification page', exact: true }).click();
   await expect(page.getByRole('link', { name: /Class update 21$/ })).toBeVisible();
   await expect(pagination).toContainText('Page 2 of 2');
-  await pagination.getByRole('button', { name: 'Previous', exact: true }).click();
+  await pagination.getByRole('button', { name: 'Previous notification page', exact: true }).click();
   await expect(page.getByRole('link', { name: /Class update 1$/ })).toBeVisible();
   expect(pages).toEqual([0, 1]);
 });

@@ -5,6 +5,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ByteArrayResource;
+import com.algolearner.platform.storage.FileKind;
+import com.algolearner.platform.storage.FilePolicyService;
 import com.algolearner.platform.storage.PrivateObjectStorage;
 import com.algolearner.platform.storage.MalwareScanner;
 import com.algolearner.platform.storage.StorageCleanupQueue;
@@ -33,6 +35,7 @@ public class AvatarStorage {
     private ObjectProvider<MalwareScanner> scanners;
     private ObjectProvider<StorageCleanupQueue> cleanup;
     private boolean localFixture;
+    private FilePolicyService policies;
     /** Explicit local fixture constructor; Spring always uses the private storage constructor below. */
     public AvatarStorage(@Value("${app.storage.avatar-directory}") String directory,
             @Value("${app.storage.max-bytes}") long maxBytes,@Value("${app.storage.max-pixels}") long maxPixels,
@@ -59,13 +62,21 @@ public class AvatarStorage {
         this(directory,maxBytes,maxPixels,allowedTypes,objects,scanners);
         this.cleanup=cleanup;
     }
+    @Autowired(required = false)
+    void useUploadPolicy(FilePolicyService policies) {
+        this.policies = policies;
+    }
+
     public String store(MultipartFile file) {
+        var policy = policies == null ? null : policies.current();
+        if (policy != null && !policy.allowedKinds().contains(FileKind.IMAGE)) throw invalidType();
+        long uploadLimit = policy == null ? maxBytes : Math.min(maxBytes, policy.maxBytes());
         if(file.isEmpty()) throw failure(ErrorCode.VALIDATION_FAILED,"Avatar file is empty");
-        if(file.getSize()>maxBytes) throw failure(ErrorCode.AVATAR_TOO_LARGE,"Avatar exceeds upload limit");
+        if(file.getSize()>uploadLimit) throw failure(ErrorCode.AVATAR_TOO_LARGE,"Avatar exceeds upload limit");
         Path temporary=null;
         try (InputStream input=file.getInputStream()) {
-            byte[] bytes=input.readNBytes((int)maxBytes+1);
-            if(bytes.length>maxBytes) throw failure(ErrorCode.AVATAR_TOO_LARGE,"Avatar exceeds upload limit");
+            byte[] bytes=input.readNBytes((int)uploadLimit+1);
+            if(bytes.length>uploadLimit) throw failure(ErrorCode.AVATAR_TOO_LARGE,"Avatar exceeds upload limit");
             if(!localFixture) {
                 requireRemote();
                 scan(bytes);
@@ -81,14 +92,14 @@ public class AvatarStorage {
                     String format=reader.getFormatName().toLowerCase(Locale.ROOT);
                     extension=switch(format) { case "jpeg","jpg" -> "jpg"; case "png" -> "png"; default -> throw invalidType(); };
                     String mime=extension.equals("jpg")?"image/jpeg":"image/png";
-                    if(!allowedTypes.contains(mime)) throw invalidType();
+                    if(!allowedTypes.contains(mime) || policy != null && !policy.allows(FileKind.IMAGE, mime)) throw invalidType();
                     if((long)reader.getWidth(0)*reader.getHeight(0)>maxPixels)
                         throw failure(ErrorCode.VALIDATION_FAILED,"Avatar dimensions exceed configured limit");
                     image=reader.read(0);
                 } finally { reader.dispose(); }
             }
             if(!localFixture) {
-                var normalized=new LimitedOutput();
+                var normalized=new LimitedOutput(uploadLimit,"Normalized avatar exceeds upload limit");
                 if(!ImageIO.write(image,"png",normalized)) throw invalidType();
                 byte[] clean=normalized.toByteArray();scan(clean);
                 return uploadVerified(clean);
@@ -97,7 +108,7 @@ public class AvatarStorage {
             temporary=Files.createTempFile(directory,"upload-",".tmp");
             // Re-encode decoded pixels to strip metadata and trailing/polyglot content.
             if(!ImageIO.write(image,extension,temporary.toFile())) throw invalidType();
-            if(Files.size(temporary)>maxBytes) throw failure(ErrorCode.AVATAR_TOO_LARGE,"Normalized avatar exceeds upload limit");
+            if(Files.size(temporary)>uploadLimit) throw failure(ErrorCode.AVATAR_TOO_LARGE,"Normalized avatar exceeds upload limit");
             String key=UUID.randomUUID()+"."+extension;
             Files.move(temporary,path(key),StandardCopyOption.ATOMIC_MOVE);
             return key;
@@ -186,17 +197,26 @@ public class AvatarStorage {
         catch(java.security.NoSuchAlgorithmException failure){throw new IllegalStateException(failure);}
     }
     private byte[] download(String key) {
-        try {var output=new LimitedOutput();requireRemote().download(key,output);return output.toByteArray();}
+        try {var output=new LimitedOutput(maxBytes,"Avatar exceeds download limit");requireRemote().download(key,output);return output.toByteArray();}
         catch(ApiException failure){throw failure;}
         catch(IOException|RuntimeException failure){throw failure(ErrorCode.FILE_STORAGE_UNAVAILABLE,"Private avatar could not be read");}
     }
     private final class LimitedOutput extends ByteArrayOutputStream {
+        private final long limit;
+        private final String limitMessage;
+
+        private LimitedOutput(long limit, String limitMessage) {
+            this.limit = limit;
+            this.limitMessage = limitMessage;
+        }
+
         @Override public synchronized void write(byte[] bytes,int offset,int length) {
-            if(length>maxBytes-count)throw failure(ErrorCode.AVATAR_TOO_LARGE,"Avatar exceeds download limit");
+            if(length>limit-count)throw failure(ErrorCode.AVATAR_TOO_LARGE,limitMessage);
             super.write(bytes,offset,length);
         }
         @Override public synchronized void write(int value) {
-            if(count>=maxBytes)throw failure(ErrorCode.AVATAR_TOO_LARGE,"Avatar exceeds download limit");super.write(value);
+            if(count>=limit)throw failure(ErrorCode.AVATAR_TOO_LARGE,limitMessage);
+            super.write(value);
         }
     }
     private Path path(String key) {

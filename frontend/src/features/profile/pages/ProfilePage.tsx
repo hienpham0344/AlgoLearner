@@ -14,6 +14,7 @@ import { LiveProfilePreview } from '../components/LiveProfilePreview';
 import { ProfileSkeleton } from '../components/ProfileSkeleton';
 import { ProfilePageFrame } from '../components/ProfilePageFrame';
 import { ProfileAccountPane, ProfilePrivacyPane, ProfileSecurityPane } from '../components/ProfileSettingsPanes';
+import { AccountSecurityPanels } from '../components/AccountSecurityPanels';
 import '../styles/profile.css';
 
 const resolveErrorText = (error: unknown) => {
@@ -575,13 +576,17 @@ export function ProfilePage() {
   if (user.role === 'ADMIN') {
     return (
       <ProfilePageFrame>
-        <div className="profile-admin-message">
-          <span className="folder-editorial-eyebrow">ADMINISTRATOR WORKSPACE</span>
-          <h1>Profile settings</h1>
-          <p>Personal profile editing is available for Student and Teacher accounts.</p>
-          <Link to="/dashboard" className="folder-btn-save">
-            Return to dashboard
-          </Link>
+        <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 text-slate-900">
+          <header className="space-y-3">
+            <h1 className="text-3xl font-semibold">Admin Account &amp; Security</h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <strong>{user.fullName || user.username}</strong>
+              <span className="text-slate-700">{user.email}</span>
+              <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-800">Administrator</span>
+            </div>
+            <Link to="/dashboard" className="security-btn-secondary">Return to dashboard</Link>
+          </header>
+          <AccountSecurityPanels user={user} />
         </div>
       </ProfilePageFrame>
     );

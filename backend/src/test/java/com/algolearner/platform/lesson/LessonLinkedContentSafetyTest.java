@@ -84,6 +84,7 @@ class LessonLinkedContentSafetyTest extends PostgresIntegrationTest {
         var f=fixture();var admin=account(AccountRole.ADMIN);
         var content=new ProblemService.Content("Echo","Echo input",Set.of(JudgeGateway.Language.PYTHON),List.of(new JudgeGateway.TestCaseSnapshot("x","x",true,false)),new JudgeGateway.Limits(10,2000,65536),JudgeGateway.Feedback.PASS_FAIL);
         var problem=problems.create(f.teacher(),content);problems.submitReview(f.teacher(),problem);problems.review(admin,problem,true,null);
+        problems.publication(admin, problem, com.algolearner.platform.problem.ProblemDtos.Publication.PUBLISHED);
         UUID item=practice.copy(f.teacher(),f.classroom(),problem);practice.publish(f.teacher(),f.classroom(),item);
         var input=new ProblemService.CodeInput("print(input())",JudgeGateway.Language.PYTHON,"original");
         UUID job=practice.evaluate(f.student(),f.classroom(),item,input,false);

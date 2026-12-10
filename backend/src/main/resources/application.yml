@@ -68,8 +68,8 @@ app:
     max-pixels: ${AVATAR_MAX_PIXELS:16000000}
     allowed-types: ${AVATAR_ALLOWED_TYPES:image/jpeg,image/png}
   judge:
-    # Default 'mock' for local/CI without Docker daemon; set JUDGE_PROVIDER=docker for live sandbox execution.
-    provider: ${JUDGE_PROVIDER:mock}
+    # Missing isolation configuration fails closed; mock execution is restricted to explicit test/mock profiles.
+    provider: ${JUDGE_PROVIDER:unavailable}
     run-limit-per-minute: ${JUDGE_RUN_LIMIT_PER_MINUTE:5}
     recovery-delay-ms: ${JUDGE_RECOVERY_DELAY_MS:30000}
     recovery-batch-size: ${JUDGE_RECOVERY_BATCH_SIZE:20}

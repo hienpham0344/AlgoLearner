@@ -1,6 +1,8 @@
 package com.algolearner.platform.judge;
 
 import com.algolearner.platform.auth.*;
+import com.algolearner.platform.admin.CodeLanguagePolicyService;
+import com.algolearner.platform.audit.AuditService;
 import com.algolearner.platform.common.exception.AppException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -38,6 +40,8 @@ public class JudgeService {
     private final RunRateLimiter limiter;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final CodeLanguagePolicyService languagePolicy;
+    private final AuditService audit;
 
     public JudgeService(JudgeProblemRepository problems, JudgeTestCaseVersionRepository versions,
             JudgeTestCaseRepository testCases, SubmissionRepository submissions,
@@ -45,6 +49,18 @@ public class JudgeService {
             SubmissionTestResultRepository results, RejudgeHistoryRepository rejudges,
             AccountRepository accounts, JudgeAccessPolicy access, JudgeExecutionPort execution,
             RunRateLimiter limiter, ApplicationEventPublisher events, Clock clock) {
+        this(problems, versions, testCases, submissions, evaluations, snapshots, results, rejudges,
+                accounts, access, execution, limiter, events, clock, null, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public JudgeService(JudgeProblemRepository problems, JudgeTestCaseVersionRepository versions,
+            JudgeTestCaseRepository testCases, SubmissionRepository submissions,
+            SubmissionEvaluationRepository evaluations, SubmissionTestCaseSnapshotRepository snapshots,
+            SubmissionTestResultRepository results, RejudgeHistoryRepository rejudges,
+            AccountRepository accounts, JudgeAccessPolicy access, JudgeExecutionPort execution,
+            RunRateLimiter limiter, ApplicationEventPublisher events, Clock clock,
+            CodeLanguagePolicyService languagePolicy, AuditService audit) {
         this.problems = problems;
         this.versions = versions;
         this.testCases = testCases;
@@ -59,6 +75,8 @@ public class JudgeService {
         this.limiter = limiter;
         this.events = events;
         this.clock = clock;
+        this.languagePolicy = languagePolicy;
+        this.audit = audit;
     }
 
     public RunResponse run(UUID actorId, RunRequest request) {
@@ -66,6 +84,7 @@ public class JudgeService {
         JudgeProblemEntity problem = problem(request.problemId());
         access.requireExecute(actor, problem);
         requireLanguage(problem, request.language());
+        if (languagePolicy != null) languagePolicy.requireEnabled(request.language().name());
         if (!limiter.tryAcquire(actorId, clock.instant())) {
             throw error(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMIT_EXCEEDED", "RUN is limited to 5 requests per minute");
         }
@@ -80,10 +99,11 @@ public class JudgeService {
             if (executionCases.isEmpty()) throw error(HttpStatus.UNPROCESSABLE_ENTITY,
                     "SAMPLE_TEST_CASES_REQUIRED", "Problem has no sample test cases");
         }
+        for(var testcase:executionCases)validateFunctionCase(problem.getFunctionSpec(),testcase.input(),testcase.expectedOutput());
         try {
             JudgeExecutionPort.ExecutionResult outcome = execution.execute(new JudgeExecutionPort.ExecutionRequest(
                     request.language(), problem.getFormat(), request.sourceCode(), starterCode(problem, request.language()),
-                    problem.getTimeLimitMs(), problem.getMemoryLimitMb(), false, executionCases));
+                    problem.getTimeLimitMs(), problem.getMemoryLimitMb(), false, executionCases, problem.getFunctionSpec()));
             return new RunResponse(outcome.status(), outcome.stdout(), outcome.compilerOutput(),
                     outcome.executionTimeMs(), outcome.memoryUsedKb(), outcome.cases().stream()
                     .map(item -> new CaseResult(item.ordinalNumber(), item.status(), item.executionTimeMs(),
@@ -97,8 +117,11 @@ public class JudgeService {
     public SubmissionResponse submit(UUID actorId, SubmitRequest request) {
         AccountEntity actor = activeAccount(actorId);
         JudgeProblemEntity problem = problem(request.problemId());
+        if(actor.getRole()!=AccountRole.STUDENT && problem.getContextType()!=JudgeContextType.PUBLIC_PROBLEM)
+            throw error(HttpStatus.FORBIDDEN,"STUDENT_SUBMISSION_REQUIRED","Only students may create official classroom submissions");
         access.requireExecute(actor, problem);
         requireLanguage(problem, request.language());
+        if (languagePolicy != null) languagePolicy.requireEnabled(request.language().name());
         JudgeTestCaseVersionEntity version = activeVersion(problem.getId());
         List<JudgeTestCaseEntity> sourceCases = allCases(version);
 
@@ -127,7 +150,7 @@ public class JudgeService {
     public SubmissionResponse getSubmission(UUID actorId, UUID submissionId) {
         AccountEntity actor = activeAccount(actorId);
         SubmissionEntity submission = submission(submissionId);
-        if (!submission.getSubmitter().getId().equals(actorId)) access.requireManage(actor, submission.getProblem());
+        if (!submission.getSubmitter().getId().equals(actorId)) access.requireManageRead(actor, submission.getProblem());
         List<CaseResult> visibleResults = evaluations.findBySubmissionIdAndCurrentOfficialTrue(submissionId)
                 .map(evaluation -> visibleResults(submission, evaluation)).orElseGet(List::of);
         return response(submission, visibleResults);
@@ -136,11 +159,20 @@ public class JudgeService {
     @Transactional
     public RejudgeResponse requestRejudge(UUID actorId, UUID submissionId, RejudgeRequest request) {
         AccountEntity actor = activeAccount(actorId);
-        SubmissionEntity submission = submission(submissionId);
+        SubmissionEntity submission = submissions.findByIdForUpdate(submissionId)
+                .orElseThrow(() -> error(HttpStatus.NOT_FOUND, "SUBMISSION_NOT_FOUND", "Submission was not found"));
         access.requireManage(actor, submission.getProblem());
+        if (rejudges.existsBySubmissionIdAndStatusIn(submissionId, List.of(RejudgeStatus.QUEUED, RejudgeStatus.RUNNING))) {
+            throw error(HttpStatus.CONFLICT, "REJUDGE_IN_PROGRESS", "A rejudge is already pending for this submission");
+        }
+        SubmissionEvaluationEntity previous = evaluations.findBySubmissionIdAndCurrentOfficialTrue(submissionId)
+                .orElseThrow(() -> error(HttpStatus.CONFLICT,"OFFICIAL_EVALUATION_REQUIRED","Wait for a valid official evaluation before rejudging"));
+        if(!previous.isCurrentOfficial() || previous.getStatus()!=submission.getStatus()
+                || !Set.of(JudgeStatus.ACCEPTED,JudgeStatus.WRONG_ANSWER,JudgeStatus.COMPILATION_ERROR,
+                        JudgeStatus.RUNTIME_ERROR,JudgeStatus.TIME_LIMIT_EXCEEDED,JudgeStatus.MEMORY_LIMIT_EXCEEDED).contains(previous.getStatus()))
+            throw error(HttpStatus.CONFLICT,"OFFICIAL_EVALUATION_REQUIRED","Wait for a valid official evaluation before rejudging");
         JudgeTestCaseVersionEntity version = activeVersion(submission.getProblem().getId());
         List<JudgeTestCaseEntity> sourceCases = allCases(version);
-        SubmissionEvaluationEntity previous = evaluations.findBySubmissionIdAndCurrentOfficialTrue(submissionId).orElse(null);
         int attempt = Math.toIntExact(evaluations.countBySubmissionId(submissionId) + 1);
         SubmissionEvaluationEntity next = evaluation(submission, version, actor, attempt, EvaluationTrigger.REJUDGE);
         evaluations.save(next);
@@ -156,6 +188,8 @@ public class JudgeService {
         history.setReason(request == null ? null : clean(request.reason()));
         history.setRequestedAt(clock.instant());
         rejudges.save(history);
+        if(audit!=null)audit.record(actorId,actor.getRole().name(),"JUDGE_SUBMISSION",submissionId.toString(),"SUBMISSION_REJUDGE_REQUESTED",
+                submission.getStatus().name(),history.getStatus().name(),history.getReason(),history.getId().toString());
         events.publishEvent(new RejudgeQueuedEvent(history.getId()));
         return new RejudgeResponse(history.getId(), submissionId, submission.getStatus(), history.getStatus(), history.getRequestedAt());
     }
@@ -188,6 +222,7 @@ public class JudgeService {
         problem.setClassroomId(request.classroomId());
         problem.setTitle(request.title().strip());
         problem.setFormat(request.format());
+        problem.setFunctionSpec(request.format() == JudgeProblemFormat.FUNCTION_METHOD ? (request.functionSpec() == null ? JudgeFunctionSpec.DEFAULT : request.functionSpec()) : null);
         problem.setTimeLimitMs(request.timeLimitMs() == null ? DEFAULT_TIME_LIMIT_MS : request.timeLimitMs());
         problem.setMemoryLimitMb(request.memoryLimitMb() == null ? DEFAULT_MEMORY_LIMIT_MB : request.memoryLimitMb());
         problem.setFeedbackLevel(request.feedbackLevel());
@@ -211,6 +246,10 @@ public class JudgeService {
             problem.setTitle(title);
         }
         if (request.format() != null) problem.setFormat(request.format());
+        if (problem.getFormat() == JudgeProblemFormat.FUNCTION_METHOD) {
+            if (request.functionSpec() != null) problem.setFunctionSpec(request.functionSpec());
+            if (problem.getFunctionSpec() == null) problem.setFunctionSpec(JudgeFunctionSpec.DEFAULT);
+        } else problem.setFunctionSpec(null);
         if (request.timeLimitMs() != null) problem.setTimeLimitMs(request.timeLimitMs());
         if (request.memoryLimitMb() != null) problem.setMemoryLimitMb(request.memoryLimitMb());
         if (request.feedbackLevel() != null) problem.setFeedbackLevel(request.feedbackLevel());
@@ -224,7 +263,7 @@ public class JudgeService {
     public ProblemResponse getProblem(UUID actorId, UUID problemId) {
         AccountEntity actor = activeAccount(actorId);
         JudgeProblemEntity problem = problem(problemId);
-        access.requireExecute(actor, problem);
+        access.requireRead(actor, problem);
         return problemResponse(problem);
     }
 
@@ -232,14 +271,14 @@ public class JudgeService {
         AccountEntity actor = activeAccount(actorId);
         JudgeProblemEntity problem = problems.findByContextTypeAndContextId(contextType, contextId)
                 .orElseThrow(() -> error(HttpStatus.NOT_FOUND, "PROBLEM_NOT_FOUND", "Judge problem was not found"));
-        access.requireExecute(actor, problem);
+        access.requireRead(actor, problem);
         return problemResponse(problem);
     }
 
     public List<SampleTestCaseResponse> getSampleTestCases(UUID actorId, UUID problemId) {
         AccountEntity actor = activeAccount(actorId);
         JudgeProblemEntity problem = problem(problemId);
-        access.requireExecute(actor, problem);
+        access.requireRead(actor, problem);
         JudgeTestCaseVersionEntity version = activeVersion(problemId);
         return testCases.findByVersionIdAndVisibilityOrderByOrdinalNumber(version.getId(), TestCaseVisibility.SAMPLE)
                 .stream()
@@ -253,6 +292,7 @@ public class JudgeService {
         AccountEntity actor = activeAccount(actorId);
         JudgeProblemEntity problem = problem(problemId);
         access.requireManage(actor, problem);
+        for(var testcase:request.testCases())validateFunctionCase(problem.getFunctionSpec(),testcase.input(),testcase.expectedOutput());
         JudgeTestCaseVersionEntity previous = versions.findByProblemIdAndActiveTrue(problemId).orElse(null);
         if (previous != null) {
             previous.setActive(false);
@@ -280,6 +320,10 @@ public class JudgeService {
             testCase.setWeight(input.weight() == null ? BigDecimal.ONE : input.weight());
             testCases.save(testCase);
         }
+        if (audit != null && previous != null && !submissions.findByProblemIdOrderByCreatedAtAsc(problemId).isEmpty())
+            audit.record(actorId, actor.getRole().name(), "JUDGE_PROBLEM", problemId.toString(),
+                    "TEST_CASE_VERSION_PUBLISHED", previous.getId().toString(), version.getId().toString(),
+                    null, null);
         if (request.rejudgeExistingSubmissions()) {
             for (SubmissionEntity submission : submissions.findByProblemIdOrderByCreatedAtAsc(problemId)) {
                 requestRejudge(actorId, submission.getId(), new RejudgeRequest("TEST_CASE_VERSION_CHANGED"));
@@ -301,6 +345,9 @@ public class JudgeService {
 
     private void snapshot(SubmissionEvaluationEntity evaluation, List<JudgeTestCaseEntity> sourceCases) {
         for (JudgeTestCaseEntity source : sourceCases) {
+            if(evaluation.getFunctionSpec()!=null) {
+                validateFunctionCase(evaluation.getFunctionSpec(), source.getInputData(), source.getExpectedOutput());
+            }
             SubmissionTestCaseSnapshotEntity item = new SubmissionTestCaseSnapshotEntity();
             item.setId(UUID.randomUUID());
             item.setEvaluation(evaluation);
@@ -325,6 +372,10 @@ public class JudgeService {
         evaluation.setRequestedBy(actor);
         evaluation.setStatus(JudgeStatus.QUEUED);
         evaluation.setCurrentOfficial(false);
+        evaluation.setProblemFormat(submission.getProblem().getFormat());
+        evaluation.setFunctionSpec(submission.getProblem().getFunctionSpec());
+        evaluation.setTimeLimitMs(submission.getProblem().getTimeLimitMs());
+        evaluation.setMemoryLimitMb(submission.getProblem().getMemoryLimitMb());
         return evaluation;
     }
 
@@ -386,7 +437,7 @@ public class JudgeService {
         return new ProblemResponse(value.getId(), value.getOwner().getId(), value.getContextType(), value.getContextId(), value.getClassroomId(),
                 value.getTitle(), value.getFormat(), value.getTimeLimitMs(), value.getMemoryLimitMb(),
                 value.getFeedbackLevel(), Set.copyOf(languages), value.getStarterCodeJava(), value.getStarterCodePython(),
-                value.isActive(), value.getCreatedAt(), value.getUpdatedAt());
+                value.isActive(), value.getCreatedAt(), value.getUpdatedAt(), value.getFunctionSpec());
     }
 
     private static String languageCsv(Set<JudgeLanguage> languages) {
@@ -414,6 +465,12 @@ public class JudgeService {
     }
 
     private static String clean(String value) { return value == null ? null : value.strip(); }
+
+    private static void validateFunctionCase(JudgeFunctionSpec spec,String input,String expected) {
+        if(spec==null)return;
+        try { spec.validateTestCase(input,expected); }
+        catch(IllegalArgumentException error) { throw error(HttpStatus.BAD_REQUEST,"INVALID_FUNCTION_TESTCASE","Function testcase does not match the configured signature"); }
+    }
 
     private static AppException error(HttpStatus status, String code, String message) {
         return new JudgeDomainException(status, code, message);

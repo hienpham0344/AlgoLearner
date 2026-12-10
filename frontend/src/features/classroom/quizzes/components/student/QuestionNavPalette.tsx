@@ -44,7 +44,7 @@ export const QuestionNavPalette: React.FC<QuestionNavPaletteProps> = ({
 
           let buttonStyle = 'border-slate-300 bg-white text-slate-700 hover:border-slate-400';
           if (isCurrent) {
-            buttonStyle = 'border-indigo-600 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-600 ring-offset-1 font-bold';
+            buttonStyle = 'border-slate-900 bg-slate-100 text-slate-900 ring-2 ring-slate-900 ring-offset-1 font-bold';
           } else if (isAnswered) {
             buttonStyle = 'border-slate-800 bg-slate-900 text-white font-medium hover:bg-slate-800';
           }
@@ -83,7 +83,7 @@ export const QuestionNavPalette: React.FC<QuestionNavPaletteProps> = ({
           <span>Unanswered</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded-sm border border-indigo-600 bg-indigo-50" />
+          <span className="h-3 w-3 rounded-sm border border-slate-900 bg-slate-100" />
           <span>Current question</span>
         </div>
         <div className="flex items-center gap-2">

@@ -30,6 +30,8 @@ public class JudgeProblemEntity extends BaseAuditableEntity {
     @Column(name = "starter_code_python") private String starterCodePython;
     @Column(name = "active", nullable = false) private boolean active;
 
+    @Convert(converter = JudgeFunctionSpecConverter.class)
+    @Column(name = "function_spec", columnDefinition = "TEXT") private JudgeFunctionSpec functionSpec;
     boolean supports(JudgeLanguage language) {
         return enabledLanguages != null && java.util.Arrays.asList(enabledLanguages.split(",")).contains(language.name());
     }

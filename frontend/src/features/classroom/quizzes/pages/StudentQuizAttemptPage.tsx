@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, Navigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Flag, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/hooks/useAuth';
@@ -7,6 +8,7 @@ import { useQuizDetail } from '../hooks/useQuizDetail';
 import { useStartOrResumeAttempt, useSubmitAttempt } from '../hooks/useQuizAttempt';
 import { useQuizTimer } from '../hooks/useQuizTimer';
 import { useQuizAutosave } from '../hooks/useQuizAutosave';
+import { quizKeys } from '../api/quizKeys';
 import type { AttemptView, QuestionView } from '../types';
 import { FocusModeHeader } from '../components/student/FocusModeHeader';
 import { QuestionNavPalette } from '../components/student/QuestionNavPalette';
@@ -18,16 +20,20 @@ export const StudentQuizAttemptPage: React.FC = () => {
   const { id: classId = '', quizId = '' } = useParams<{ id: string; quizId: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [flaggedIndices, setFlaggedIndices] = useState<Set<number>>(new Set());
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submissionInFlight = useRef(false);
 
   const { data: quiz, isLoading: isQuizLoading } = useQuizDetail(classId, quizId);
   const startAttemptMutation = useStartOrResumeAttempt(classId, quizId);
   const submitAttemptMutation = useSubmitAttempt(classId, quizId, attempt?.id || '');
+  const submissionPending = isSubmitting || submitAttemptMutation.isPending;
 
   // Initialize or resume attempt on mount
   useEffect(() => {
@@ -73,7 +79,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
     quizId,
     attemptId: attempt?.id || '',
     initialAnswers: attempt?.answers || {},
-    isLocked: attempt?.status !== 'ACTIVE',
+    isLocked: attempt?.status !== 'ACTIVE' || submissionPending,
   });
 
   // Calculate answered questions
@@ -91,19 +97,15 @@ export const StudentQuizAttemptPage: React.FC = () => {
 
     try {
       await flush();
-      // Backend automatically grades and marks EXPIRED/SUBMITTED
-      navigate(
-        `/student/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}/result`,
-        { replace: true }
-      );
     } catch {
-      // Navigate to result anyway
-      navigate(
-        `/student/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}/result`,
-        { replace: true }
-      );
+      // Proceed to result view even if a late autosave was rejected after cutoff
     }
-  }, [attempt, classId, quizId, flush, navigate]);
+    await queryClient.invalidateQueries({ queryKey: quizKeys.all });
+    navigate(
+      `/student/classrooms/${encodeURIComponent(classId)}/quizzes/${encodeURIComponent(quizId)}/result`,
+      { replace: true, state: { fromTimeout: true } }
+    );
+  }, [attempt, classId, quizId, flush, navigate, queryClient]);
 
   // Server-Synchronized Timer
   const {
@@ -152,7 +154,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
 
   // Answer selection handler
   const handleSelectOption = (optionId: string) => {
-    if (!currentQuestion || isExpired || attempt?.status !== 'ACTIVE') return;
+    if (!currentQuestion || isExpired || attempt?.status !== 'ACTIVE' || submissionInFlight.current) return;
 
     const currentSelected = answers[currentQuestion.id] || [];
     let updatedSelected: string[];
@@ -186,7 +188,9 @@ export const StudentQuizAttemptPage: React.FC = () => {
 
   // Submit confirmation handler
   const handleConfirmSubmit = async () => {
-    if (!attempt) return;
+    if (!attempt || attempt.status !== 'ACTIVE' || isExpired || submissionInFlight.current) return;
+    submissionInFlight.current = true;
+    setIsSubmitting(true);
     setErrorMessage(null);
 
     try {
@@ -199,6 +203,9 @@ export const StudentQuizAttemptPage: React.FC = () => {
     } catch (err) {
       setErrorMessage(quizError(err));
       setIsSubmitModalOpen(false);
+    } finally {
+      submissionInFlight.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -243,7 +250,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
         isUrgent={isUrgent}
         isExpired={isExpired}
         onSubmitClick={() => setIsSubmitModalOpen(true)}
-        isSubmitting={submitAttemptMutation.isPending}
+        isSubmitting={submissionPending}
       />
 
       {/* Main Workspace Body */}
@@ -266,7 +273,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
                 questionNumber={currentIndex + 1}
                 totalQuestions={questions.length}
                 selectedOptionIds={answers[currentQuestion.id] || []}
-                disabled={isExpired || attempt?.status !== 'ACTIVE'}
+                disabled={isExpired || attempt?.status !== 'ACTIVE' || submissionPending}
                 onSelectOption={handleSelectOption}
               />
             ) : (
@@ -322,7 +329,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
                   type="button"
                   size="sm"
                   onClick={() => setIsSubmitModalOpen(true)}
-                  disabled={preparing || submitAttemptMutation.isPending || isExpired}
+                  disabled={preparing || submissionPending || isExpired}
                   className="text-xs font-bold"
                 >
                   Finish & Submit
@@ -352,7 +359,7 @@ export const StudentQuizAttemptPage: React.FC = () => {
         answeredCount={answeredIndices.size}
         unansweredCount={questions.length - answeredIndices.size}
         flaggedCount={flaggedIndices.size}
-        isSubmitting={submitAttemptMutation.isPending}
+        isSubmitting={submissionPending}
         onConfirm={handleConfirmSubmit}
         onCancel={() => setIsSubmitModalOpen(false)}
       />

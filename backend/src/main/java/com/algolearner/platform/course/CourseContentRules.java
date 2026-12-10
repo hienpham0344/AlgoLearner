@@ -83,10 +83,18 @@ public final class CourseContentRules {
 
     static void validateBlock(Block block, Set<UUID> quizIds, Predicate<UUID> publishedProblem) {
         if (block == null || block.type() == null) throw CourseException.invalid("Content block type is required");
+        if (block.type() != CourseDtos.BlockType.IMAGE && block.imageFileId() != null) {
+            throw CourseException.invalid("Managed images require an IMAGE block");
+        }
         switch (block.type()) {
             case TEXT -> requireText(block.text(), 100_000, "Text block is empty");
             case CODE -> requireText(block.code(), 50_000, "Code example is empty");
-            case IMAGE -> requireImage(block.imageUrl());
+            case IMAGE -> {
+                if (block.imageFileId() == null && (block.imageUrl() == null
+                        || !block.imageUrl().matches("/api/v1/courses/[0-9a-f-]{36}/images/[0-9a-f-]{36}/content"))) {
+                    requireImage(block.imageUrl());
+                }
+            }
             case QUIZ -> { if (block.quizId() == null || !quizIds.contains(block.quizId())) throw CourseException.invalid("Quiz block references an unknown quiz"); }
             case PRACTICE_LINK -> {
                 if (block.problemId() == null || !publishedProblem.test(block.problemId())) {

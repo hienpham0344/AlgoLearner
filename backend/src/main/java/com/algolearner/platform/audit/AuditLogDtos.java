@@ -108,12 +108,20 @@ public final class AuditLogDtos {
         SUCCESS,
         FAILURE;
 
+        static String normalize(String outcome, String action) {
+            if ("FAILED".equalsIgnoreCase(outcome)
+                    || "SUCCESS".equalsIgnoreCase(outcome) && action != null
+                    && action.toUpperCase(Locale.ROOT).endsWith("_FAILED")) return FAILURE.name();
+            return outcome;
+        }
+
         public static AuditOutcome parseOptional(String raw) {
             if (raw == null || raw.isBlank()) {
                 return null;
             }
             try {
-                return AuditOutcome.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+                String normalized = raw.trim().toUpperCase(Locale.ROOT);
+                return normalized.equals("FAILED") ? FAILURE : AuditOutcome.valueOf(normalized);
             } catch (IllegalArgumentException ex) {
                 throw new ApiException(ErrorCode.INVALID_REQUEST, "Unsupported audit outcome: " + raw.trim());
             }

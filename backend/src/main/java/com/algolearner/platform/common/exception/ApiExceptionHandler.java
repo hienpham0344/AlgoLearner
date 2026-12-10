@@ -1,6 +1,9 @@
 package com.algolearner.platform.common.exception;
 
+import com.algolearner.platform.audit.diagnostic.SystemDiagnosticFilter;
+import com.algolearner.platform.audit.diagnostic.SystemDiagnosticLogService;
 import com.algolearner.platform.common.dto.ApiErrorResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -23,6 +26,13 @@ import java.util.List;
 @RestControllerAdvice
 public class ApiExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    private SystemDiagnosticLogService diagnostics;
+
+    @Autowired(required = false)
+    void useDiagnostics(SystemDiagnosticLogService diagnostics) {
+        this.diagnostics = diagnostics;
+    }
 
     @ExceptionHandler(AppException.class)
     ResponseEntity<ApiErrorResponse> app(AppException ex, HttpServletRequest request) {
@@ -53,6 +63,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ApiErrorResponse> forbidden(Exception ex, HttpServletRequest request) {
+        LOG.warn("Authorization denied: method={}, exceptionType={}", request.getMethod(), ex.getClass().getName());
         return error(ErrorCode.FORBIDDEN_OPERATION, request, null);
     }
 
@@ -70,7 +81,7 @@ public class ApiExceptionHandler {
         }
         // Exception messages and nested provider/SQL details can contain credentials or submitted content.
         LOG.error("Request failed: method={}, path={}, exceptionType={}", request.getMethod(),
-                request.getRequestURI(), ex.getClass().getName());
+                com.algolearner.platform.audit.SecurityEventLogger.route(request), ex.getClass().getName());
         return error(ErrorCode.INTERNAL_SERVER_ERROR, request, null);
     }
 
@@ -86,6 +97,11 @@ public class ApiExceptionHandler {
 
     private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String code, String message,
             HttpServletRequest request, List<ApiErrorResponse.ValidationError> fields, Long retryAfterSeconds) {
+        if (status == HttpStatus.UNAUTHORIZED || status == HttpStatus.FORBIDDEN || status == HttpStatus.LOCKED
+                || status == HttpStatus.TOO_MANY_REQUESTS) {
+            com.algolearner.platform.audit.SecurityEventLogger.denied(request,status.value(),code);
+        }
+        if (diagnostics != null) SystemDiagnosticFilter.recordException(diagnostics, request, status.value());
         var response = ResponseEntity.status(status);
         if (retryAfterSeconds != null && retryAfterSeconds > 0) {
             response.header(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds));

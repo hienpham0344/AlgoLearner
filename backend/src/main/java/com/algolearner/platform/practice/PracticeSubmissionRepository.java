@@ -23,4 +23,11 @@ public interface PracticeSubmissionRepository extends JpaRepository<PracticeSubm
     @Modifying(flushAutomatically = true)
     @Query("UPDATE PracticeSubmissionEntity s SET s.rejudgeStatus = :status WHERE s.practice.id = :practiceId AND s.testcaseVersion < :version")
     int markForRejudge(@Param("practiceId") UUID practiceId, @Param("version") int version, @Param("status") RejudgeStatus status);
+
+    interface ExpiredRejudge {
+        UUID getId(); UUID getPracticeId(); UUID getClassroomId();
+    }
+    @Query("SELECT s.id AS id,s.practice.id AS practiceId,s.practice.classroom.id AS classroomId FROM PracticeSubmissionEntity s "
+            + "WHERE s.rejudgeToken IS NOT NULL AND s.rejudgeLeaseUntil <= :now ORDER BY s.rejudgeLeaseUntil,s.id")
+    java.util.List<ExpiredRejudge> findExpiredRejudges(@Param("now") java.time.Instant now, Pageable pageable);
 }

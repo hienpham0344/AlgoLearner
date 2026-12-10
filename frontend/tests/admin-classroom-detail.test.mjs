@@ -335,7 +335,7 @@ test('demo Admin overview, legacy cleanup, and inspect use governance-only conte
   assert.match(overview.body.textContent, /Classroom Policy & Access Overview/);
   assert.match(overview.body.textContent, /Recent Classroom Audit Trail/);
   assert.match(overview.body.textContent, /Delete eligibility/);
-  assert.equal(overview.querySelector('a[href="/admin/audit-logs"]')?.textContent, 'View audit logs');
+  assert.equal(overview.querySelector('a[href="/admin/security-audit"]')?.textContent, 'View audit logs');
   for (const legacy of ['announcements', 'security', 'code', 'settings']) {
     const mounted = await mount(renderAdmin(`/admin/classrooms/c1?tab=${legacy}`));
     try {
@@ -357,7 +357,7 @@ test('Admin transfer, archive, edit and delete open their dedicated dialogs', as
   try {
     const copiedCodes = [];
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async code => copiedCodes.push(code) } });
-    await ui.click(doc.querySelector('button[aria-label="Copy class code"]'));
+    await ui.click(doc.querySelector('button[aria-label="Copy class code ALGO26"]'));
     assert.deepEqual(copiedCodes, ['ALGO26']);
     assert.match(doc.querySelector('header [role="status"]').textContent, /Class code copied/);
 

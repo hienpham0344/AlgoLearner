@@ -21,6 +21,9 @@ public final class ClassroomDtos {
                        Instant codeExpiresAt, boolean codeLocked, boolean joiningOpen, JoinMode joinMode,
                        UUID ownerId, Instant createdAt, Instant updatedAt) { }
     public record JoinResult(String outcome, UUID classroomId, UUID requestId) { }
+    public record ClassmateItem(UUID accountId, String username, String displayName, String avatarUrl,
+                                String role, Instant joinedAt, boolean publicProfile, String bio) { }
+
     public record Member(UUID studentId, String username, String email, MembershipStatus status, Instant joinedAt) { }
     public record JoinRequest(UUID id, UUID studentId, String username, Instant createdAt) { }
     public record InvitationView(UUID id, UUID classroomId, String classroomName, UUID studentId,

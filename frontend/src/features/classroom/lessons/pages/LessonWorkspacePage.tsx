@@ -664,11 +664,6 @@ function LessonDetail({
   const compactBar = (
     <div className="lesson-compact-bar">
       <div className="flex flex-wrap items-center gap-3 min-w-0">
-        <Link className="lesson-back" to={base}>
-          <ArrowLeft size={15} aria-hidden="true" />
-          <span>All lessons</span>
-        </Link>
-        <span className="text-slate-300" aria-hidden="true">·</span>
         <Link to={classroomBase} className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline truncate max-w-[260px]">
           {classroomName}
         </Link>

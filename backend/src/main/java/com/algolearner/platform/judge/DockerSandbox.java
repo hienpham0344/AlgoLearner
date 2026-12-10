@@ -30,19 +30,32 @@ final class DockerSandbox {
         JudgePolicy.validate(r);
         Path dir=Files.createTempDirectory(workRoot,"judge-");
         String artifact="algo-artifact-"+UUID.randomUUID();
+        String holder="algo-artifact-holder-"+UUID.randomUUID();
+        boolean holderAttempted=false;
         boolean volumeAttempted=false;
         Throwable failure=null;
         try {
             // Container's unprivileged UID must read sources and write compilation output.
             permissions(dir,"rwxrwxrwx");
             Path source=dir.resolve(r.language()==Language.JAVA?"Main.java":"main.py");
-            Files.writeString(source,r.source(),StandardCharsets.UTF_8);permissions(source,"r--r--r--");
+            if(r.functionSpec()!=null) {
+                if(r.language()==Language.JAVA)FunctionHarness.writeJava(dir,r.source(),r.functionSpec());
+                else FunctionHarness.writePython(dir,r.source(),r.functionSpec(),"/source");
+            } else Files.writeString(source,r.source(),StandardCharsets.UTF_8);
+            permissions(source,"r--r--r--");
             volumeAttempted=true;
             commands.control(List.of("docker","volume","create","--driver","local","--opt","type=tmpfs","--opt","device=tmpfs",
                     "--opt","o=size=32m,uid=65534,gid=65534",artifact));
             if(r.language()==Language.JAVA) {
+                // A tmpfs local volume is emptied when its final container unmounts it. Keep it mounted
+                // between compilation and per-test runtime containers, then remove the holder in finally.
+                holderAttempted=true;
+                var keeper=baseCommand(javaImage,holder);
+                keeper.addAll(List.of("--detach","--mount","type=volume,source="+artifact+",target=/artifact",javaImage,"sleep","3600"));
+                commands.control(keeper);
                 var args=command(javaImage,dir,artifact,true);
                 args.addAll(List.of("javac","-proc:none","-J-Xmx128m","-J-XX:ActiveProcessorCount=1","-J-XX:+UseSerialGC","-d","/artifact","/source/Main.java"));
+                if(r.functionSpec()!=null)args.add("/source/Solution.java");
                 var compiled=commands.execute(args,"",r.limits().compileSeconds()*1000,65536);
                 if(compiled.timedOut() || compiled.exit()!=0 || compiled.overflow())
                     return new EvaluationResult(job,r.generation(),Verdict.COMPILE_ERROR,0,r.testCases().size(),List.of());
@@ -52,13 +65,16 @@ final class DockerSandbox {
             int passed=0,index=0;Verdict overall=Verdict.ACCEPTED;var results=new ArrayList<CaseResult>();
             for(var test:r.testCases()) {
                 var args=command(r.language()==Language.JAVA?javaImage:pythonImage,dir,artifact,false);
-                args.addAll(r.language()==Language.JAVA?List.of("java","-Xmx192m","-XX:ActiveProcessorCount=1","-XX:+UseSerialGC","-cp","/artifact","Main")
+                args.set(args.indexOf("--memory")+1,r.limits().memoryLimitMb()+"m");
+                args.set(args.indexOf("--memory-swap")+1,r.limits().memoryLimitMb()+"m");
+                args.addAll(r.language()==Language.JAVA?List.of("java","-Xmx"+Math.max(8,r.limits().memoryLimitMb()*3/4)+"m","-XX:ActiveProcessorCount=1","-XX:+UseSerialGC","-cp","/artifact","Main")
                         :List.of("python3","-I","-B","/source/main.py"));
                 var execution=commands.execute(args,test.input(),r.limits().runtimeMillis(),r.limits().outputBytes());
                 runtimeMs+=execution.runtimeMs();
                 if(execution.memoryUsedKb()!=null) memoryUsedKb=Math.max(memoryUsedKb==null?0:memoryUsedKb,execution.memoryUsedKb());
                 Verdict verdict=execution.timedOut()?Verdict.TIME_LIMIT_EXCEEDED:execution.overflow()?Verdict.OUTPUT_LIMIT_EXCEEDED
-                        :execution.outOfMemory()?Verdict.MEMORY_LIMIT_EXCEEDED:execution.exit()!=0?Verdict.RUNTIME_ERROR:JudgePolicy.matches(test.expectedOutput(),execution.stdout())?Verdict.ACCEPTED:Verdict.WRONG_ANSWER;
+                        :execution.outOfMemory()?Verdict.MEMORY_LIMIT_EXCEEDED:execution.exit()!=0?Verdict.RUNTIME_ERROR:
+                        (r.customRun() || (r.functionSpec()==null?JudgePolicy.matches(test.expectedOutput(),execution.stdout()):r.functionSpec().matches(test.expectedOutput(),execution.stdout())))?Verdict.ACCEPTED:Verdict.WRONG_ANSWER;
                 if(verdict==Verdict.ACCEPTED)passed++;else if(overall==Verdict.ACCEPTED)overall=verdict;
                 var visible=JudgePolicy.visibleCase(index++,test,verdict,execution.stdout(),r.feedback());
                 // Persist every verdict for server-side weighted scoring; API projection enforces feedback separately.
@@ -70,9 +86,17 @@ final class DockerSandbox {
             throw error;
         } finally {
             try {
-                if(volumeAttempted)commands.control(List.of("docker","volume","rm","-f",artifact));
-            } catch(IOException|InterruptedException cleanup) {
-                if(failure!=null)failure.addSuppressed(cleanup);else {failure=cleanup;throw cleanup;}
+                try {
+                    if(holderAttempted)commands.control(List.of("docker","rm","-f",holder));
+                } catch(IOException|InterruptedException cleanup) {
+                    if(failure!=null)failure.addSuppressed(cleanup);else {failure=cleanup;throw cleanup;}
+                } finally {
+                    try {
+                        if(volumeAttempted)commands.control(List.of("docker","volume","rm","-f",artifact));
+                    } catch(IOException|InterruptedException cleanup) {
+                        if(failure!=null)failure.addSuppressed(cleanup);else {failure=cleanup;throw cleanup;}
+                    }
+                }
             } finally {
                 // Cleanup of one resource must never prevent cleanup of the source directory.
                 try(var paths=Files.walk(dir)) {

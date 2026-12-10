@@ -106,6 +106,7 @@ export interface BackendCourseContributionSummary {
   status: BackendCourseReviewStatus;
   reason: string | null;
   publicationStatus: BackendCoursePublication;
+  lessonCount?: number | null;
   submittedAt: string | null;
   reviewedAt: string | null;
   updatedAt: string;

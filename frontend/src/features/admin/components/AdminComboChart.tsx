@@ -223,7 +223,7 @@ export function AdminComboChart({
                 x={PAD_L - 8}
                 y={y + 3.5}
                 textAnchor="end"
-                fill="#777b81"
+                fill="#55595f"
                 fontSize="10"
                 fontFamily="JetBrains Mono, monospace"
               >
