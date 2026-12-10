@@ -20,6 +20,13 @@ trong luồng chạy ứng dụng. Thiếu cấu hình Supabase thì backend d�
    ngẫu nhiên. Tạo một lần bằng `openssl rand -hex 32` cho JWT và
    `openssl rand -base64 32` cho OTP; giữ hai khóa riêng qua các lần restart.
    `MAIL_FROM` để trống sẽ dùng địa chỉ gửi. Giữ `.env` qua các lần pull/restart.
+   Trên Railway Free/Trial/Hobby, SMTP bị chặn. Để gửi OTP qua HTTPS, tạo tài khoản
+   Resend, xác minh domain gửi, rồi đặt `RESEND_API_KEY` và `RESEND_FROM` trong
+   Railway Variables. `RESEND_FROM` có dạng `AlgoLearner <otp@your-domain>`.
+   Khi có `RESEND_API_KEY`, backend dùng Resend thay cho SMTP và đợi API xác nhận
+   trước khi trả về thành công. Nếu API từ chối, đăng ký trả 503 và transaction
+   được rollback. Không đưa khóa API vào Git hoặc log. Sau khi redeploy, tài khoản
+   đang chờ xác minh có thể bấm gửi lại OTP.
 4. Trong thư mục `backend`, chạy `bash scripts/run-local-email.sh`.
 5. Trong `frontend`, chạy `npm run dev`, mở http://127.0.0.1:3000.
 
