@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: algolearner
       POSTGRES_USER: algolearner
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker/.env or the shell}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       TZ: UTC
     ports:
       - "5432:5432"
@@ -35,6 +35,59 @@ services:
     ports:
       - "6379:6379"
 
+  backend:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.backend
+    container_name: algolearner-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      redis:
+        condition: service_started
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    environment:
+      TZ: UTC
+      DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/algolearner}
+      DB_USERNAME: ${DB_USERNAME:-algolearner}
+      DB_PASSWORD: ${DB_PASSWORD:-${POSTGRES_PASSWORD:-}}
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-noreply@algolearner.local}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH:-false}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE:-false}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED:-false}
+      JWT_SECRET: ${JWT_SECRET:-}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:-}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      INTERNAL_JWT_ISSUER: ${INTERNAL_JWT_ISSUER:-https://algolearner.local}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      JUDGE_PROVIDER: ${JUDGE_PROVIDER:-unavailable}
+      JUDGE_DOCKER_IMAGE_JAVA: ${JUDGE_DOCKER_IMAGE_JAVA:-${JUDGE_JAVA_IMAGE:-eclipse-temurin:21-alpine}}
+      JUDGE_DOCKER_IMAGE_PYTHON: ${JUDGE_DOCKER_IMAGE_PYTHON:-${JUDGE_PYTHON_IMAGE:-python:3.11-alpine}}
+      JUDGE_DOCKER_PULL_NEVER: ${JUDGE_DOCKER_PULL_NEVER:-true}
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.frontend
+    container_name: algolearner-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+
   judge-worker:
     profiles: ["judge"]
     build:
@@ -47,6 +100,7 @@ services:
         condition: service_healthy
     environment:
       JUDGE_DB_URL: ${JUDGE_DB_URL:-jdbc:postgresql://postgres:5432/algolearner}
+      # Provision least-privilege algolearner_judge_worker via docker/init-judge-role.sql for isolated deployments.
       JUDGE_DB_USERNAME: ${JUDGE_DB_USERNAME:-algolearner}
       JUDGE_DB_PASSWORD: ${JUDGE_DB_PASSWORD:-${POSTGRES_PASSWORD:-}}
       JUDGE_WORK_DIR: ${JUDGE_WORK_DIR:-/tmp/algolearner-judge}
