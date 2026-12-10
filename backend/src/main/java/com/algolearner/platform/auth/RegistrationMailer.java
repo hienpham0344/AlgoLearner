@@ -4,6 +4,7 @@ import com.algolearner.platform.common.exception.ApiException;
 import com.algolearner.platform.common.exception.ErrorCode;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -37,9 +38,12 @@ public class RegistrationMailer {
     private final String resendApiKey;
     private final String resendFrom;
     private final RestClient resendClient;
+    private final String brevoApiKey;
+    private final String brevoFrom;
+    private final RestClient brevoClient;
 
     public RegistrationMailer(JavaMailSender sender, String from) {
-        this(sender, from, false, "", "", createResendClient());
+        this(sender, from, false, "", "", "", "", createResendClient(), createBrevoClient());
     }
 
     @Autowired
@@ -48,18 +52,30 @@ public class RegistrationMailer {
             @Value("${app.mail.from:}") String from,
             @Value("${app.mail.async:true}") boolean async,
             @Value("${RESEND_API_KEY:}") String resendApiKey,
-            @Value("${RESEND_FROM:}") String resendFrom) {
-        this(sender, from, async, resendApiKey, resendFrom, createResendClient());
+            @Value("${RESEND_FROM:}") String resendFrom,
+            @Value("${BREVO_API_KEY:}") String brevoApiKey,
+            @Value("${BREVO_FROM:}") String brevoFrom) {
+        this(sender, from, async, resendApiKey, resendFrom, brevoApiKey, brevoFrom,
+                createResendClient(), createBrevoClient());
     }
 
     RegistrationMailer(JavaMailSender sender, String from, boolean async,
             String resendApiKey, String resendFrom, RestClient resendClient) {
+        this(sender, from, async, resendApiKey, resendFrom, "", "", resendClient, createBrevoClient());
+    }
+
+    RegistrationMailer(JavaMailSender sender, String from, boolean async,
+            String resendApiKey, String resendFrom, String brevoApiKey, String brevoFrom,
+            RestClient resendClient, RestClient brevoClient) {
         this.sender = sender;
         this.from = from;
         this.async = async;
         this.resendApiKey = resendApiKey;
         this.resendFrom = resendFrom;
         this.resendClient = resendClient;
+        this.brevoApiKey = brevoApiKey;
+        this.brevoFrom = brevoFrom;
+        this.brevoClient = brevoClient;
     }
 
     public void send(String to, String code) {
@@ -67,8 +83,9 @@ public class RegistrationMailer {
     }
 
     public void send(String to, String code, String purpose) {
-        boolean useResend = StringUtils.hasText(resendApiKey);
-        String senderAddress = useResend ? resendFrom : from;
+        boolean useBrevo = StringUtils.hasText(brevoApiKey);
+        boolean useResend = !useBrevo && StringUtils.hasText(resendApiKey);
+        String senderAddress = useBrevo ? brevoFrom : useResend ? resendFrom : from;
         if (!StringUtils.hasText(senderAddress)) throw new ApiException(ErrorCode.MAIL_NOT_CONFIGURED);
         var message = new SimpleMailMessage();
         message.setFrom(senderAddress);
@@ -76,6 +93,10 @@ public class RegistrationMailer {
         String action = "RESET_PASSWORD".equals(purpose) ? "password reset" : "registration";
         message.setSubject("AlgoLearner " + action + " code");
         message.setText("Your " + action + " code is " + code + ". It expires in 10 minutes.");
+        if (useBrevo) {
+            deliverViaBrevo(message);
+            return;
+        }
         if (useResend) {
             deliverViaResend(message);
             return;
@@ -110,11 +131,34 @@ public class RegistrationMailer {
         }
     }
 
+    private void deliverViaBrevo(SimpleMailMessage message) {
+        try {
+            brevoClient.post().uri("/v3/smtp/email")
+                    .header("api-key", brevoApiKey.trim())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("sender", Map.of("name", "AlgoLearner", "email", message.getFrom()),
+                            "to", List.of(Map.of("email", message.getTo()[0])),
+                            "subject", message.getSubject(), "textContent", message.getText()))
+                    .retrieve().toBodilessEntity();
+        } catch (RestClientException ex) {
+            LOG.warn("Verification email API delivery failed: {}", ex.getClass().getSimpleName());
+            throw new ApiException(ErrorCode.MAIL_DELIVERY_FAILED);
+        }
+    }
+
     private static RestClient createResendClient() {
+        return createEmailClient("https://api.resend.com");
+    }
+
+    private static RestClient createBrevoClient() {
+        return createEmailClient("https://api.brevo.com");
+    }
+
+    private static RestClient createEmailClient(String baseUrl) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5)).build());
         factory.setReadTimeout(Duration.ofSeconds(10));
-        return RestClient.builder().baseUrl("https://api.resend.com")
+        return RestClient.builder().baseUrl(baseUrl)
                 .requestFactory(factory).build();
     }
 
